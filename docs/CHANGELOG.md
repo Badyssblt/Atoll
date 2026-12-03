@@ -1,0 +1,25 @@
+# Journal des changements
+
+Un commit = une entrée, la plus récente en haut. Branche `claude-dev`. À compléter à chaque commit.
+
+| Commit | Changement |
+|---|---|
+| (docs) | `CLAUDE.md`, `README.md`, `docs/` (architecture, sécurité, développement, journal) ; section Fichiers de ROADMAP mise à jour. |
+| 16347cb | Logos officiels des apps du catalogue (29 SVG, source et licence dans `LOGOS.md`) ; icônes dessinées pour Dashy et PairDrop. |
+| c0c681a | Fichiers = disque de l'hôte pour l'admin (connexion, rôles, mkdir/rename/delete, secrets masqués) ; catalogue passé à 31 apps ; flux SSE unique `/api/live` (corrige le gel avec 2 onglets). |
+| 14956dd | Vraies icônes SVG dessinées pour les apps du bureau. |
+| 6222e99 | Refonte complète façon macOS : barre de menus, Dock avec grossissement, Launchpad, Spotlight, centre de notifications ; accueil mobile façon iOS. |
+| 527ad3a | Panneau de contrôle et centre d'apps (installation façon Synology). |
+| 255efec | Bureau façon KDE avec fenêtres (gestionnaire de fenêtres). |
+| 646bc32 | Phase 5, interface : Claude Code (sessions, permissions, modes). |
+| a1afac8 | Phase 5, backend : transcripts, hook de permission, envoi de texte. |
+| cd11f34 | Phase 4 : moniteur (CPU, mémoire, disques, températures, GPU). |
+| 4ab8e1f | Terminal, backend : attache aux sessions tmux. |
+| eb12beb | Fichiers, backend : explorateur du partage. |
+| ee439a5 | Phase 3, interface : actions sur les services. |
+| 3e99518 | Phase 3, backend : démarrer, arrêter, redémarrer, avec confirmation et audit. |
+| 2fc48ee | Phase 2, interface : logs en direct. |
+| 028b3e4 | Phase 2, backend : logs en flux. |
+| b241a3e | Front Svelte et faux Docker de développement. |
+| f9a4058 | Phase 1, backend : liste des services en lecture seule. |
+| 8f93f06 | Initialisation du dépôt. |

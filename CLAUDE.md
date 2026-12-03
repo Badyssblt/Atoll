@@ -1,0 +1,82 @@
+# CLAUDE.md — homelab-ui
+
+Interface web en français pour piloter un homelab (Ubuntu Server, Docker, Tailscale, ~50 services, Minecraft,
+Forgejo, Claude Code). Utilisable sur PC (bureau façon macOS) et sur téléphone (accueil façon iOS).
+Joignable uniquement par Tailscale.
+
+**Lis ce fichier en premier, puis le doc qui correspond à ta tâche :**
+
+| Besoin | Fichier |
+|---|---|
+| Où est quoi, API, SSE, fenêtres, catalogue | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Règles de sécurité, ce qui est protégé ou non | [docs/SECURITY.md](docs/SECURITY.md) |
+| Lancer, tester, ajouter une app/un logo, pièges Windows | [docs/DEV.md](docs/DEV.md) |
+| Historique des changements (un commit = une entrée) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
+| Phases prévues, points non vérifiés | [ROADMAP.md](ROADMAP.md) |
+| Origine et licence des logos | [frontend/src/assets/icons/LOGOS.md](frontend/src/assets/icons/LOGOS.md) |
+
+## Règles imposées (ne pas rediscuter)
+
+- **Stack** : FastAPI + SSE + SQLite ; Svelte 5 + CSS maison (aucun framework d'UI) ; JS au démarrage **< 300 Ko**
+  (`npm --prefix frontend run build` le vérifie) ; Docker uniquement via docker-socket-proxy ; un conteneur **< 200 Mo** de RAM.
+- **Actions** : liste blanche (méthode + chemin) dans `docker_client.py`. Toute action est écrite dans le journal d'audit.
+  Confirmation obligatoire pour tout ce qui est destructif (`confirm: true` côté API, boîte de dialogue côté UI).
+- **Progression** : lecture seule d'abord, actions ensuite, phase par phase (ROADMAP.md).
+- **Git** : on travaille sur la branche `claude-dev`. Tests verts avant chaque commit. **Jamais de push sur `main`.**
+  Pied de commit : `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
+- **Design** : accent `#2f7de1`, police Inter, pas de dégradés ni de verre, sauf exceptions acceptées :
+  fond d'écran, icônes, barre de menus / Dock / menus translucides façon macOS.
+- **Langue** : textes d'interface, messages d'erreur, commentaires et docs en français.
+
+## Commandes utiles (depuis la racine du dépôt)
+
+```powershell
+.venv/Scripts/python -m pytest -q backend        # 177 passés, 2 ignorés (liens symboliques sous Windows)
+npm --prefix frontend test                       # 38 tests (Vitest)
+npm --prefix frontend run build                  # build + contrôle du poids (≈ 159 Ko au démarrage)
+```
+
+Serveurs de développement (faux Docker + faux hôte, connexion `admin` / `dev`) : voir [docs/DEV.md](docs/DEV.md).
+
+## Carte rapide
+
+- `backend/app/` : un module par domaine (`services`, `monitor`, `files`, `terminal`, `claude`, `permissions`, `store`, `auth`, `live`, `audit`).
+  `main.py::create_app(...)` assemble tout. `catalog.json` = catalogue du centre d'apps.
+- `backend/tests/` : un `test_*.py` par module, avec de faux Docker (respx) ; `conftest.py` fournit les fixtures.
+- `frontend/src/apps/*.svelte` : une app de bureau par fichier. `components/` : chrome (barre de menus, Dock, fenêtres…).
+  `lib/` : état partagé (`*.svelte.js`), logique pure testée (`wm.js`, `files.js`, `format.js`…), flux SSE (`live.js`).
+- `hook/` : hook `PermissionRequest` de Claude Code. `dev/` : faux Docker, faux hôte, lanceur local.
+
+## Où modifier quoi
+
+- **Nouvelle app du centre d'apps** : ajouter l'entrée dans `backend/app/catalog.json` (validée au chargement),
+  puis un logo (voir DEV.md). Lancer `test_store.py`.
+- **Nouvelle app de bureau** : composant dans `frontend/src/apps/`, entrée dans `lib/wm.js` (`APPS`, `LAUNCHABLE`),
+  cas dans `App.svelte` (snippet `body`), icône dans `assets/icons/` et `AppIcon.svelte`.
+- **Nouvelle action Docker** : ajouter la règle dans la liste blanche de `docker_client.py` **et** un test ; passer par l'audit.
+- **Nouveau flux temps réel** : l'ajouter dans `live.py::merged()` et s'abonner via `lib/live.js` (`subscribe`). Ne pas ouvrir
+  un `EventSource` de plus : le navigateur plafonne à 6 connexions par hôte (HTTP/1.1) et l'app gèle avec 2 onglets.
+- **Droits des fichiers** : `files.py` (portée invité / admin, refus, protections). Toute nouvelle règle = un test dans `test_files.py` ou `test_auth_files.py`.
+
+## Pièges à connaître
+
+- Hôte de développement = Windows : les heredocs Python de l'outil Bash transforment `\n` en vrais retours à la ligne.
+  Pour tout fichier contenant des séquences d'échappement, utiliser les outils Write/Edit.
+- Écrire les fichiers en UTF-8 avec `newline='\n'`. Git avertit LF→CRLF : sans importance.
+- Bash : préfixer `MSYS_NO_PATHCONV=1` quand une variable contient un chemin `/srv/...`.
+- Navigateur intégré : garder **un seul** onglet sur `localhost:8000` et recharger en dur après un build (cache périmé).
+  Les captures peuvent être rognées : vérifier aussi par le DOM.
+- `test_terminal::test_too_many_clients` est parfois instable quand les serveurs de dev tournent : arrêter les serveurs et relancer.
+
+## Quand tu modifies le projet
+
+1. Écris ou adapte les tests ; lance backend + frontend + build.
+2. Mets à jour [docs/CHANGELOG.md](docs/CHANGELOG.md) (une entrée par commit) et, si l'architecture, la sécurité
+   ou les commandes changent, le doc concerné. Les points non testés sur le vrai serveur vont dans la section « non vérifiés » de ROADMAP.md.
+3. Commit sur `claude-dev`, message en français, pied de commit ci-dessus.
+
+## Ce qui n'est pas vérifié sur un vrai serveur
+
+Docker réel et proxy, tmux, GPU, comportement réel du hook Claude, cycle de modes par Maj+Tab, noms/tags d'images des
+25 apps ajoutées au catalogue, disque Linux réel, liens symboliques réels, cookie `Secure` derrière `tailscale serve`.
+Détail dans ROADMAP.md.

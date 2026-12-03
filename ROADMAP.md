@@ -21,10 +21,14 @@ Chaque action est dans une liste blanche et inscrite au journal d'audit.
 Sans label : le projet compose sert de groupe.
 
 ## Fichiers
-Racine : `FILES_ROOT`. Les chemins sont résolus (liens symboliques compris) et ne peuvent pas sortir de la racine.
-Pas de suppression ni de renommage. Un envoi ne remplace jamais un fichier : `a.png` devient `a (1).png`.
+Deux portées : invité = `FILES_ROOT` (partage) ; admin = disque de l'hôte `FILES_HOST_ROOT` (écriture seulement avec `FILES_HOST_WRITE=1`).
+Les chemins sont résolus (liens symboliques compris) et ne peuvent pas sortir de la racine de la portée.
+Création de dossier, renommage et suppression existent (confirmation, refus à faible profondeur, zones système protégées, secrets masqués) :
+détail dans [docs/SECURITY.md](docs/SECURITY.md). Un envoi ne remplace jamais un fichier : `a.png` devient `a (1).png`.
 Les aperçus ne sont que des images raster et du texte ; le SVG et le HTML ne sont servis qu'en téléchargement.
-Réglages : `FILES_ROOT`, `FILES_WRITABLE`, `MAX_UPLOAD_MB`.
+Réglages : `FILES_ROOT`, `FILES_WRITABLE`, `FILES_HOST_ROOT`, `FILES_HOST_WRITE`, `FILES_DENY`, `FILES_SHARE_PATH`, `MAX_UPLOAD_MB`.
+
+Documentation du projet : [CLAUDE.md](CLAUDE.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DEV.md](docs/DEV.md), [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 ## Terminal
 Attache seulement aux sessions déjà listées par le serveur tmux de l'hôte (socket monté dans `/tmux`).
