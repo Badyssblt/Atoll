@@ -38,6 +38,10 @@ def load_catalog(path: str | Path) -> dict[str, dict]:
             assert 1 <= int(p["container"]) <= 65535 and PORT_MIN <= int(p["default"]) <= PORT_MAX, a["id"]
         for v in a.get("volumes", []):
             assert v["container"].startswith("/") and ":" not in v["container"] and SUB_RE.match(v["sub"]), a["id"]
+        for p in a["ports"]:
+            assert isinstance(p.get("udp", False), bool) and isinstance(p.get("fixed", False), bool), a["id"]
+        assert all(isinstance(c, str) for c in a.get("cmd", [])), f"{a['id']} : cmd"
+        assert isinstance(a.get("note", ""), str)
         for k in a.get("env", {}):
             assert re.match(r"^[A-Z_][A-Z0-9_]*$", k), f"{a['id']} : variable {k}"
         out[a["id"]] = a
@@ -55,6 +59,12 @@ def free_port(wanted: int, taken: set[int]) -> int:
     return p
 
 
+def protos(app: dict, container_port: int) -> tuple[str, ...]:
+    """Protocoles publiés pour un port : tcp, et udp en plus si le modèle le demande (ex. RustDesk, 21116)."""
+    p = next(p for p in app["ports"] if int(p["container"]) == int(container_port))
+    return ("tcp", "udp") if p.get("udp") else ("tcp",)
+
+
 def container_body(app: dict, ports: dict[int, int], folder: str, data_root: str, bind_ip: str) -> dict:
     root = data_root.rstrip("/")
     return {
@@ -62,9 +72,10 @@ def container_body(app: dict, ports: dict[int, int], folder: str, data_root: str
         "Env": [f"{k}={v}" for k, v in app.get("env", {}).items()],
         "Labels": {LABEL: app["id"], "homelab.group": "Apps", "homelab.description": app["summary"][:120],
                    "homelab.icon": app.get("icon", "box")},
-        "ExposedPorts": {f"{c}/tcp": {} for c in ports},
+        **({"Cmd": list(app["cmd"])} if app.get("cmd") else {}),
+        "ExposedPorts": {f"{c}/{proto}": {} for c, _ in ports.items() for proto in protos(app, c)},
         "HostConfig": {
-            "PortBindings": {f"{c}/tcp": [{"HostIp": bind_ip, "HostPort": str(h)}] for c, h in ports.items()},
+            "PortBindings": {f"{c}/{proto}": [{"HostIp": bind_ip, "HostPort": str(h)}] for c, h in ports.items() for proto in protos(app, c)},
             "Binds": [f"{root}/{folder}/{v['sub']}:{v['container']}" for v in app.get("volumes", [])],
             "RestartPolicy": {"Name": "unless-stopped"},
             "SecurityOpt": ["no-new-privileges:true"],
@@ -99,11 +110,11 @@ class AppStore:
         out = []
         for a in self.catalog.values():
             inst = mine.get(a["id"])
-            ports = [{**p, "suggested": free_port(p["default"], taken)} for p in a["ports"]]
+            ports = [{**p, "suggested": p["default"] if p.get("fixed") else free_port(p["default"], taken)} for p in a["ports"]]
             web = next((p for p in a["ports"] if p.get("web")), None)
             out.append({
                 "id": a["id"], "name": a["name"], "category": a["category"], "summary": a["summary"],
-                "icon": a.get("icon", "box"), "tint": a.get("tint", "#5d656d"), "image": a["image"],
+                "icon": a.get("icon", "box"), "tint": a.get("tint", "#5d656d"), "image": a["image"], "note": a.get("note", ""),
                 "ports": ports, "volumes": a.get("volumes", []), "installed": inst,
                 "web_port": (inst["ports"][a["ports"].index(web)] if inst and web and len(inst["ports"]) > a["ports"].index(web) else None),
                 "job": self.jobs.get(a["id"]),
@@ -125,7 +136,9 @@ class AppStore:
             raise StoreError(409, "Déjà installée")
         chosen: dict[int, int] = {}
         for p in app["ports"]:
-            raw = ports.get(str(p["container"]), p["default"])
+            raw = p["default"] if p.get("fixed") else ports.get(str(p["container"]), p["default"])
+            if p.get("fixed") and raw in taken:
+                raise StoreError(409, f"Le port {raw} (imposé par cette app) est déjà utilisé : libère-le d'abord")
             if not isinstance(raw, int) or isinstance(raw, bool) or not PORT_MIN <= raw <= PORT_MAX:
                 raise StoreError(400, f"Port invalide pour « {p['label']} » : entre {PORT_MIN} et {PORT_MAX}")
             if raw in taken or raw in chosen.values():

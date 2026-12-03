@@ -7,6 +7,7 @@
   import { store } from '../lib/store.svelte.js'
   import { system } from '../lib/system.svelte.js'
   import { permissions } from '../lib/permissions.svelte.js'
+  import { session } from '../lib/auth.svelte.js'
   import { formatTemp } from '../lib/format.js'
 
   let open = $state(null) // menu ouvert : 'home' | 'app' | 'win' | 'go'
@@ -41,6 +42,15 @@
       <div class="menu" role="menu">
         <p class="info"><b>homelab</b><br>{store.readOnly ? 'Lecture seule : aucune action possible' : 'Actions autorisées, inscrites au journal'}</p>
         <hr>
+        {#if session.enabled}
+          <p class="info">{session.admin ? `Connecté : ${session.user} (administrateur)` : 'Session invitée : dossier partagé en lecture seule'}</p>
+          {#if session.admin}
+            <button role="menuitem" onclick={act(() => session.logout())}>Se déconnecter</button>
+          {:else}
+            <button role="menuitem" onclick={act(() => (shell.login = true))}>Se connecter…</button>
+          {/if}
+          <hr>
+        {/if}
         <button role="menuitem" onclick={act(() => (shell.center = true))}>État du serveur…</button>
         <button role="menuitem" onclick={act(() => wm.open('store'))}>Centre d'apps…</button>
         <hr>
@@ -109,6 +119,12 @@
   <span class="t plain" title={store.live ? 'Docker : données en direct' : 'Docker injoignable'}>
     <span class="dot" class:bad={!store.live}></span>
   </span>
+  {#if session.enabled}
+    <button class="t user" class:admin={session.admin} onclick={() => { open = null; session.admin ? session.logout() : (shell.login = true) }}
+            title={session.admin ? 'Connecté en administrateur : cliquer pour se déconnecter' : 'Session invitée : cliquer pour se connecter'}>
+      <Icon name={session.admin ? 'shield' : 'home'} size={13} />{session.admin ? session.user : 'Invité'}
+    </button>
+  {/if}
   <button class="t" onclick={() => { open = null; shell.spotlight = !shell.spotlight }} aria-label="Rechercher (Ctrl+Espace)" title="Rechercher (Ctrl+Espace)">
     <Icon name="search" size={14} />
   </button>
@@ -165,6 +181,8 @@
   .plain { padding: 0 6px; }
   .grow { flex: 1; }
   .ask { color: #a1450a; font-weight: 600; }
+  .user { color: var(--muted); }
+  .user.admin { color: #1d5fae; font-weight: 600; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .dot.bad { background: var(--bad); }
   .clock { font-variant-numeric: tabular-nums; }

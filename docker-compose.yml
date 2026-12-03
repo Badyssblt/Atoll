@@ -37,6 +37,15 @@ services:
       FILES_ROOT: /files
       FILES_WRITABLE: "1"      # "0" : explorateur en lecture seule
       MAX_UPLOAD_MB: "500"
+      # Session administrateur : voit tout le disque de l'hôte (monté en /host/root), hors secrets
+      # (clés SSH, .env, mots de passe, /proc…). Sans ADMIN_PASSWORD : pas de connexion, tout le monde est invité
+      # (dossier partagé seulement). Choisir un mot de passe long : il protège tout le disque.
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      FILES_HOST_ROOT: /host/root
+      FILES_SHARE_PATH: ${SHARE_HOST_PATH:-}   # chemin du dossier partagé SUR L'HÔTE (raccourci dans Fichiers)
+      FILES_HOST_WRITE: "0"    # "1" : créer, renommer, supprimer sur le disque (retirer aussi « :ro » du volume /host/root)
+      FILES_DENY: ""           # chemins en plus à cacher, séparés par des virgules (ex. /srv/secrets)
       TMUX_SOCKET: /tmux/default   # vide : terminal désactivé
       CLAUDE_HOME: /claude         # vide : page Claude désactivée
       HOOK_TOKEN: ${HOOK_TOKEN:-}
@@ -54,7 +63,7 @@ services:
       - ${SHARE_DIR:-./share}:/files            # le dossier partagé (jamais plus que ça)
       - /tmp/tmux-${APP_UID:-1000}:/tmux        # socket tmux de l'hôte : donne accès aux sessions
       - ${CLAUDE_DIR:-~/.claude}:/claude:ro     # transcripts des sessions Claude Code (lecture seule)
-      - /:/host/root:ro          # lecture seule : sert uniquement à mesurer l'espace disque
+      - /:/host/root:ro          # mesure de l'espace disque + explorateur de l'administrateur (lecture seule par défaut)
       # - /mnt/jeu:/host/jeu:ro  # autre disque : l'ajouter aussi dans DISK_PATHS
     deploy:
       resources:

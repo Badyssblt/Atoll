@@ -2,12 +2,13 @@
   import Icon from '../components/Icon.svelte'
   import { store } from '../lib/store.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
-  import { crumbs, join, contentUrl, entryKind, formatDate, uploadFile, KIND_LABEL } from '../lib/files.js'
+  import { crumbs, join, contentUrl, entryKind, formatDate, uploadFile, postJson, KIND_LABEL } from '../lib/files.js'
+  import { session } from '../lib/auth.svelte.js'
+  import { shell } from '../lib/ui.svelte.js'
   import { formatSize } from '../lib/format.js'
 
   let path = $state('')
   let data = $state(null)
-  let roots = $state([])
   let error = $state(null)
   let back = $state([])
   let sel = $state(null)
@@ -19,19 +20,19 @@
   async function load(p, remember = true) {
     try {
       const r = await fetch(`/api/files?path=${encodeURIComponent(p)}`)
-      if (!r.ok) throw new Error(r.status === 404 ? 'Ce dossier n’existe plus.' : 'Accès refusé à ce dossier.')
+      if (!r.ok) throw new Error(r.status === 404 ? 'Ce dossier n’existe plus.' : (await r.json().catch(() => ({}))).detail ?? 'Accès refusé à ce dossier.')
       const next = await r.json()
       if (remember && data && next.path !== path) back = [...back.slice(-30), path]
       data = next
       path = next.path
       sel = null
       error = null
-      if (!path) roots = next.entries.filter((e) => e.dir).map((e) => e.name)
     } catch (e) {
       error = e.message === 'Failed to fetch' ? 'Le serveur homelab-ui ne répond pas.' : e.message
     }
   }
-  $effect(() => { load('') })
+  // Au démarrage et à chaque changement de session (connexion, déconnexion) : retour à la racine de la portée.
+  $effect(() => { session.role; back = []; data = null; load('') })
 
   const goBack = () => { const p = back.at(-1); back = back.slice(0, -1); load(p, false) }
   function open(e) {
@@ -75,6 +76,37 @@
   }
   const ondrop = (e) => { e.preventDefault(); dragging = false; send([...e.dataTransfer.files]) }
   const ondragover = (e) => { if (data?.writable && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); dragging = true } }
+  // Créer, renommer, supprimer : réservés à l'administrateur, dans les zones inscriptibles.
+  let dlg = $state()
+  let action = $state(null) // { kind: 'mkdir' | 'rename' | 'delete', name?: string, recursive?: boolean }
+  let field = $state('')
+  let busy = $state(false)
+  let formError = $state('')
+  const ask = (kind) => {
+    action = { kind, recursive: false }
+    field = kind === 'rename' ? selected.name : ''
+    formError = ''
+    dlg.showModal()
+  }
+  const closeDlg = () => { dlg.close(); action = null }
+  async function run(e) {
+    e.preventDefault()
+    busy = true
+    formError = ''
+    try {
+      if (action.kind === 'mkdir') await postJson('/api/files/mkdir', { path, name: field.trim() })
+      else if (action.kind === 'rename') await postJson('/api/files/rename', { path: join(path, selected.name), name: field.trim() })
+      else await postJson('/api/files/delete', { path: join(path, selected.name), confirm: true, recursive: action.recursive })
+      store.toast(action.kind === 'mkdir' ? `Dossier « ${field.trim()} » créé` : action.kind === 'rename' ? 'Élément renommé' : `« ${selected.name} » supprimé`)
+      closeDlg()
+      await load(path, false)
+    } catch (err) {
+      formError = err.message === 'Failed to fetch' ? 'Le serveur homelab-ui ne répond pas.' : err.message
+      if (action?.kind === 'delete' && /pas vide/.test(formError)) action.recursive = true // propose « supprimer avec son contenu »
+    } finally {
+      busy = false
+    }
+  }
   const dirs = $derived(data?.entries.filter((e) => e.dir).length ?? 0)
 </script>
 
@@ -85,12 +117,19 @@
     <button class="tool" onclick={() => load(data.parent)} disabled={!data || data.parent === null} aria-label="Dossier parent" title="Dossier parent (Retour arrière)">
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10 8 5.5l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
     <nav class="crumbs field" aria-label="Emplacement">
-      {#each crumbs(path) as c, i}
+      {#each crumbs(path, data?.root_name) as c, i}
         {#if i}<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="m3.5 2 3 3-3 3" fill="none" stroke="#8a9095" stroke-width="1.3"/></svg>{/if}
-        <button class:cur={i === crumbs(path).length - 1} onclick={() => load(c.path)}
-                aria-current={i === crumbs(path).length - 1 ? 'location' : undefined}>{c.name}</button>
+        <button class:cur={i === crumbs(path, data?.root_name).length - 1} onclick={() => load(c.path)}
+                aria-current={i === crumbs(path, data?.root_name).length - 1 ? 'location' : undefined}>{c.name}</button>
       {/each}
     </nav>
+    {#if data?.writable}
+      <button class="tool" onclick={() => ask('mkdir')} title="Nouveau dossier"><Icon name="folder" size={14} />Nouveau dossier</button>
+      {#if selected}
+        <button class="tool" onclick={() => ask('rename')}>Renommer</button>
+        <button class="tool del" onclick={() => ask('delete')}>Supprimer</button>
+      {/if}
+    {/if}
     {#if selected && !selected.dir}
       <a class="tool" href={contentUrl(join(path, selected.name), true)} download={selected.name}><Icon name="download" size={14} />Télécharger</a>
     {/if}
@@ -105,10 +144,12 @@
   <div class="split">
     <nav class="places" aria-label="Raccourcis">
       <h3>Emplacements</h3>
-      <button class:on={path === ''} onclick={() => load('')}><Icon name="folder" size={15} />Dossier partagé</button>
-      {#each roots as r}
-        <button class:on={path === r || path.startsWith(r + '/')} onclick={() => load(r)}><Icon name="folder" size={15} />{r}</button>
+      {#each data?.places ?? [] as p (p.path)}
+        <button class:on={p.path === '' ? path === '' : path === p.path || path.startsWith(p.path + '/')} onclick={() => load(p.path)}><Icon name="folder" size={15} />{p.name}</button>
       {/each}
+      {#if session.enabled && !session.admin}
+        <p class="note">Session invitée.<br><button class="link" onclick={() => (shell.login = true)}>Se connecter</button> pour parcourir tout le disque.</p>
+      {/if}
     </nav>
 
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -156,14 +197,49 @@
       {#if data.truncated}<span>Seuls les 2000 premiers éléments sont affichés</span>{/if}
     {/if}
     <span class="grow"></span>
+    {#if data?.scope === 'host'}<span>Disque entier · {session.user}</span>{/if}
     {#if data && !data.writable}<span>Lecture seule</span>{/if}
   </footer>
+
+  <dialog bind:this={dlg} oncancel={() => (action = null)} aria-labelledby="fa-title">
+    {#if action}
+      <form onsubmit={run}>
+        {#if action.kind === 'delete'}
+          <svg width="52" height="52" viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="4" width="48" height="48" rx="12" fill="#ff453a"/><path d="M19 21h18M24 21v-3h8v3M21 21l1 17h12l1-17" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <h2 id="fa-title">Supprimer « {selected?.name} » ?</h2>
+          <p class="sub">{#if action.recursive}Ce dossier n'est pas vide : tout son contenu sera supprimé.{:else}L'élément sera supprimé définitivement : il n'y a pas de corbeille.{/if} L'action est inscrite au journal d'audit.</p>
+        {:else}
+          <h2 id="fa-title">{action.kind === 'mkdir' ? 'Nouveau dossier' : 'Renommer'}</h2>
+          <label>Nom<input class="field" bind:value={field} required maxlength="255" autocomplete="off"></label>
+        {/if}
+        {#if formError}<p class="err" role="alert">{formError}</p>{/if}
+        <div class="row">
+          <button type="button" class="btn" onclick={closeDlg}>Annuler</button>
+          <button class="btn" class:primary={action.kind !== 'delete'} class:danger={action.kind === 'delete'} disabled={busy || (action.kind !== 'delete' && !field.trim())}>
+            {action.kind === 'mkdir' ? 'Créer' : action.kind === 'rename' ? 'Renommer' : action.recursive ? 'Tout supprimer' : 'Supprimer'}
+          </button>
+        </div>
+      </form>
+    {/if}
+  </dialog>
 
   {#if dragging}<div class="drop" aria-hidden="true">Dépose pour envoyer dans « {crumbs(path).at(-1).name} »</div>{/if}
 </div>
 
 <style>
   .app { position: relative; }
+  .note { margin: 14px 8px 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .link { border: 0; background: transparent; padding: 0; color: var(--accent); cursor: default; font: inherit; text-decoration: underline; }
+  .tool.del { color: #d1343b; }
+  dialog { border: 0; padding: 0; border-radius: 14px; width: min(300px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text); box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog::backdrop { background: rgba(0,0,0,.18); }
+  dialog form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 20px 22px 18px; }
+  dialog svg { align-self: center; } dialog h2 { margin: 0; text-align: center; font-size: 14px; }
+  dialog .sub { margin: 0; text-align: center; font-size: 12px; color: var(--muted); line-height: 1.4; }
+  dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  dialog label .field { height: 28px; color: var(--text); font-size: 13px; }
+  dialog .err { margin: 0; color: #d1343b; font-size: 12px; text-align: center; }
+  dialog .row { display: flex; gap: 8px; } dialog .row .btn { flex: 1; height: 28px; }
   .grow { flex: 1; }
   a.tool { color: inherit; text-decoration: none; }
   .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0; padding: 0 2px; overflow: hidden; }

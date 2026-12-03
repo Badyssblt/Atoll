@@ -33,6 +33,17 @@ def png(w=160, h=100):
 (share / "journal.log").write_bytes(b"2026-12-03 09:00 demarrage\n" * 400)
 (share / "sauvegarde.zip").write_bytes(b"PK" + bytes(2048))
 
+# Faux disque de l'hôte pour la session administrateur (mot de passe de dev : « dev »).
+host = root / "host"
+for d in ("home/badyss/projets", "home/badyss/.ssh", "etc", "proc", "srv/partage", "mnt/jeu"):
+    (host / d).mkdir(parents=True, exist_ok=True)
+(host / "home/badyss/notes.txt").write_text("Liste de courses - lait", encoding="utf-8")
+(host / "home/badyss/.ssh/id_ed25519").write_text("cle privee", encoding="utf-8")
+(host / "home/badyss/.env").write_text("TOKEN=secret", encoding="utf-8")
+(host / "etc/hostname").write_text("homelab", encoding="utf-8")
+(host / "etc/shadow").write_text("root:x", encoding="utf-8")
+(host / "mnt/jeu/film.mkv").write_bytes(bytes(4096))
+
 
 class FakePty:
     """Un mini-shell : renvoie ce qu'on tape et répond à chaque ligne."""
@@ -94,6 +105,8 @@ async def runner(cmd):
 settings = Settings.from_env()
 app = create_app(Settings(**{**settings.__dict__, "files_root": str(share), "tmux_socket": "fake",
                              "db_path": str(root / "audit.db"),
-                             "claude_home": str(root / "claude_home"), "hook_token": "dev"}),
+                             "claude_home": str(root / "claude_home"), "hook_token": "dev",
+                             "admin_password": "dev", "files_host_root": str(host), "files_host_write": True,
+                             "files_share_path": "/srv/partage"}),
                  tmux=Tmux("fake", runner=runner, spawn=FakePty))
 uvicorn.run(app, port=8000)

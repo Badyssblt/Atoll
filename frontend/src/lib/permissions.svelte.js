@@ -1,3 +1,4 @@
+import { subscribe } from './live.js'
 class PermissionStore {
   pending = $state([])
   recent = $state([])
@@ -6,7 +7,7 @@ class PermissionStore {
   live = $state(false)
   error = $state('')
   busy = $state({})
-  #es = null
+  #es = null // fonction de désabonnement du flux partagé
 
   #apply(d) {
     this.pending = d.pending
@@ -23,14 +24,12 @@ class PermissionStore {
         this.readOnly = d.read_only
       }
     } catch { /* le flux ci-dessous réessaie tout seul */ }
-    this.#es = new EventSource('/api/claude/permissions/stream')
-    this.#es.onopen = () => (this.live = true)
-    this.#es.onerror = () => (this.live = false)
-    this.#es.onmessage = (e) => this.#apply(JSON.parse(e.data))
+    this.#es = subscribe('permissions', (d) => this.#apply(d), (up) => (this.live = up))
   }
 
   stop() {
-    this.#es?.close()
+    this.#es?.()
+    this.#es = null
   }
 
   async decide(id, behavior) {

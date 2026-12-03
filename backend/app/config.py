@@ -20,6 +20,12 @@ class Settings:
     files_root: str = "/files"
     files_writable: bool = True
     max_upload_mb: int = 500
+    admin_user: str = "admin"
+    admin_password: str = ""  # vide : connexion désactivée, tout le monde est invité
+    files_host_root: str = ""  # disque de l'hôte monté dans le conteneur (ex. /host) ; vide : l'admin voit seulement le partage
+    files_host_write: bool = False  # écriture sur le disque de l'hôte (le volume doit aussi être monté en écriture)
+    files_share_path: str = ""  # chemin du dossier partagé SUR L'HÔTE (raccourci des Fichiers)
+    files_deny: tuple[str, ...] = ()  # chemins en plus à cacher (ex. /data de l'app, /srv/secrets)
     tmux_socket: str = ""  # vide : terminal désactivé
     tmux_bin: str = "tmux"
     claude_home: str = ""  # dossier ~/.claude monté en lecture seule ; vide : page Claude désactivée
@@ -57,6 +63,12 @@ class Settings:
             store_bind_ip=os.getenv("STORE_BIND_IP", cls.store_bind_ip),
             store_catalog=os.getenv("STORE_CATALOG", cls.store_catalog),
             max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", cls.max_upload_mb)),
+            admin_user=os.getenv("ADMIN_USER", cls.admin_user),
+            admin_password=os.getenv("ADMIN_PASSWORD", cls.admin_password),
+            files_host_root=os.getenv("FILES_HOST_ROOT", cls.files_host_root),
+            files_host_write=os.getenv("FILES_HOST_WRITE", "0") == "1",
+            files_share_path=os.getenv("FILES_SHARE_PATH", cls.files_share_path),
+            files_deny=tuple(x for x in os.getenv("FILES_DENY", "").split(",") if x),
             nvidia_smi=os.getenv("NVIDIA_SMI", cls.nvidia_smi),
             monitor_interval=float(os.getenv("MONITOR_INTERVAL", cls.monitor_interval)),
             protected=tuple(x for x in os.getenv("PROTECTED", ",".join(cls.protected)).split(",") if x),

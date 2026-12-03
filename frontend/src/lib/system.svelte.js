@@ -1,3 +1,4 @@
+import { subscribe } from './live.js'
 class SystemStore {
   data = $state(null)
   live = $state(false)
@@ -12,14 +13,12 @@ class SystemStore {
     } catch {
       this.failed = true
     }
-    this.#es = new EventSource('/api/system/stream')
-    this.#es.onopen = () => { this.live = true; this.failed = false }
-    this.#es.onerror = () => (this.live = false)
-    this.#es.onmessage = (e) => (this.data = JSON.parse(e.data))
+    this.#es = subscribe('system', (d) => (this.data = d), (up) => { this.live = up; if (up) this.failed = false })
   }
 
   stop() {
-    this.#es?.close()
+    this.#es?.()
+    this.#es = null
   }
 }
 

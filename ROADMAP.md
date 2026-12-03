@@ -10,6 +10,9 @@ Chaque action est dans une liste blanche et inscrite au journal d'audit.
 - [x] **Phase 5** : sessions Claude Code en direct (transcripts en lecture seule, fichiers lus/modifiés, commandes, tests), envoi de messages via tmux, mode affiché et demandes de permission (Autoriser / Refuser) via un hook `PermissionRequest`.
 - [x] **Interface bureau** : fenêtres façon KDE Plasma, panneau (aperçus au survol, menu clic droit, épingler et réordonner, état et notifications, calendrier, afficher le bureau), lanceur, version téléphone.
 - [x] **Centre d'apps** : catalogue relu (`backend/app/catalog.json`), installation et désinstallation (données conservées), apps installées dans le lanceur.
+- [x] **Fichiers complets + connexion** : session invitée (dossier partagé, lecture seule) ou administrateur (tout le disque de l'hôte hors secrets ; créer, renommer, supprimer avec confirmation). Compte unique via `ADMIN_PASSWORD`, sessions en cookie HttpOnly, blocage après 5 échecs.
+- [x] **Centre d'apps élargi** : 31 apps (RustDesk, Vaultwarden, Nextcloud, la suite *arr…), ports UDP et ports imposés, 39 icônes SVG dessinées.
+- [x] **Un seul flux SSE** (`/api/live`) au lieu de trois par onglet : plus de blocage à partir de deux onglets.
 - [ ] Phase 6 : revue Forgejo (branches `claude/*`, diff, état des tests, Fusionner / Rejeter / Commenter).
 - [ ] Phase 7 : centre de notifications (demandes de Claude, alertes Docker, Tailscale, sauvegardes).
 
@@ -63,3 +66,11 @@ Non vérifié sur une vraie installation (testé seulement avec des fausses donn
 - Conséquence assumée : docker-socket-proxy laisse passer les écritures sur /containers et /images (POST=1, IMAGES=1). La liste blanche de homelab-ui reste la barrière.
 
 Non vérifié sur une vraie installation (testé avec un faux Docker) : le téléchargement des images (noms et étiquettes du catalogue), la création réelle des conteneurs, le comportement de chaque app au premier lancement.
+
+## Fichiers de l'administrateur et nouvelles apps : points non vérifiés
+
+- La connexion ne protège **que** les Fichiers. Les actions Docker, le terminal et le centre d'apps restent ouverts à toute personne qui atteint l'app par Tailscale (comportement d'origine) : à étendre aux rôles si besoin.
+- Le disque de l'hôte est monté `:ro` (`/:/host/root:ro`). Pour écrire : `FILES_HOST_WRITE=1` **et** retirer `:ro`. Le conteneur tourne avec `APP_UID` : les droits Linux de cet utilisateur s'appliquent en plus de ceux de l'app.
+- Jamais testé avec un vrai disque Linux, de vrais liens symboliques (test sauté sous Windows) ni un vrai `tailscale serve` (cookie `Secure` déduit de `X-Forwarded-Proto`).
+- Les 25 nouvelles apps : images et étiquettes non vérifiées contre les registres (pas d'accès réseau pendant le développement), seul le chargeur du catalogue les valide. Les images qui tournent sans être root (Grafana, etc.) ont été écartées car les dossiers de données sont créés par Docker en root.
+- RustDesk : image `rustdesk-server-s6` (hbbs + hbbr dans un conteneur). Ports 21115-21119 imposés, 21116 aussi en UDP.

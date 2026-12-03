@@ -1,3 +1,4 @@
+import { subscribe } from './live.js'
 import { runAction, errorMessage, VERBS } from './api.js'
 
 class ServicesStore {
@@ -29,14 +30,12 @@ class ServicesStore {
       this.error = 'api_unreachable'
     }
     this.loaded = true
-    this.#es = new EventSource('/api/services/stream')
-    this.#es.onopen = () => (this.live = true)
-    this.#es.onerror = () => (this.live = false)
-    this.#es.onmessage = (e) => this.apply(JSON.parse(e.data))
+    this.#es = subscribe('services', (d) => this.apply(d), (up) => (this.live = up))
   }
 
   stop() {
-    this.#es?.close()
+    this.#es?.()
+    this.#es = null
   }
 
   toast(text, tone = 'ok') {

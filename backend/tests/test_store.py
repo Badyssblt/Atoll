@@ -153,3 +153,41 @@ def test_uninstall_needs_confirmation_and_only_touches_store_apps(mock_docker):
         assert c.post("/api/store/uptime-kuma/uninstall", json={"confirm": True}).json() == {"removed": True}
         assert stop.called and rm.called
         assert audit(c)[0]["action"] == "app-uninstall" and "données conservées" in audit(c)[0]["detail"]
+
+
+# ---------- ports UDP, ports imposés, commande ----------
+
+def test_catalog_is_big_enough_and_ports_do_not_collide():
+    assert len(CATALOG) >= 30
+    seen: dict[int, str] = {}
+    for a in CATALOG.values():
+        for p in a["ports"]:
+            assert p["default"] not in seen, f"{a['id']} et {seen[p['default']]} veulent le port {p['default']}"
+            seen[p["default"]] = a["id"]
+        assert a["summary"] and a["category"] and a["image"]
+
+
+def test_udp_ports_are_published_on_both_protocols():
+    body = container_body(CATALOG["rustdesk-server"], {p["container"]: p["default"] for p in CATALOG["rustdesk-server"]["ports"]},
+                          "rustdesk-server", "/srv/apps", "100.64.0.1")
+    pb = body["HostConfig"]["PortBindings"]
+    assert {"21116/tcp", "21116/udp", "21115/tcp", "21117/tcp"} <= pb.keys() and "21115/udp" not in pb
+    assert pb["21116/udp"][0]["HostPort"] == "21116" and set(body["ExposedPorts"]) == set(pb)
+
+
+def test_command_is_passed_through():
+    assert container_body(CATALOG["ntfy"], {80: 8091}, "ntfy", "/srv/apps", "100.64.0.1")["Cmd"] == ["serve"]
+    assert "Cmd" not in container_body(KUMA, {3001: 3001}, "k", "/srv/apps", "100.64.0.1")
+
+
+def test_fixed_ports_ignore_user_choice_and_report_conflicts(mock_docker):
+    app = app_for()
+    mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[]))
+    with TestClient(app) as c:
+        view = {a["id"]: a for a in c.get("/api/store").json()["apps"]}["rustdesk-server"]
+        assert all(p["fixed"] and p["suggested"] == p["default"] for p in view["ports"]) and view["note"]
+        # un port « imposé » ne peut pas être détourné : la valeur envoyée est ignorée, 21115 reste 21115
+        mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[
+            container("a", "autre", ports=[{"PublicPort": 21116, "Type": "tcp"}])]))
+        r = c.post("/api/store/rustdesk-server/install", json={"ports": {"21116": 30000}})
+        assert r.status_code == 409 and "21116" in r.json()["detail"]

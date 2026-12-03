@@ -1,65 +1,969 @@
 [
   {
-    "id": "uptime-kuma", "name": "Uptime Kuma", "category": "Surveillance", "icon": "pulse", "tint": "#5cb85c",
+    "id": "uptime-kuma",
+    "name": "Uptime Kuma",
+    "category": "Surveillance",
+    "icon": "pulse",
+    "tint": "#5cb85c",
     "summary": "Surveille tes sites et services, et prévient quand l'un tombe.",
     "image": "louislam/uptime-kuma:1",
-    "ports": [{ "container": 3001, "default": 3001, "label": "Interface web", "web": true }],
-    "volumes": [{ "container": "/app/data", "sub": "data", "label": "Base de données et réglages" }],
-    "env": { "TZ": "Europe/Paris" }
+    "ports": [
+      {
+        "container": 3001,
+        "default": 3001,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/app/data",
+        "sub": "data",
+        "label": "Base de données et réglages"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    }
   },
   {
-    "id": "jellyfin", "name": "Jellyfin", "category": "Multimédia", "icon": "image", "tint": "#7b4fc4",
+    "id": "jellyfin",
+    "name": "Jellyfin",
+    "category": "Multimédia",
+    "icon": "image",
+    "tint": "#7b4fc4",
     "summary": "Serveur de films, séries et musique, lisible sur la télé et le téléphone.",
     "image": "jellyfin/jellyfin:latest",
-    "ports": [{ "container": 8096, "default": 8096, "label": "Interface web", "web": true }],
-    "volumes": [
-      { "container": "/config", "sub": "config", "label": "Réglages" },
-      { "container": "/cache", "sub": "cache", "label": "Cache" },
-      { "container": "/media", "sub": "media", "label": "Médias (dépose tes films ici)" }
+    "ports": [
+      {
+        "container": 8096,
+        "default": 8096,
+        "label": "Interface web",
+        "web": true
+      }
     ],
-    "env": { "TZ": "Europe/Paris" }
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Réglages"
+      },
+      {
+        "container": "/cache",
+        "sub": "cache",
+        "label": "Cache"
+      },
+      {
+        "container": "/media",
+        "sub": "media",
+        "label": "Médias (dépose tes films ici)"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    }
   },
   {
-    "id": "navidrome", "name": "Navidrome", "category": "Multimédia", "icon": "pulse", "tint": "#2f7de1",
+    "id": "navidrome",
+    "name": "Navidrome",
+    "category": "Multimédia",
+    "icon": "pulse",
+    "tint": "#2f7de1",
     "summary": "Ta bibliothèque musicale en streaming, compatible avec les applis Subsonic.",
     "image": "deluan/navidrome:latest",
-    "ports": [{ "container": 4533, "default": 4533, "label": "Interface web", "web": true }],
-    "volumes": [
-      { "container": "/data", "sub": "data", "label": "Base de données" },
-      { "container": "/music", "sub": "musique", "label": "Musique (dépose tes albums ici)" }
+    "ports": [
+      {
+        "container": 4533,
+        "default": 4533,
+        "label": "Interface web",
+        "web": true
+      }
     ],
-    "env": { "ND_LOGLEVEL": "info" }
+    "volumes": [
+      {
+        "container": "/data",
+        "sub": "data",
+        "label": "Base de données"
+      },
+      {
+        "container": "/music",
+        "sub": "musique",
+        "label": "Musique (dépose tes albums ici)"
+      }
+    ],
+    "env": {
+      "ND_LOGLEVEL": "info"
+    }
   },
   {
-    "id": "syncthing", "name": "Syncthing", "category": "Fichiers", "icon": "folder", "tint": "#1f8fd6",
+    "id": "syncthing",
+    "name": "Syncthing",
+    "category": "Fichiers",
+    "icon": "folder",
+    "tint": "#1f8fd6",
     "summary": "Synchronise des dossiers entre tes appareils, sans passer par un nuage.",
     "image": "syncthing/syncthing:latest",
     "ports": [
-      { "container": 8384, "default": 8384, "label": "Interface web", "web": true },
-      { "container": 22000, "default": 22000, "label": "Synchronisation" }
+      {
+        "container": 8384,
+        "default": 8384,
+        "label": "Interface web",
+        "web": true
+      },
+      {
+        "container": 22000,
+        "default": 22000,
+        "label": "Synchronisation"
+      }
     ],
-    "volumes": [{ "container": "/var/syncthing", "sub": "data", "label": "Réglages et dossiers synchronisés" }],
-    "env": { "TZ": "Europe/Paris" }
+    "volumes": [
+      {
+        "container": "/var/syncthing",
+        "sub": "data",
+        "label": "Réglages et dossiers synchronisés"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    }
   },
   {
-    "id": "audiobookshelf", "name": "Audiobookshelf", "category": "Multimédia", "icon": "logs", "tint": "#c27c0e",
+    "id": "audiobookshelf",
+    "name": "Audiobookshelf",
+    "category": "Multimédia",
+    "icon": "logs",
+    "tint": "#c27c0e",
     "summary": "Livres audio et podcasts, avec reprise de lecture sur tous tes appareils.",
     "image": "ghcr.io/advplyr/audiobookshelf:latest",
-    "ports": [{ "container": 80, "default": 13378, "label": "Interface web", "web": true }],
-    "volumes": [
-      { "container": "/config", "sub": "config", "label": "Réglages" },
-      { "container": "/metadata", "sub": "metadata", "label": "Métadonnées" },
-      { "container": "/audiobooks", "sub": "livres-audio", "label": "Livres audio" },
-      { "container": "/podcasts", "sub": "podcasts", "label": "Podcasts" }
+    "ports": [
+      {
+        "container": 80,
+        "default": 13378,
+        "label": "Interface web",
+        "web": true
+      }
     ],
-    "env": { "TZ": "Europe/Paris" }
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Réglages"
+      },
+      {
+        "container": "/metadata",
+        "sub": "metadata",
+        "label": "Métadonnées"
+      },
+      {
+        "container": "/audiobooks",
+        "sub": "livres-audio",
+        "label": "Livres audio"
+      },
+      {
+        "container": "/podcasts",
+        "sub": "podcasts",
+        "label": "Podcasts"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    }
   },
   {
-    "id": "stirling-pdf", "name": "Stirling PDF", "category": "Bureautique", "icon": "file", "tint": "#d0402f",
+    "id": "stirling-pdf",
+    "name": "Stirling PDF",
+    "category": "Bureautique",
+    "icon": "file",
+    "tint": "#d0402f",
     "summary": "Fusionner, découper, compresser et convertir des PDF, sans les envoyer en ligne.",
     "image": "stirlingtools/stirling-pdf:latest",
-    "ports": [{ "container": 8080, "default": 8085, "label": "Interface web", "web": true }],
-    "volumes": [{ "container": "/configs", "sub": "configs", "label": "Réglages" }],
-    "env": { "DOCKER_ENABLE_SECURITY": "false" }
+    "ports": [
+      {
+        "container": 8080,
+        "default": 8085,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/configs",
+        "sub": "configs",
+        "label": "Réglages"
+      }
+    ],
+    "env": {
+      "DOCKER_ENABLE_SECURITY": "false"
+    }
+  },
+  {
+    "id": "rustdesk-server",
+    "name": "RustDesk Server",
+    "category": "Réseau et accès",
+    "icon": "shield",
+    "tint": "#2a6df4",
+    "summary": "Ton propre serveur de prise en main à distance : ID et relais, sans passer par les serveurs publics.",
+    "image": "rustdesk/rustdesk-server-s6:latest",
+    "ports": [
+      {
+        "container": 21115,
+        "default": 21115,
+        "label": "Test de connexion (NAT)",
+        "fixed": true
+      },
+      {
+        "container": 21116,
+        "default": 21116,
+        "label": "Serveur d'identifiants",
+        "fixed": true,
+        "udp": true
+      },
+      {
+        "container": 21117,
+        "default": 21117,
+        "label": "Relais",
+        "fixed": true
+      },
+      {
+        "container": 21118,
+        "default": 21118,
+        "label": "Client web (ID)",
+        "fixed": true
+      },
+      {
+        "container": 21119,
+        "default": 21119,
+        "label": "Client web (relais)",
+        "fixed": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/data",
+        "sub": "data",
+        "label": "Clés et base du serveur"
+      }
+    ],
+    "env": {
+      "ENCRYPTED_ONLY": "1"
+    },
+    "note": "Les ports 21115 à 21119 sont ceux que les clients RustDesk attendent : ils ne se changent pas. Dans RustDesk, indique l'adresse Tailscale du serveur comme serveur d'identifiants et de relais, puis colle la clé publique du fichier id_ed25519.pub (dossier de données)."
+  },
+  {
+    "id": "vaultwarden",
+    "name": "Vaultwarden",
+    "category": "Sécurité",
+    "icon": "shield",
+    "tint": "#175ddc",
+    "summary": "Gestionnaire de mots de passe compatible Bitwarden, hébergé chez toi.",
+    "image": "vaultwarden/server:latest",
+    "ports": [
+      {
+        "container": 80,
+        "default": 8222,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/data",
+        "sub": "data",
+        "label": "Coffre-fort chiffré"
+      }
+    ],
+    "env": {
+      "SIGNUPS_ALLOWED": "true",
+      "TZ": "Europe/Paris"
+    },
+    "note": "Crée ton compte à la première visite, puis passe SIGNUPS_ALLOWED à false si tu veux fermer les inscriptions. Les navigateurs exigent une adresse en HTTPS (tailscale serve) pour utiliser le coffre."
+  },
+  {
+    "id": "filebrowser",
+    "name": "File Browser",
+    "category": "Fichiers",
+    "icon": "folder",
+    "tint": "#2979ff",
+    "summary": "Explorateur de fichiers dans le navigateur, avec partage de liens et envoi.",
+    "image": "filebrowser/filebrowser:latest",
+    "ports": [
+      {
+        "container": 80,
+        "default": 8087,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/srv",
+        "sub": "files",
+        "label": "Fichiers à parcourir"
+      },
+      {
+        "container": "/database",
+        "sub": "database",
+        "label": "Comptes et réglages"
+      },
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Configuration"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    },
+    "note": "Identifiant admin. Le mot de passe est affiché dans les journaux au premier démarrage (app Services, groupe « Apps »), ou vaut admin sur les anciennes versions. Change-le tout de suite."
+  },
+  {
+    "id": "nextcloud",
+    "name": "Nextcloud",
+    "category": "Fichiers",
+    "icon": "folder",
+    "tint": "#0082c9",
+    "summary": "Ton cloud personnel : fichiers, calendrier, contacts et notes synchronisés.",
+    "image": "nextcloud:stable",
+    "ports": [
+      {
+        "container": 80,
+        "default": 8093,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/var/www/html",
+        "sub": "html",
+        "label": "Application et fichiers"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    },
+    "note": "Utilise SQLite par défaut : parfait pour essayer, moins adapté à beaucoup d'utilisateurs. Le premier démarrage prend une minute."
+  },
+  {
+    "id": "duplicati",
+    "name": "Duplicati",
+    "category": "Fichiers",
+    "icon": "save",
+    "tint": "#1e63c8",
+    "summary": "Sauvegardes chiffrées et planifiées vers un disque ou un stockage distant.",
+    "image": "lscr.io/linuxserver/duplicati:latest",
+    "ports": [
+      {
+        "container": 8200,
+        "default": 8200,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Réglages"
+      },
+      {
+        "container": "/backups",
+        "sub": "backups",
+        "label": "Destination des sauvegardes"
+      },
+      {
+        "container": "/source",
+        "sub": "source",
+        "label": "Dossier à sauvegarder"
+      }
+    ],
+    "env": {
+      "PUID": "1000",
+      "PGID": "1000",
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "memos",
+    "name": "Memos",
+    "category": "Productivité",
+    "icon": "logs",
+    "tint": "#e0a030",
+    "summary": "Notes rapides façon fil d'actualité, en Markdown, sans compte externe.",
+    "image": "neosmemo/memos:stable",
+    "ports": [
+      {
+        "container": 5230,
+        "default": 5230,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/var/opt/memos",
+        "sub": "data",
+        "label": "Notes"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "linkding",
+    "name": "Linkding",
+    "category": "Productivité",
+    "icon": "file",
+    "tint": "#5856e0",
+    "summary": "Marque-pages auto-hébergés avec étiquettes et recherche rapide.",
+    "image": "sissbruecker/linkding:latest",
+    "ports": [
+      {
+        "container": 9090,
+        "default": 9090,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/etc/linkding/data",
+        "sub": "data",
+        "label": "Marque-pages"
+      }
+    ],
+    "note": "Crée le compte admin depuis le serveur : docker exec -it linkding python manage.py createsuperuser --username=admin --email=admin@localhost"
+  },
+  {
+    "id": "freshrss",
+    "name": "FreshRSS",
+    "category": "Productivité",
+    "icon": "chat",
+    "tint": "#e08a1e",
+    "summary": "Lecteur de flux RSS rapide, avec applis mobiles compatibles.",
+    "image": "freshrss/freshrss:latest",
+    "ports": [
+      {
+        "container": 80,
+        "default": 8089,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/var/www/FreshRSS/data",
+        "sub": "data",
+        "label": "Abonnements et lectures"
+      },
+      {
+        "container": "/var/www/FreshRSS/extensions",
+        "sub": "extensions",
+        "label": "Extensions"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris",
+      "CRON_MIN": "3,33"
+    }
+  },
+  {
+    "id": "mealie",
+    "name": "Mealie",
+    "category": "Productivité",
+    "icon": "logs",
+    "tint": "#e58325",
+    "summary": "Carnet de recettes avec planning de repas et liste de courses.",
+    "image": "ghcr.io/mealie-recipes/mealie:latest",
+    "ports": [
+      {
+        "container": 9000,
+        "default": 9925,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/app/data",
+        "sub": "data",
+        "label": "Recettes"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris",
+      "ALLOW_SIGNUP": "false"
+    },
+    "note": "Premier accès : changeme@example.com / MyPassword. Change-les dès la première connexion."
+  },
+  {
+    "id": "actual-budget",
+    "name": "Actual Budget",
+    "category": "Productivité",
+    "icon": "pulse",
+    "tint": "#6b46c1",
+    "summary": "Budget personnel local-first : comptes, catégories et rapports, synchronisés entre appareils.",
+    "image": "actualbudget/actual-server:latest",
+    "ports": [
+      {
+        "container": 5006,
+        "default": 5006,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/data",
+        "sub": "data",
+        "label": "Budgets"
+      }
+    ]
+  },
+  {
+    "id": "excalidraw",
+    "name": "Excalidraw",
+    "category": "Outils",
+    "icon": "image",
+    "tint": "#6965db",
+    "summary": "Tableau blanc pour dessiner des schémas à main levée, en local.",
+    "image": "excalidraw/excalidraw:latest",
+    "ports": [
+      {
+        "container": 80,
+        "default": 5002,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": []
+  },
+  {
+    "id": "it-tools",
+    "name": "IT-Tools",
+    "category": "Outils",
+    "icon": "gear",
+    "tint": "#1f9d6a",
+    "summary": "Boîte à outils de développeur : encodeurs, générateurs, convertisseurs, calculs réseau.",
+    "image": "corentinth/it-tools:latest",
+    "ports": [
+      {
+        "container": 80,
+        "default": 8090,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": []
+  },
+  {
+    "id": "pairdrop",
+    "name": "PairDrop",
+    "category": "Outils",
+    "icon": "upload",
+    "tint": "#4a7fd9",
+    "summary": "Envoie des fichiers entre appareils du réseau, façon AirDrop dans le navigateur.",
+    "image": "lscr.io/linuxserver/pairdrop:latest",
+    "ports": [
+      {
+        "container": 3000,
+        "default": 3006,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [],
+    "env": {
+      "PUID": "1000",
+      "PGID": "1000",
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "dashy",
+    "name": "Dashy",
+    "category": "Outils",
+    "icon": "layers",
+    "tint": "#00cc82",
+    "summary": "Page d'accueil personnalisable avec les liens vers tous tes services.",
+    "image": "lissy93/dashy:latest",
+    "ports": [
+      {
+        "container": 8080,
+        "default": 4000,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/app/user-data",
+        "sub": "config",
+        "label": "Configuration (conf.yml)"
+      }
+    ]
+  },
+  {
+    "id": "heimdall",
+    "name": "Heimdall",
+    "category": "Outils",
+    "icon": "home",
+    "tint": "#f06b3c",
+    "summary": "Tableau de bord de lanceurs : un clic pour ouvrir chacune de tes apps.",
+    "image": "lscr.io/linuxserver/heimdall:latest",
+    "ports": [
+      {
+        "container": 80,
+        "default": 8095,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Réglages"
+      }
+    ],
+    "env": {
+      "PUID": "1000",
+      "PGID": "1000",
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "changedetection",
+    "name": "changedetection.io",
+    "category": "Surveillance",
+    "icon": "bell",
+    "tint": "#3b7ddd",
+    "summary": "Surveille des pages web et te prévient dès qu'elles changent (prix, stock, annonces).",
+    "image": "ghcr.io/dgtlmoon/changedetection.io:latest",
+    "ports": [
+      {
+        "container": 5000,
+        "default": 5001,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/datastore",
+        "sub": "data",
+        "label": "Pages surveillées"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "ntfy",
+    "name": "ntfy",
+    "category": "Surveillance",
+    "icon": "bell",
+    "tint": "#338574",
+    "summary": "Serveur de notifications push : envoie une alerte sur ton téléphone avec une simple requête.",
+    "image": "binwiederhier/ntfy:latest",
+    "cmd": [
+      "serve"
+    ],
+    "ports": [
+      {
+        "container": 80,
+        "default": 8091,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/var/cache/ntfy",
+        "sub": "cache",
+        "label": "Cache"
+      },
+      {
+        "container": "/etc/ntfy",
+        "sub": "config",
+        "label": "Configuration"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "gotify",
+    "name": "Gotify",
+    "category": "Surveillance",
+    "icon": "bell",
+    "tint": "#5a9bd5",
+    "summary": "Serveur de notifications avec applis et jetons par application.",
+    "image": "gotify/server:latest",
+    "ports": [
+      {
+        "container": 80,
+        "default": 8092,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/app/data",
+        "sub": "data",
+        "label": "Messages et comptes"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    },
+    "note": "Premier accès : admin / admin. Change le mot de passe dans les réglages."
+  },
+  {
+    "id": "jellyseerr",
+    "name": "Jellyseerr",
+    "category": "Multimédia",
+    "icon": "image",
+    "tint": "#8b5cf6",
+    "summary": "Portail de demandes de films et séries pour ta famille, relié à Jellyfin.",
+    "image": "fallenbagel/jellyseerr:latest",
+    "ports": [
+      {
+        "container": 5055,
+        "default": 5055,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/app/config",
+        "sub": "config",
+        "label": "Réglages"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "calibre-web",
+    "name": "Calibre-Web",
+    "category": "Multimédia",
+    "icon": "logs",
+    "tint": "#c0392b",
+    "summary": "Bibliothèque de livres numériques avec lecture dans le navigateur et envoi vers liseuse.",
+    "image": "lscr.io/linuxserver/calibre-web:latest",
+    "ports": [
+      {
+        "container": 8083,
+        "default": 8083,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Réglages"
+      },
+      {
+        "container": "/books",
+        "sub": "books",
+        "label": "Bibliothèque Calibre"
+      }
+    ],
+    "env": {
+      "PUID": "1000",
+      "PGID": "1000",
+      "TZ": "Europe/Paris"
+    },
+    "note": "Premier accès : admin / admin123. Au premier lancement, indique /books comme dossier de la bibliothèque (il doit contenir metadata.db)."
+  },
+  {
+    "id": "kavita",
+    "name": "Kavita",
+    "category": "Multimédia",
+    "icon": "logs",
+    "tint": "#4ac694",
+    "summary": "Lecteur de mangas, BD et livres avec suivi de lecture.",
+    "image": "jvmilazz0/kavita:latest",
+    "ports": [
+      {
+        "container": 5000,
+        "default": 5003,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/kavita/config",
+        "sub": "config",
+        "label": "Réglages"
+      },
+      {
+        "container": "/data",
+        "sub": "library",
+        "label": "Bibliothèque"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "radarr",
+    "name": "Radarr",
+    "category": "Téléchargement",
+    "icon": "download",
+    "tint": "#f5b800",
+    "summary": "Gère ta collection de films : recherche, téléchargement et rangement automatiques.",
+    "image": "lscr.io/linuxserver/radarr:latest",
+    "ports": [
+      {
+        "container": 7878,
+        "default": 7878,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Réglages"
+      },
+      {
+        "container": "/movies",
+        "sub": "movies",
+        "label": "Films"
+      },
+      {
+        "container": "/downloads",
+        "sub": "downloads",
+        "label": "Téléchargements"
+      }
+    ],
+    "env": {
+      "PUID": "1000",
+      "PGID": "1000",
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "sonarr",
+    "name": "Sonarr",
+    "category": "Téléchargement",
+    "icon": "download",
+    "tint": "#35c5f4",
+    "summary": "Gère tes séries : suit les nouveaux épisodes et les range pour Jellyfin.",
+    "image": "lscr.io/linuxserver/sonarr:latest",
+    "ports": [
+      {
+        "container": 8989,
+        "default": 8989,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Réglages"
+      },
+      {
+        "container": "/tv",
+        "sub": "tv",
+        "label": "Séries"
+      },
+      {
+        "container": "/downloads",
+        "sub": "downloads",
+        "label": "Téléchargements"
+      }
+    ],
+    "env": {
+      "PUID": "1000",
+      "PGID": "1000",
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "prowlarr",
+    "name": "Prowlarr",
+    "category": "Téléchargement",
+    "icon": "search",
+    "tint": "#e66000",
+    "summary": "Centralise tes indexeurs et les partage avec Radarr et Sonarr.",
+    "image": "lscr.io/linuxserver/prowlarr:latest",
+    "ports": [
+      {
+        "container": 9696,
+        "default": 9696,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Réglages"
+      }
+    ],
+    "env": {
+      "PUID": "1000",
+      "PGID": "1000",
+      "TZ": "Europe/Paris"
+    }
+  },
+  {
+    "id": "qbittorrent",
+    "name": "qBittorrent",
+    "category": "Téléchargement",
+    "icon": "download",
+    "tint": "#2f67ba",
+    "summary": "Client BitTorrent avec interface web.",
+    "image": "lscr.io/linuxserver/qbittorrent:latest",
+    "ports": [
+      {
+        "container": 8080,
+        "default": 8081,
+        "label": "Interface web",
+        "web": true
+      },
+      {
+        "container": 6881,
+        "default": 6881,
+        "label": "Échanges BitTorrent",
+        "udp": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Réglages"
+      },
+      {
+        "container": "/downloads",
+        "sub": "downloads",
+        "label": "Téléchargements"
+      }
+    ],
+    "env": {
+      "PUID": "1000",
+      "PGID": "1000",
+      "TZ": "Europe/Paris",
+      "WEBUI_PORT": "8080"
+    },
+    "note": "Le mot de passe temporaire de l'admin est affiché dans les journaux au premier démarrage (app Services, « Apps »)."
   }
 ]

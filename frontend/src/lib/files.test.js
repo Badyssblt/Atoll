@@ -4,6 +4,7 @@ import { crumbs, join, contentUrl, entryKind, entryMeta, formatDate, uploadFile 
 describe('chemins', () => {
   it('fil d’Ariane', () => {
     expect(crumbs('')).toEqual([{ name: 'Partage', path: '' }])
+    expect(crumbs('home/badyss', 'Disque').map((c) => c.name)).toEqual(['Disque', 'home', 'badyss'])
     expect(crumbs('rendus/2026')).toEqual([
       { name: 'Partage', path: '' }, { name: 'rendus', path: 'rendus' }, { name: '2026', path: 'rendus/2026' },
     ])

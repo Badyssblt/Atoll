@@ -2,6 +2,7 @@
   import { store } from './lib/store.svelte.js'
   import { system } from './lib/system.svelte.js'
   import { permissions } from './lib/permissions.svelte.js'
+  import { session } from './lib/auth.svelte.js'
   import { wm } from './lib/wm.svelte.js'
   import { APPS, LAUNCHABLE } from './lib/wm.js'
   import Wallpaper from './components/Wallpaper.svelte'
@@ -14,6 +15,7 @@
   import AppIcon from './components/AppIcon.svelte'
   import Notifications from './components/Notifications.svelte'
   import ConfirmDialog from './components/ConfirmDialog.svelte'
+  import LoginDialog from './components/LoginDialog.svelte'
   import Services from './apps/Services.svelte'
   import Monitor from './apps/Monitor.svelte'
   import Files from './apps/Files.svelte'
@@ -28,7 +30,7 @@
   const onask = (service, action) => (ask = { service, action })
 
   $effect(() => {
-    store.start(); system.start(); permissions.start()
+    store.start(); system.start(); permissions.start(); session.refresh()
     return () => { store.stop(); system.stop(); permissions.stop() }
   })
 
@@ -66,6 +68,11 @@
   <header class="mstatus">
     <b>{clock.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</b>
     <span class="grow"></span>
+    {#if session.enabled}
+      <button class="lock" onclick={() => (session.admin ? session.logout() : (shell.login = true))} aria-label={session.admin ? 'Se déconnecter' : 'Se connecter'}>
+        {session.admin ? 'Admin · Quitter' : 'Invité · Connexion'}
+      </button>
+    {/if}
     {#if permissions.pending.length}<span class="asks">{permissions.pending.length} demande{permissions.pending.length > 1 ? 's' : ''}</span>{/if}
     <span class="dot" class:bad={!store.live} title={store.live ? 'En ligne' : 'Hors ligne'}></span>
   </header>
@@ -110,6 +117,7 @@
 {/if}
 
 <Notifications />
+<LoginDialog />
 <ConfirmDialog {ask} onconfirm={doConfirm} oncancel={() => (ask = null)} />
 
 <style>
@@ -120,6 +128,7 @@
   .dot.bad { background: var(--bad); }
   .mstatus { position: fixed; top: 0; left: 0; right: 0; height: 34px; display: flex; align-items: center; gap: 10px; padding: 6px 22px 0;
              font-size: 15px; z-index: 10; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .lock { border: 0; background: rgba(255,255,255,.22); color: #fff; font-size: 12px; padding: 2px 10px; border-radius: 10px; text-shadow: none; }
   .asks { font-weight: 600; background: #ff9f0a; color: #1d1d1f; padding: 0 8px; border-radius: 9px; font-size: 12px; text-shadow: none; }
   .home { position: fixed; top: 44px; left: 0; right: 0; bottom: 120px; overflow-y: auto; padding: 24px 14px; }
   .home ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px 4px; }

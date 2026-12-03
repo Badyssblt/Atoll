@@ -1,0 +1,233 @@
+"""Connexion et portées des fichiers : invité (partage) contre administrateur (disque de l'hôte)."""
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.auth import Auth, check_password, hash_password
+from app.config import Settings
+from app.docker_client import DockerClient
+from app.main import create_app
+
+from .conftest import BASE
+
+
+@pytest.fixture
+def host(tmp_path):
+    h = tmp_path / "host"
+    for d in ("home/badyss/projets", "home/badyss/.ssh", "etc", "proc/1", "dev", "srv/partage/rendus", "var/lib/docker", "mnt/jeu"):
+        (h / d).mkdir(parents=True)
+    (h / "home/badyss/notes.txt").write_text("bonjour")
+    (h / "home/badyss/.env").write_text("TOKEN=secret")
+    (h / "home/badyss/.ssh/id_ed25519").write_text("cle privee")
+    (h / "home/badyss/projets/a.txt").write_text("a")
+    (h / "etc/hostname").write_text("homelab")
+    (h / "etc/shadow").write_text("root:$6$x")
+    (h / "srv/partage/jeu.txt").write_text("partage")
+    (h / "mnt/jeu/film.mkv").write_bytes(b"x")
+    return h
+
+
+def make(host, **kw):
+    s = Settings(docker_url=BASE, static_dir="/x", db_path=":memory:", files_root=str(host / "srv/partage"),
+                 admin_password="pw", files_host_root=str(host), files_host_write=True, files_share_path="/srv/partage", **kw)
+    return TestClient(create_app(s, docker=DockerClient(BASE), poll=False))
+
+
+@pytest.fixture
+def guest(host):
+    with make(host) as c:
+        yield c
+
+
+@pytest.fixture
+def admin(host):
+    with make(host) as c:
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+        yield c
+
+
+def names(c, path=""):
+    return [e["name"] for e in c.get("/api/files", params={"path": path}).json()["entries"]]
+
+
+# ---------- connexion ----------
+
+def test_password_hash_roundtrip():
+    h = hash_password("motdepasse")
+    assert h.startswith("scrypt$") and "motdepasse" not in h
+    assert check_password("motdepasse", h) and not check_password("autre", h) and not check_password("x", "n'importe quoi")
+
+
+def test_me_guest_by_default(guest):
+    assert guest.get("/api/auth/me").json() == {"enabled": True, "user": None, "role": "guest"}
+
+
+def test_login_disabled_without_password(tmp_path):
+    s = Settings(docker_url=BASE, static_dir="/x", db_path=":memory:", files_root=str(tmp_path))
+    with TestClient(create_app(s, docker=DockerClient(BASE), poll=False)) as c:
+        assert c.get("/api/auth/me").json()["enabled"] is False
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "x"}).status_code == 404
+
+
+def test_wrong_password_rejected_and_audited(guest):
+    r = guest.post("/api/auth/login", json={"username": "admin", "password": "faux"})
+    assert r.status_code == 401 and "hl_session" not in r.cookies
+    assert guest.get("/api/auth/me").json()["role"] == "guest"
+    assert any(e["action"] == "login" and e["outcome"] == "refused" for e in guest.get("/api/audit").json()["entries"])
+
+
+def test_unknown_user_rejected(guest):
+    assert guest.post("/api/auth/login", json={"username": "root", "password": "pw"}).status_code == 401
+
+
+def test_lockout_after_repeated_failures(guest):
+    for _ in range(5):
+        assert guest.post("/api/auth/login", json={"username": "admin", "password": "faux"}).status_code == 401
+    # même le bon mot de passe est refusé pendant le blocage
+    assert guest.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 429
+
+
+def test_login_sets_strict_httponly_cookie_and_logout_ends_session(guest):
+    r = guest.post("/api/auth/login", json={"username": "admin", "password": "pw"})
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie
+    assert guest.get("/api/auth/me").json() == {"enabled": True, "user": "admin", "role": "admin"}
+    guest.post("/api/auth/logout")
+    assert guest.get("/api/auth/me").json()["role"] == "guest"
+
+
+def test_forged_or_expired_session_is_guest(guest):
+    guest.cookies.set("hl_session", "n-importe-quoi")
+    assert guest.get("/api/auth/me").json()["role"] == "guest"
+
+
+def test_expired_session_is_refused():
+    a = Auth(":memory:", "admin", "pw")
+    t = a.login("admin", "pw", "k")
+    assert a.who(t) == ("admin", "admin")
+    a._db.execute("UPDATE sessions SET expires = 0")
+    assert a.who(t) is None
+
+
+# ---------- invité ----------
+
+def test_guest_sees_only_share_read_only(guest):
+    r = guest.get("/api/files").json()
+    assert r["scope"] == "share" and r["writable"] is False
+    assert "jeu.txt" in names(guest) and "home" not in names(guest)
+    assert guest.get("/api/files", params={"path": "../../etc"}).status_code == 403
+    assert guest.put("/api/files/upload", params={"path": "", "name": "x.txt"}, content=b"x").status_code == 403
+    assert guest.post("/api/files/mkdir", json={"path": "", "name": "d"}).status_code == 403
+    assert guest.post("/api/files/delete", json={"path": "jeu.txt", "confirm": True}).status_code == 403
+    assert guest.post("/api/files/rename", json={"path": "jeu.txt", "name": "z.txt"}).status_code == 403
+
+
+# ---------- administrateur : lecture ----------
+
+def test_admin_sees_whole_disk_without_system_pseudo_fs(admin):
+    r = admin.get("/api/files").json()
+    assert r["scope"] == "host" and r["root_name"] == "Disque"
+    top = names(admin)
+    assert {"home", "etc", "srv", "mnt"} <= set(top) and not {"proc", "dev"} & set(top)
+    assert "docker" not in names(admin, "var/lib")
+    paths = {p["path"] for p in r["places"]}
+    assert {"", "srv/partage", "home/badyss", "mnt"} <= paths
+
+
+def test_admin_secrets_hidden_and_unreadable(admin):
+    home = names(admin, "home/badyss")
+    assert "notes.txt" in home and ".ssh" not in home and ".env" not in home
+    assert ".ssh" not in names(admin, "home/badyss")
+    for p in ("home/badyss/.env", "home/badyss/.ssh/id_ed25519", "etc/shadow", "proc/1"):
+        assert admin.get("/api/files/text", params={"path": p}).status_code == 403, p
+        assert admin.get("/api/files/content", params={"path": p}).status_code == 403, p
+    assert admin.get("/api/files", params={"path": "home/badyss/.ssh"}).status_code == 403
+    assert "shadow" not in names(admin, "etc")
+    assert admin.get("/api/files/text", params={"path": "etc/hostname"}).json()["text"] == "homelab"
+
+
+def test_admin_symlink_to_secret_is_not_followed(admin, host):
+    try:
+        os.symlink(host / "etc/shadow", host / "home/badyss/innocent.txt")
+    except OSError:
+        pytest.skip("liens symboliques indisponibles (Windows sans privilège)")
+    assert "innocent.txt" not in names(admin, "home/badyss")
+    assert admin.get("/api/files/text", params={"path": "home/badyss/innocent.txt"}).status_code == 403
+
+
+def test_admin_cannot_escape_host_root(admin):
+    assert admin.get("/api/files", params={"path": "../.."}).status_code == 403
+    assert admin.get("/api/files/text", params={"path": "../secret"}).status_code in (403, 404)
+
+
+def test_extra_deny_paths(host):
+    with make(host, files_deny=("/mnt/jeu",)) as c:
+        c.post("/api/auth/login", json={"username": "admin", "password": "pw"})
+        assert "jeu" not in names(c, "mnt")
+        assert c.get("/api/files", params={"path": "mnt/jeu"}).status_code == 403
+
+
+# ---------- administrateur : écriture ----------
+
+def test_admin_write_in_home_and_protected_zones(admin, host):
+    assert admin.get("/api/files", params={"path": "home/badyss"}).json()["writable"] is True
+    assert admin.get("/api/files", params={"path": "etc"}).json()["writable"] is False
+    r = admin.put("/api/files/upload", params={"path": "home/badyss", "name": "new.txt"}, content=b"salut")
+    assert r.status_code == 200 and (host / "home/badyss/new.txt").read_bytes() == b"salut"
+    assert admin.put("/api/files/upload", params={"path": "etc", "name": "pwn"}, content=b"x").status_code == 403
+    assert not (host / "etc/pwn").exists()
+    assert admin.post("/api/files/mkdir", json={"path": "etc", "name": "d"}).status_code == 403
+    assert admin.put("/api/files/upload", params={"path": "home/badyss", "name": ".env"}, content=b"x").status_code == 403
+
+
+def test_host_write_off_by_default(host):
+    s = Settings(docker_url=BASE, static_dir="/x", db_path=":memory:", files_root=str(host / "srv/partage"),
+                 admin_password="pw", files_host_root=str(host))
+    with TestClient(create_app(s, docker=DockerClient(BASE), poll=False)) as c:
+        c.post("/api/auth/login", json={"username": "admin", "password": "pw"})
+        assert c.get("/api/files", params={"path": "home/badyss"}).json()["writable"] is False
+        assert c.post("/api/files/mkdir", json={"path": "home/badyss", "name": "d"}).status_code == 403
+
+
+def test_mkdir_rename_delete_flow(admin, host):
+    assert admin.post("/api/files/mkdir", json={"path": "home/badyss", "name": "docs"}).status_code == 201
+    assert admin.post("/api/files/mkdir", json={"path": "home/badyss", "name": "docs"}).status_code == 409
+    assert admin.post("/api/files/mkdir", json={"path": "home/badyss", "name": "../x"}).status_code == 400
+    assert admin.post("/api/files/rename", json={"path": "home/badyss/docs", "name": "papiers"}).status_code == 200
+    assert (host / "home/badyss/papiers").is_dir()
+    assert admin.post("/api/files/rename", json={"path": "home/badyss/papiers", "name": "notes.txt"}).status_code == 409
+    assert admin.post("/api/files/rename", json={"path": "home/badyss/notes.txt", "name": ".env"}).status_code == 403
+    # suppression : confirmation obligatoire
+    assert admin.post("/api/files/delete", json={"path": "home/badyss/notes.txt"}).status_code == 409
+    assert (host / "home/badyss/notes.txt").exists()
+    assert admin.post("/api/files/delete", json={"path": "home/badyss/notes.txt", "confirm": True}).status_code == 200
+    assert not (host / "home/badyss/notes.txt").exists()
+
+
+def test_delete_directory_needs_recursive(admin, host):
+    r = admin.post("/api/files/delete", json={"path": "home/badyss/projets", "confirm": True})
+    assert r.status_code == 409 and (host / "home/badyss/projets/a.txt").exists()
+    assert admin.post("/api/files/delete", json={"path": "home/badyss/projets", "confirm": True, "recursive": True}).status_code == 200
+    assert not (host / "home/badyss/projets").exists()
+
+
+@pytest.mark.parametrize("path", ["home", "home/badyss", "srv", "srv/partage", "etc/hostname", "", "proc/1"])
+def test_delete_and_rename_refused_on_structure(admin, host, path):
+    assert admin.post("/api/files/delete", json={"path": path, "confirm": True, "recursive": True}).status_code in (403, 404)
+    assert admin.post("/api/files/rename", json={"path": path, "name": "autre"}).status_code in (403, 404)
+    assert (host / "home/badyss").exists() and (host / "etc/shadow").exists()
+
+
+def test_writes_are_audited(admin):
+    admin.post("/api/files/mkdir", json={"path": "home/badyss", "name": "docs"})
+    admin.post("/api/files/mkdir", json={"path": "etc", "name": "x"})
+    entries = admin.get("/api/audit").json()["entries"]
+    assert any(e["action"] == "mkdir" and e["outcome"] == "ok" and e["actor"] == "admin" for e in entries)
+    assert any(e["action"] == "mkdir" and e["outcome"] == "refused" for e in entries)
+
+
+def test_logout_removes_admin_scope(admin):
+    assert "etc" in names(admin)
+    admin.post("/api/auth/logout")
+    assert "etc" not in names(admin) and admin.get("/api/files").json()["scope"] == "share"

@@ -11,8 +11,10 @@ from .audit import Audit
 from .collector import Collector
 from .config import Settings
 from .terminal import Tmux, make_router as terminal_router
+from .auth import Auth, make_router as auth_router
 from .files import FileStore, make_router as files_router
 from .docker_client import ACTIONS, DockerClient, DockerUnavailable
+from .live import merged
 from .monitor import SystemMonitor
 from .claude import ClaudeSessions
 from .claude_api import make_router as claude_router
@@ -43,6 +45,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     docker = docker or DockerClient(settings.docker_url)
     collector = Collector(docker, settings.poll_interval, settings.max_concurrency, settings.protected)
     audit = Audit(settings.db_path)
+    auth = Auth(settings.db_path, settings.admin_user, settings.admin_password)
     monitor = monitor or SystemMonitor(settings.host_proc, settings.host_sys, settings.disks,
                                        interval=settings.monitor_interval, nvidia_smi=settings.nvidia_smi)
 
@@ -55,14 +58,23 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
         await collector.stop()
         await monitor.stop()
         audit.close()
+        auth.close()
 
     app = FastAPI(title="homelab-ui", lifespan=lifespan)
     app.state.collector = collector
     app.state.audit = audit
     app.state.monitor = monitor
-    store = FileStore(settings.files_root, settings.files_writable and not settings.read_only,
-                      settings.max_upload_mb * 1024**2)
-    app.include_router(files_router(store, audit, actor_of))
+    upload_max = settings.max_upload_mb * 1024**2
+    # Invité : le dossier partagé, en lecture seule dès que la connexion existe (sinon comportement d'origine).
+    guest_files = FileStore(settings.files_root, settings.files_writable and not settings.read_only and not auth.enabled,
+                            upload_max)
+    if settings.files_host_root:
+        admin_files = FileStore(settings.files_host_root, settings.files_host_write and not settings.read_only, upload_max,
+                                host=True, deny=settings.files_deny, share_path=settings.files_share_path)
+    else:
+        admin_files = FileStore(settings.files_root, settings.files_writable and not settings.read_only, upload_max)
+    app.include_router(auth_router(auth, audit, actor_of))
+    app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of))
     tmux = tmux or Tmux(settings.tmux_socket, settings.tmux_bin)
     app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
     claude = claude or ClaudeSessions(settings.claude_home)
@@ -72,6 +84,12 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh))
     app.include_router(claude_router(claude, broker, tmux, audit, actor_of, settings.read_only,
                                      settings.hook_token, settings.hook_wait))
+
+    @app.get("/api/live")
+    async def live():
+        return StreamingResponse(
+            merged({"services": collector.stream, "system": monitor.stream, "permissions": broker.stream}),
+            media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/health")
     async def health():

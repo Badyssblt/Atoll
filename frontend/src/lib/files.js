@@ -1,8 +1,8 @@
 import { formatSize } from './format.js'
 
-export const crumbs = (path) => {
+export const crumbs = (path, root = 'Partage') => {
   const parts = path ? path.split('/') : []
-  return [{ name: 'Partage', path: '' }, ...parts.map((name, i) => ({ name, path: parts.slice(0, i + 1).join('/') }))]
+  return [{ name: root, path: '' }, ...parts.map((name, i) => ({ name, path: parts.slice(0, i + 1).join('/') }))]
 }
 
 export const join = (dir, name) => (dir ? `${dir}/${name}` : name)
@@ -44,4 +44,12 @@ export function uploadFile(dir, file, onProgress, XHR = XMLHttpRequest) {
     x.onerror = () => reject(new Error('Connexion perdue pendant l’envoi.'))
     x.send(file)
   })
+}
+
+/** Appel JSON qui renvoie le message du serveur en cas d'erreur (409 « confirmation_required » compris). */
+export async function postJson(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Opération refusée par le serveur.')
+  return j
 }

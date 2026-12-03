@@ -101,6 +101,7 @@
           <div><h2>{sel.name}</h2><p class="muted">{sel.category}</p></div>
         </header>
         <p>{sel.summary}</p>
+        {#if sel.note}<p class="note">{sel.note}</p>{/if}
 
         {#if sel.installed}
           <div class="actions">
@@ -121,8 +122,8 @@
             <h3>Installation</h3>
             {#each sel.ports as p}
               <label>
-                <span>{p.label} <small class="muted">(port {p.container} dans le conteneur)</small></span>
-                <input class="field" type="number" min="1024" max="65535" bind:value={ports[p.container]} disabled={!s.enabled}
+                <span>{p.label} <small class="muted">({p.udp ? 'TCP + UDP, ' : ''}port {p.container} dans le conteneur{p.fixed ? ', imposé par l’app' : ''})</small></span>
+                <input class="field" type="number" min="1024" max="65535" bind:value={ports[p.container]} disabled={!s.enabled || p.fixed}
                        aria-invalid={touched && !!errors[p.container]} onblur={() => (touched = true)}>
                 {#if touched && errors[p.container]}<small class="err">{errors[p.container]}</small>{/if}
               </label>
@@ -183,6 +184,7 @@
   .detail header { display: flex; align-items: center; gap: 14px; }
   h2 { margin: 0; font-size: 18px; } h3 { margin: 18px 0 8px; font-size: 13px; }
   .detail > p { line-height: 1.5; }
+  .note { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 12px; line-height: 1.5; }
   .muted { color: var(--muted); margin: 2px 0 0; } .small { font-size: 12px; line-height: 1.45; }
   .actions { display: flex; gap: 6px; margin: 12px 0; }
   a.btn { text-decoration: none; }

@@ -1,0 +1,63 @@
+<script>
+  import { session } from '../lib/auth.svelte.js'
+  import { shell } from '../lib/ui.svelte.js'
+  import { store } from '../lib/store.svelte.js'
+
+  let dlg = $state()
+  let user = $state('admin')
+  let password = $state('')
+  let error = $state('')
+  let busy = $state(false)
+
+  $effect(() => {
+    if (shell.login && !dlg.open) { password = ''; error = ''; dlg.showModal() }
+    if (!shell.login && dlg.open) dlg.close()
+  })
+  const close = () => (shell.login = false)
+
+  async function submit(e) {
+    e.preventDefault()
+    busy = true
+    error = ''
+    try {
+      await session.login(user.trim(), password)
+      store.toast(`Connecté en tant que ${session.user}`)
+      close()
+    } catch (err) {
+      error = err.message === 'Failed to fetch' ? 'Le serveur homelab-ui ne répond pas.' : err.message
+    } finally {
+      busy = false
+      password = ''
+    }
+  }
+</script>
+
+<dialog bind:this={dlg} oncancel={close} aria-labelledby="lg-title">
+  <form onsubmit={submit}>
+    <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#c7c7cc"/><circle cx="28" cy="22" r="9" fill="#fff"/><path d="M10 46c3-10 10-14 18-14s15 4 18 14a26 26 0 0 1-36 0z" fill="#fff"/></svg>
+    <h2 id="lg-title">Connexion administrateur</h2>
+    <p class="sub">Donne accès à tout le disque du serveur, hors secrets. Chaque action est inscrite au journal.</p>
+    <label>Identifiant<input class="field" bind:value={user} autocomplete="username" required></label>
+    <label>Mot de passe<input class="field" type="password" bind:value={password} autocomplete="current-password" required></label>
+    {#if error}<p class="err" role="alert">{error}</p>{/if}
+    <div class="row">
+      <button type="button" class="btn" onclick={close}>Annuler</button>
+      <button class="btn primary" disabled={busy || !password}>{busy ? 'Connexion…' : 'Se connecter'}</button>
+    </div>
+  </form>
+</dialog>
+
+<style>
+  dialog { border: 0; padding: 0; border-radius: 14px; width: min(320px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text);
+           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog::backdrop { background: rgba(0,0,0,.2); }
+  form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 22px 24px 20px; }
+  svg { align-self: center; }
+  h2 { margin: 0; text-align: center; font-size: 15px; }
+  .sub { margin: -4px 0 4px; text-align: center; font-size: 12px; color: var(--muted); line-height: 1.4; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  label .field { height: 28px; color: var(--text); font-size: 13px; }
+  .err { margin: 0; color: #d1343b; font-size: 12px; }
+  .row { display: flex; gap: 8px; margin-top: 4px; }
+  .row .btn { flex: 1; height: 28px; }
+</style>
