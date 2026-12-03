@@ -145,7 +145,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     def settings_info(logged: bool) -> dict:
         return {"host_mounted": bool(settings.files_host_root), "host_writable": host_writable, "read_only": settings.read_only,
                 "env_password": auth.env_managed, "login": auth.enabled, "terminal": bool(settings.tmux_socket),
-                "claude": bool(settings.claude_home), "store": apps.enabled,
+                "claude": bool(settings.claude_home), "store": apps.enabled, "install_dir": settings.install_dir or "/opt/atoll",
                 "hook": {"configured": bool(settings.hook_token), "token": settings.hook_token if logged else None}}
     backups = Backups(settings.db_path, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})}, audit)
     app.state.backups = backups

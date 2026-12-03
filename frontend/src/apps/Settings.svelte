@@ -54,7 +54,7 @@
       store.toast('Mot de passe modifié (les autres appareils doivent se reconnecter)')
     } catch (err) { pw.error = err.message; pw.busy = false }
   }
-  const snippet = $derived(info?.hook?.configured && info.hook.token ? hookSnippet(location.origin, info.hook.token) : null)
+  const snippet = $derived(info?.hook?.configured && info.hook.token ? hookSnippet(location.origin, info.hook.token, info.install_dir) : null)
   async function copy(t) { try { await navigator.clipboard.writeText(t); store.toast('Copié') } catch { store.toast('Copie impossible dans ce navigateur', 'err') } }
   const yes = (b) => (b ? 'Actif' : 'Désactivé')
 </script>

@@ -45,6 +45,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       FILES_HOST_ROOT: /host/root
       TZ: ${TZ:-UTC}                           # fuseau initial ; modifiable dans l'app Réglages
+      ATOLL_INSTALL_DIR: ${ATOLL_DIR:-}        # dossier d'Atoll sur l'hôte (affiché dans Réglages pour le hook Claude Code)
       SETUP_CODE: ${SETUP_CODE:-}              # code de l'assistant de première connexion (sinon tiré au hasard, voir les journaux)
       FILES_SHARE_PATH: ${SHARE_HOST_PATH:-}   # chemin du dossier partagé SUR L'HÔTE (raccourci dans Fichiers)
       # TRASH_DAYS: "30"      # jours de conservation dans la corbeille (TRASH_DIR : par défaut à côté de la base)

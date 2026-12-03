@@ -33,12 +33,12 @@ Utilisation : atoll <commande>
   code                       code d'installation (tant que le compte administrateur n'est pas créé)
   logs [service]             journaux en direct (service : atoll ou docker-socket-proxy)
   start | stop | restart     démarre, arrête, redémarre Atoll
-  update                     met à jour Atoll (git pull si dépôt, sinon relancer install.sh) et reconstruit
+  update                     reconstruit et relance Atoll à partir des fichiers de $DIR (remplace-les d'abord par la nouvelle version)
   reconfigure [options]      change un réglage de l'hôte puis relance :
       --disk-write | --no-disk-write   monter le disque en lecture-écriture (Atoll garde son interrupteur dans Réglages)
       --share DIR                      dossier partagé
       --gpu | --no-gpu                 réserver le GPU Nvidia
-  uninstall [--purge]        arrête Atoll ; --purge supprime aussi les données (base, corbeille) et $DIR
+  uninstall [--purge]        arrête Atoll ; --purge supprime aussi les données (base, corbeille) ; les fichiers d'Atoll et le dossier partagé ne sont jamais touchés
 USAGE
 }
 
@@ -61,15 +61,6 @@ case "$cmd" in
   start|stop|restart) sudo_if_needed "$cmd" "$@"; compose "$cmd" ;;
   update)
     sudo_if_needed update "$@"
-    if [ -d "$DIR/.git" ]; then
-      (cd "$DIR" && git pull --ff-only)
-    else
-      repo="$(get ATOLL_REPO)"
-      [ -n "$repo" ] || die "installé depuis une copie locale : relance install.sh depuis la nouvelle version (le dépôt n'est pas connu)."
-      tmp="$(mktemp -d)"; git clone --depth 1 "$repo" "$tmp/src"
-      tar -C "$tmp/src" --exclude=.git -cf - . | tar -C "$DIR" -xf -
-      rm -rf "$tmp"
-    fi
     compose up -d --build
     echo "Atoll est à jour." ;;
   reconfigure)
@@ -92,13 +83,12 @@ case "$cmd" in
   uninstall)
     sudo_if_needed uninstall "$@"
     if [ "${1:-}" = "--purge" ]; then
-      read -r -p "Supprimer AUSSI les données d'Atoll (base, corbeille, sauvegardes de configuration) ? Tape « oui » : " ok
+      read -r -p "Supprimer AUSSI les données d'Atoll (base, corbeille, liens de partage, historique) ? Tape « oui » : " ok
       [ "$ok" = "oui" ] || die "annulé."
       compose down -v
       command -v tailscale >/dev/null && tailscale serve reset >/dev/null 2>&1 || true
-      rm -f /usr/local/bin/atoll /etc/tmpfiles.d/atoll.conf
-      rm -rf "$DIR"
-      echo "Atoll est désinstallé. Le dossier partagé n'a pas été touché."
+      rm -f /usr/local/bin/atoll /etc/tmpfiles.d/atoll.conf "$DIR/.env"
+      echo "Atoll est désinstallé. Ses fichiers dans $DIR et le dossier partagé n'ont pas été touchés."
     else
       compose down
       echo "Atoll est arrêté. Les données sont conservées (atoll start pour relancer, --purge pour tout supprimer)."

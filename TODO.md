@@ -15,7 +15,7 @@ Suite directe : rétention par ancienneté, sauvegarde vers un autre disque ou u
 d'une sauvegarde échouée (recoupe les alertes ci-dessous), modification d'un lien existant (durée, mot de passe).
 
 - [x] **Installation en une commande** + assistant de première connexion + Réglages (voir [docs/INSTALL.md](docs/INSTALL.md)).
-- [ ] Publier l'image sur un registre (installation sans construire) et l'adresse publique de `install.sh` pour la version `curl | sudo bash`.
+- [ ] Publier l'image sur un registre (installation sans construire).
 - [ ] Image d'installation autonome (autoinstall Ubuntu sur clé USB).
 
 ## Priorité 2 — sécurité et exploitation

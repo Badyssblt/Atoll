@@ -11,3 +11,4 @@ dev/claude_home/
 dev/host/
 dev/trash/
 dev/*.db
+.env

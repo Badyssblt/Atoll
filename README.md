@@ -9,10 +9,10 @@ Prévue pour n'être joignable que par Tailscale.
 Sur un Ubuntu Server (ou Debian), depuis ton compte habituel :
 
 ```bash
-git clone <adresse du dépôt> atoll && cd atoll && sudo bash install.sh
+cd atoll && sudo bash install.sh        # depuis le dossier d'Atoll : rien n'est cloné ni copié
 ```
 
-Le script installe Docker et Tailscale si besoin, construit et démarre Atoll, l'expose **seulement sur Tailscale** (HTTPS si
+Le script construit Atoll sur place, installe Docker et Tailscale si besoin, construit et démarre Atoll, l'expose **seulement sur Tailscale** (HTTPS si
 l'option est activée dans ta console Tailscale) et affiche l'adresse et un **code d'installation**. Ouvre l'adresse, saisis le code,
 crée ton compte : tout le reste (fuseau horaire, corbeille, Claude Code…) se règle dans l'app **Réglages**.
 Sur le serveur, la commande `atoll` gère le reste : `status`, `update`, `logs`, `code`, `reconfigure`, `uninstall`.

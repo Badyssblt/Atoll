@@ -22,7 +22,7 @@
 
   const problem = $derived(validateAccount({ code, username, password, confirm }))
   const str = $derived(strength(password))
-  const snippet = $derived(info?.hook?.configured ? hookSnippet(location.origin, info.hook.token) : null)
+  const snippet = $derived(info?.hook?.configured ? hookSnippet(location.origin, info.hook.token, info.install_dir) : null)
 
   async function create(e) {
     e.preventDefault()

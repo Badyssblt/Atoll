@@ -141,6 +141,7 @@ def test_settings_read_and_write(host, monkeypatch):
         c.post("/api/auth/login", json={"username": "admin", "password": "pw"})
         j = c.get("/api/settings").json()
         assert j["values"]["trash_days"] == 30 and j["values"]["host_write"] is True
+        assert j["info"]["install_dir"] == "/opt/atoll"  # valeur par défaut
         assert j["info"]["hook"] == {"configured": True, "token": "tok123"} and j["info"]["env_password"] is True
         r = c.put("/api/settings", json={"values": {"trash_days": 7, "timezone": "Europe/Paris", "host_write": False}})
         assert r.status_code == 200 and r.json()["values"] == {"trash_days": 7, "timezone": "Europe/Paris", "host_write": False}

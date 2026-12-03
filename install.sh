@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
 # Installe Atoll sur un Ubuntu Server (ou Debian) en une commande :
 #
-#   sudo bash install.sh                      # depuis une copie du dépôt
-#   curl -fsSL <adresse>/install.sh | sudo ATOLL_REPO=<dépôt git> bash   # depuis le réseau
+#   sudo bash install.sh        # depuis le dossier d'Atoll (celui qui contient Dockerfile et docker-compose.yml)
 #
+# Rien n'est téléchargé ni cloné ni copié : Atoll est construit sur place, depuis le dossier où se trouve le script.
 # Le script : installe Docker et Tailscale si besoin, prépare la configuration (.env), construit et démarre Atoll,
 # l'expose uniquement sur Tailscale (HTTPS si possible), puis affiche l'adresse et le code d'installation.
 # Tout le reste (compte administrateur, fuseau horaire, corbeille…) se règle ensuite dans l'application.
 # Relancer le script est sans danger : la configuration, les secrets et les données sont conservés.
 set -euo pipefail
 
-DIR="/opt/atoll"
-REPO="${ATOLL_REPO:-}"
-BRANCH="${ATOLL_BRANCH:-}"
 SHARE=""
 SHARE_ARG=0
 DISK_WRITE=0
@@ -28,9 +25,6 @@ die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<USAGE
 Installation d'Atoll.
-  --dir DIR            dossier d'installation (défaut : /opt/atoll)
-  --repo URL           dépôt git à cloner si le script n'est pas lancé depuis une copie du dépôt (ou variable ATOLL_REPO)
-  --branch NOM         branche à installer
   --share DIR          dossier partagé (défaut : /srv/partage)
   --user NOM           utilisateur Linux dont on voit les sessions tmux / Claude Code (défaut : l'utilisateur de sudo)
   --disk-write         monter le disque de l'hôte en lecture-écriture (Atoll garde un interrupteur dans Réglages, éteint par défaut)
@@ -42,9 +36,6 @@ USAGE
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dir) DIR="${2:?--dir demande un dossier}"; shift ;;
-    --repo) REPO="${2:?--repo demande une adresse}"; shift ;;
-    --branch) BRANCH="${2:?--branch demande un nom}"; shift ;;
     --share) SHARE="${2:?--share demande un dossier}"; SHARE_ARG=1; shift ;;
     --user) RUN_USER="${2:?--user demande un nom}"; shift ;;
     --disk-write) DISK_WRITE=1 ;;
@@ -82,6 +73,9 @@ run() { if [ "$DRY" = 1 ]; then echo "  (dry-run) $*"; else "$@"; fi; }
 rand_hex()  { if command -v openssl >/dev/null; then openssl rand -hex "$1"; else head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; fi; }
 rand_code() { local c; c="$(LC_ALL=C tr -dc 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' < /dev/urandom | head -c 12 || true)"; echo "${c:0:4}-${c:4:4}-${c:8:4}"; }
 
+# Atoll se construit sur place : DIR est le dossier qui contient ce script.
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+{ [ -n "$DIR" ] && [ -f "$DIR/docker-compose.yml" ] && [ -f "$DIR/Dockerfile" ]; } || die "Lance ce script depuis le dossier d'Atoll (celui qui contient Dockerfile et docker-compose.yml) : sudo bash install.sh"
 ENV_FILE="$DIR/.env"
 envget() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 || true; }
 # Réinstallation : on garde le dossier partagé déjà choisi, sauf --share explicite.
@@ -113,27 +107,6 @@ if [ "$DRY" = 0 ]; then
   [ -n "$TS_IP" ] || die "Impossible d'obtenir l'adresse Tailscale (tailscale ip -4)."
 else
   TS_IP="100.64.0.1"; TS_DNS="atoll.exemple.ts.net"
-fi
-
-# ---------- fichiers ----------
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
-if [ -n "$SRC" ] && [ -f "$SRC/docker-compose.yml" ] && [ -f "$SRC/Dockerfile" ]; then
-  say "Copie des fichiers depuis $SRC vers $DIR"
-  if [ "$DRY" = 0 ]; then
-    mkdir -p "$DIR"
-    if [ "$SRC" != "$DIR" ]; then
-      tar -C "$SRC" --exclude=.git --exclude=.venv --exclude=node_modules --exclude=dist --exclude=dev --exclude=.env --exclude=homelab-ui -cf - . | tar -C "$DIR" -xf -
-    fi
-  fi
-elif [ -n "$REPO" ]; then
-  say "Téléchargement d'Atoll depuis $REPO"
-  command -v git >/dev/null || { [ "$DRY" = 1 ] || { apt-get update -qq && apt-get install -y -qq git; }; }
-  if [ "$DRY" = 0 ]; then
-    if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only
-    else mkdir -p "$(dirname "$DIR")"; git clone ${BRANCH:+--branch "$BRANCH"} "$REPO" "$DIR"; fi
-  fi
-else
-  die "Je ne trouve pas les fichiers d'Atoll : lance le script depuis une copie du dépôt, ou ajoute --repo <adresse git> (ou ATOLL_REPO)."
 fi
 
 # ---------- dossiers ----------
@@ -191,7 +164,7 @@ CLAUDE_DIR=$CLAUDE_DIR
 HOST_MOUNT_MODE=$MODE
 HOOK_TOKEN=$HOOK_TOKEN
 SETUP_CODE=$SETUP_CODE
-ATOLL_REPO=$REPO
+ATOLL_DIR=$DIR
 ENVEOF
 )"
 
@@ -205,7 +178,9 @@ printf '%s\n' "$ENV_TEXT" > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 
 # ---------- commande « atoll » ----------
-install -m 755 "$DIR/scripts/atoll" /usr/local/bin/atoll
+# La commande connaît le dossier d'Atoll (et ne dépend de rien d'autre).
+sed "s|^DIR=.*|DIR=\"\${ATOLL_DIR:-$DIR}\"|" "$DIR/scripts/atoll" > /usr/local/bin/atoll
+chmod 755 /usr/local/bin/atoll
 
 # ---------- démarrage ----------
 say "Construction et démarrage d'Atoll (la première fois, quelques minutes)…"
