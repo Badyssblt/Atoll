@@ -29,7 +29,7 @@ Lancé depuis une **copie des sources** (le dossier contient `Dockerfile`), le s
 
 ## Publier l'image (côté développeur)
 
-Le workflow [`.github/workflows/image.yml`](../.github/workflows/image.yml) fait tout : tests (serveur + front + syntaxe des scripts), puis construction
+Le workflow [`.github/workflows/image.yml`](../.github/workflows/image.yml) construit et publie (les tests ne tournent pas dans la CI : les lancer en local avant de tagger) : construction
 `linux/amd64` et `linux/arm64`, puis publication sur `ghcr.io/badyssblt/atoll`.
 
 ```bash
