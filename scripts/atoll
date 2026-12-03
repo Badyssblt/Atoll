@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# atoll — commande d'administration du serveur Atoll (installée par install.sh dans /usr/local/bin).
+# Ce qui touche aux droits du conteneur (montages, ports, accès à Docker) se règle ici, pas dans l'interface :
+# Atoll ne doit pas pouvoir élargir ses propres droits.
+set -euo pipefail
+
+DIR="${ATOLL_DIR:-/opt/atoll}"
+ENV_FILE="$DIR/.env"
+
+die() { echo "atoll : $*" >&2; exit 1; }
+[ -f "$ENV_FILE" ] || die "installation introuvable dans $DIR (variable ATOLL_DIR pour un autre dossier)."
+
+get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1; }
+put() { # put CLE VALEUR : remplace ou ajoute une ligne du .env
+  local k="$1" v="$2" tmp
+  tmp="$(mktemp)"
+  grep -v "^$k=" "$ENV_FILE" > "$tmp" || true
+  printf '%s=%s\n' "$k" "$v" >> "$tmp"
+  cat "$tmp" > "$ENV_FILE"; rm -f "$tmp"
+}
+compose() { (cd "$DIR" && docker compose "$@"); }
+sudo_if_needed() { if [ "$(id -u)" -ne 0 ]; then exec sudo -E "$0" "$@"; fi; }
+base_url() { printf 'http://%s:%s' "$(get BIND_IP)" "$(get ATOLL_PORT)"; }
+
+public_url() { local u; u="$(get ATOLL_URL)"; echo "${u:-$(base_url)}"; }
+
+usage() {
+  cat <<USAGE
+Utilisation : atoll <commande>
+
+  status                     état des conteneurs et adresse d'Atoll
+  url                        adresse à ouvrir dans le navigateur
+  code                       code d'installation (tant que le compte administrateur n'est pas créé)
+  logs [service]             journaux en direct (service : atoll ou docker-socket-proxy)
+  start | stop | restart     démarre, arrête, redémarre Atoll
+  update                     met à jour Atoll (git pull si dépôt, sinon relancer install.sh) et reconstruit
+  reconfigure [options]      change un réglage de l'hôte puis relance :
+      --disk-write | --no-disk-write   monter le disque en lecture-écriture (Atoll garde son interrupteur dans Réglages)
+      --share DIR                      dossier partagé
+      --gpu | --no-gpu                 réserver le GPU Nvidia
+  uninstall [--purge]        arrête Atoll ; --purge supprime aussi les données (base, corbeille) et $DIR
+USAGE
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  status)
+    compose ps
+    echo; echo "Adresse : $(public_url)"
+    if curl -fsS -m 5 "$(base_url)/api/health" >/dev/null 2>&1; then echo "Santé   : répond"; else echo "Santé   : ne répond pas (voir : atoll logs)"; fi ;;
+  url) public_url ;;
+  code)
+    me="$(curl -fsS -m 5 "$(base_url)/api/auth/me" 2>/dev/null || true)"
+    case "$me" in
+      *'"setup":true'*) code="$(get SETUP_CODE)"; [ -n "$code" ] || code="$(compose logs atoll 2>/dev/null | sed -n "s/.*code d'installation \([A-Z0-9-]*\).*/\1/p" | tail -1)"
+                        echo "Code d'installation : ${code:-introuvable (voir : atoll logs atoll)}"; echo "À saisir sur $(public_url)" ;;
+      '') die "Atoll ne répond pas (voir : atoll logs)" ;;
+      *) echo "Le compte administrateur existe déjà : rien à saisir. Connexion sur $(public_url)" ;;
+    esac ;;
+  logs) compose logs -f --tail=100 "$@" ;;
+  start|stop|restart) sudo_if_needed "$cmd" "$@"; compose "$cmd" ;;
+  update)
+    sudo_if_needed update "$@"
+    if [ -d "$DIR/.git" ]; then
+      (cd "$DIR" && git pull --ff-only)
+    else
+      repo="$(get ATOLL_REPO)"
+      [ -n "$repo" ] || die "installé depuis une copie locale : relance install.sh depuis la nouvelle version (le dépôt n'est pas connu)."
+      tmp="$(mktemp -d)"; git clone --depth 1 "$repo" "$tmp/src"
+      tar -C "$tmp/src" --exclude=.git -cf - . | tar -C "$DIR" -xf -
+      rm -rf "$tmp"
+    fi
+    compose up -d --build
+    echo "Atoll est à jour." ;;
+  reconfigure)
+    sudo_if_needed reconfigure "$@"
+    [ $# -gt 0 ] || { usage; exit 1; }
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --disk-write) put HOST_MOUNT_MODE rw ;;
+        --no-disk-write) put HOST_MOUNT_MODE ro; put FILES_HOST_WRITE 0 ;;
+        --share) [ $# -ge 2 ] || die "--share demande un dossier"; mkdir -p "$2"; put SHARE_DIR "$2"; put SHARE_HOST_PATH "$2"; shift ;;
+        --gpu) command -v nvidia-smi >/dev/null || die "nvidia-smi introuvable : installe d'abord le pilote Nvidia et nvidia-container-toolkit"
+               put COMPOSE_FILE "docker-compose.yml:docker-compose.gpu.yml" ;;
+        --no-gpu) put COMPOSE_FILE "docker-compose.yml" ;;
+        *) die "option inconnue : $1" ;;
+      esac
+      shift
+    done
+    compose up -d
+    echo "Réglage appliqué." ;;
+  uninstall)
+    sudo_if_needed uninstall "$@"
+    if [ "${1:-}" = "--purge" ]; then
+      read -r -p "Supprimer AUSSI les données d'Atoll (base, corbeille, sauvegardes de configuration) ? Tape « oui » : " ok
+      [ "$ok" = "oui" ] || die "annulé."
+      compose down -v
+      command -v tailscale >/dev/null && tailscale serve reset >/dev/null 2>&1 || true
+      rm -f /usr/local/bin/atoll /etc/tmpfiles.d/atoll.conf
+      rm -rf "$DIR"
+      echo "Atoll est désinstallé. Le dossier partagé n'a pas été touché."
+    else
+      compose down
+      echo "Atoll est arrêté. Les données sont conservées (atoll start pour relancer, --purge pour tout supprimer)."
+    fi ;;
+  ""|-h|--help|help) usage ;;
+  *) usage; exit 1 ;;
+esac

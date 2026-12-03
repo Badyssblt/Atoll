@@ -1,0 +1,11 @@
+.git
+.venv
+**/__pycache__
+**/node_modules
+frontend/dist
+dev
+docs
+homelab-ui
+backend/tests
+*.md
+.env

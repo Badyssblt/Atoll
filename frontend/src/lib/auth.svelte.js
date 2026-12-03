@@ -1,5 +1,6 @@
 class Session {
   enabled = $state(false) // la connexion est-elle configurée côté serveur ?
+  setup = $state(false)   // aucun administrateur : l'assistant de première connexion doit s'afficher
   user = $state(null)
   role = $state('guest')
   loaded = $state(false)
@@ -20,6 +21,15 @@ class Session {
     })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Connexion impossible.')
+    await this.refresh()
+  }
+
+  async createAdmin(code, username, password) {
+    const r = await fetch('/api/auth/setup', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, username, password }),
+    })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Création impossible.')
     await this.refresh()
   }
 

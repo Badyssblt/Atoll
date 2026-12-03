@@ -22,6 +22,7 @@ class Settings:
     max_upload_mb: int = 500
     admin_user: str = "admin"
     admin_password: str = ""  # vide : connexion désactivée, tout le monde est invité
+    setup_code: str = ""  # code d'installation imposé (sinon tiré au hasard et écrit dans les journaux)
     files_host_root: str = ""  # disque de l'hôte monté dans le conteneur (ex. /host) ; vide : l'admin voit seulement le partage
     files_host_write: bool = False  # écriture sur le disque de l'hôte (le volume doit aussi être monté en écriture)
     files_share_path: str = ""  # chemin du dossier partagé SUR L'HÔTE (raccourci des Fichiers)
@@ -69,6 +70,7 @@ class Settings:
             max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", cls.max_upload_mb)),
             admin_user=os.getenv("ADMIN_USER", cls.admin_user),
             admin_password=os.getenv("ADMIN_PASSWORD", cls.admin_password),
+            setup_code=os.getenv("SETUP_CODE", cls.setup_code),
             files_host_root=os.getenv("FILES_HOST_ROOT", cls.files_host_root),
             files_host_write=os.getenv("FILES_HOST_WRITE", "0") == "1",
             files_share_path=os.getenv("FILES_SHARE_PATH", cls.files_share_path),

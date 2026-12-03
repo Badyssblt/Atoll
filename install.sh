@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Installe Atoll sur un Ubuntu Server (ou Debian) en une commande :
+#
+#   sudo bash install.sh                      # depuis une copie du dépôt
+#   curl -fsSL <adresse>/install.sh | sudo ATOLL_REPO=<dépôt git> bash   # depuis le réseau
+#
+# Le script : installe Docker et Tailscale si besoin, prépare la configuration (.env), construit et démarre Atoll,
+# l'expose uniquement sur Tailscale (HTTPS si possible), puis affiche l'adresse et le code d'installation.
+# Tout le reste (compte administrateur, fuseau horaire, corbeille…) se règle ensuite dans l'application.
+# Relancer le script est sans danger : la configuration, les secrets et les données sont conservés.
+set -euo pipefail
+
+DIR="/opt/atoll"
+REPO="${ATOLL_REPO:-}"
+BRANCH="${ATOLL_BRANCH:-}"
+SHARE=""
+SHARE_ARG=0
+DISK_WRITE=0
+TS_SERVE=1
+GPU="auto"
+DRY=0
+RUN_USER="${SUDO_USER:-}"
+
+say()  { printf '\033[1;34m▸\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m!\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<USAGE
+Installation d'Atoll.
+  --dir DIR            dossier d'installation (défaut : /opt/atoll)
+  --repo URL           dépôt git à cloner si le script n'est pas lancé depuis une copie du dépôt (ou variable ATOLL_REPO)
+  --branch NOM         branche à installer
+  --share DIR          dossier partagé (défaut : /srv/partage)
+  --user NOM           utilisateur Linux dont on voit les sessions tmux / Claude Code (défaut : l'utilisateur de sudo)
+  --disk-write         monter le disque de l'hôte en lecture-écriture (Atoll garde un interrupteur dans Réglages, éteint par défaut)
+  --no-tailscale-serve ne pas essayer le HTTPS de Tailscale : écouter directement sur l'IP Tailscale (http)
+  --gpu | --no-gpu     forcer ou refuser la réservation du GPU Nvidia (défaut : détection)
+  --dry-run            ne rien installer ni démarrer : affiche seulement la configuration qui serait écrite
+USAGE
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) DIR="${2:?--dir demande un dossier}"; shift ;;
+    --repo) REPO="${2:?--repo demande une adresse}"; shift ;;
+    --branch) BRANCH="${2:?--branch demande un nom}"; shift ;;
+    --share) SHARE="${2:?--share demande un dossier}"; SHARE_ARG=1; shift ;;
+    --user) RUN_USER="${2:?--user demande un nom}"; shift ;;
+    --disk-write) DISK_WRITE=1 ;;
+    --no-tailscale-serve) TS_SERVE=0 ;;
+    --gpu) GPU=yes ;;
+    --no-gpu) GPU=no ;;
+    --dry-run) DRY=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage; die "option inconnue : $1" ;;
+  esac
+  shift
+done
+
+# ---------- vérifications ----------
+[ "$(uname -s)" = "Linux" ] || [ "$DRY" = 1 ] || die "Atoll s'installe sur Linux (Ubuntu Server recommandé)."
+if [ -r /etc/os-release ]; then
+  . /etc/os-release
+  case "${ID:-}${ID_LIKE:-}" in *ubuntu*|*debian*) ;; *) warn "Système non testé (${PRETTY_NAME:-inconnu}) : prévu pour Ubuntu / Debian." ;; esac
+fi
+if [ "$DRY" = 0 ] && [ "$(id -u)" -ne 0 ]; then
+  [ -f "$0" ] || die "Lance la commande avec « sudo bash » (ex. : curl -fsSL <adresse> | sudo bash)."
+  say "Droits administrateur nécessaires : relance avec sudo."
+  exec sudo -E bash "$0" "$@"
+fi
+[ -n "$RUN_USER" ] && [ "$RUN_USER" != root ] || RUN_USER="$(logname 2>/dev/null || true)"
+if [ -z "$RUN_USER" ] || [ "$RUN_USER" = root ]; then
+  [ "$DRY" = 1 ] && RUN_USER="${USER:-user}" || die "Lance le script avec « sudo » depuis ton compte habituel (ou ajoute --user NOM) : Atoll doit savoir dont il montre les sessions tmux."
+fi
+id "$RUN_USER" >/dev/null 2>&1 || die "Utilisateur introuvable : $RUN_USER"
+APP_UID="$(id -u "$RUN_USER")"
+RUN_HOME="$(getent passwd "$RUN_USER" 2>/dev/null | cut -d: -f6 || true)"; RUN_HOME="${RUN_HOME:-/home/$RUN_USER}"
+SHARE="${SHARE:-/srv/partage}"
+
+run() { if [ "$DRY" = 1 ]; then echo "  (dry-run) $*"; else "$@"; fi; }
+rand_hex()  { if command -v openssl >/dev/null; then openssl rand -hex "$1"; else head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; fi; }
+rand_code() { local c; c="$(LC_ALL=C tr -dc 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' < /dev/urandom | head -c 12 || true)"; echo "${c:0:4}-${c:4:4}-${c:8:4}"; }
+
+ENV_FILE="$DIR/.env"
+envget() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 || true; }
+# Réinstallation : on garde le dossier partagé déjà choisi, sauf --share explicite.
+[ "$SHARE_ARG" = 1 ] || [ -z "$(envget SHARE_DIR)" ] || SHARE="$(envget SHARE_DIR)"
+
+# ---------- Docker ----------
+if [ "$DRY" = 0 ]; then
+  if ! command -v docker >/dev/null; then
+    say "Installation de Docker…"
+    curl -fsSL https://get.docker.com | sh
+  fi
+  docker compose version >/dev/null 2>&1 || die "« docker compose » est introuvable : installe le plugin docker-compose-plugin."
+  systemctl enable --now docker >/dev/null 2>&1 || true
+fi
+
+# ---------- Tailscale ----------
+TS_IP=""; TS_DNS=""
+if [ "$DRY" = 0 ]; then
+  if ! command -v tailscale >/dev/null; then
+    say "Installation de Tailscale…"
+    curl -fsSL https://tailscale.com/install.sh | sh
+  fi
+  if ! tailscale ip -4 >/dev/null 2>&1; then
+    say "Connexion à ton réseau Tailscale : ouvre le lien affiché ci-dessous pour autoriser cette machine."
+    tailscale up
+  fi
+  TS_IP="$(tailscale ip -4 | head -1)"
+  TS_DNS="$(tailscale status --json 2>/dev/null | sed -n 's/.*"DNSName": *"\([^"]*\)".*/\1/p' | head -1 | sed 's/\.$//')"
+  [ -n "$TS_IP" ] || die "Impossible d'obtenir l'adresse Tailscale (tailscale ip -4)."
+else
+  TS_IP="100.64.0.1"; TS_DNS="atoll.exemple.ts.net"
+fi
+
+# ---------- fichiers ----------
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+if [ -n "$SRC" ] && [ -f "$SRC/docker-compose.yml" ] && [ -f "$SRC/Dockerfile" ]; then
+  say "Copie des fichiers depuis $SRC vers $DIR"
+  if [ "$DRY" = 0 ]; then
+    mkdir -p "$DIR"
+    if [ "$SRC" != "$DIR" ]; then
+      tar -C "$SRC" --exclude=.git --exclude=.venv --exclude=node_modules --exclude=dist --exclude=dev --exclude=.env --exclude=homelab-ui -cf - . | tar -C "$DIR" -xf -
+    fi
+  fi
+elif [ -n "$REPO" ]; then
+  say "Téléchargement d'Atoll depuis $REPO"
+  command -v git >/dev/null || { [ "$DRY" = 1 ] || { apt-get update -qq && apt-get install -y -qq git; }; }
+  if [ "$DRY" = 0 ]; then
+    if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only
+    else mkdir -p "$(dirname "$DIR")"; git clone ${BRANCH:+--branch "$BRANCH"} "$REPO" "$DIR"; fi
+  fi
+else
+  die "Je ne trouve pas les fichiers d'Atoll : lance le script depuis une copie du dépôt, ou ajoute --repo <adresse git> (ou ATOLL_REPO)."
+fi
+
+# ---------- dossiers ----------
+say "Préparation des dossiers (partage : $SHARE)"
+run mkdir -p "$SHARE/apps"
+run chown "$RUN_USER" "$SHARE" "$SHARE/apps"
+# Le socket tmux est dans /tmp, vidé à chaque redémarrage : on le recrée au démarrage, avant Docker, pour qu'il appartienne bien à l'utilisateur.
+if [ "$DRY" = 0 ]; then
+  printf 'd /tmp/tmux-%s 0700 %s - -\n' "$APP_UID" "$RUN_USER" > /etc/tmpfiles.d/atoll.conf
+  systemd-tmpfiles --create /etc/tmpfiles.d/atoll.conf 2>/dev/null || install -d -m 700 -o "$RUN_USER" "/tmp/tmux-$APP_UID"
+fi
+CLAUDE_DIR="$RUN_HOME/.claude"
+run mkdir -p "$CLAUDE_DIR"; run chown "$RUN_USER" "$CLAUDE_DIR"
+
+# ---------- GPU ----------
+COMPOSE_FILES="docker-compose.yml"
+case "$GPU" in
+  yes) COMPOSE_FILES="docker-compose.yml:docker-compose.gpu.yml" ;;
+  auto) if [ "$DRY" = 0 ] && command -v nvidia-smi >/dev/null && docker info 2>/dev/null | grep -qi nvidia; then
+          COMPOSE_FILES="docker-compose.yml:docker-compose.gpu.yml"; say "GPU Nvidia détecté : le moniteur affichera ses mesures."
+        fi ;;
+esac
+
+# ---------- Tailscale serve (HTTPS) ----------
+BIND_IP="$TS_IP"; ATOLL_URL="http://$TS_IP:8080"; PORT=8080
+if [ "$TS_SERVE" = 1 ] && [ "$DRY" = 0 ]; then
+  if tailscale serve --bg --https=443 "http://127.0.0.1:$PORT" >/dev/null 2>&1 && [ -n "$TS_DNS" ]; then
+    BIND_IP="127.0.0.1"; ATOLL_URL="https://$TS_DNS"
+  else
+    warn "HTTPS Tailscale indisponible (à activer dans la console Tailscale : DNS → HTTPS Certificates). Atoll écoutera en http sur $TS_IP."
+  fi
+elif [ "$DRY" = 1 ] && [ "$TS_SERVE" = 1 ]; then
+  BIND_IP="127.0.0.1"; ATOLL_URL="https://$TS_DNS"
+fi
+
+# ---------- .env (les valeurs existantes sont conservées) ----------
+HOOK_TOKEN="$(envget HOOK_TOKEN)"; HOOK_TOKEN="${HOOK_TOKEN:-$(rand_hex 24)}"
+SETUP_CODE="$(envget SETUP_CODE)"; SETUP_CODE="${SETUP_CODE:-$(rand_code)}"
+TZ_NAME="$(envget TZ)"; TZ_NAME="${TZ_NAME:-$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo UTC)}"
+MODE="ro"; [ "$DISK_WRITE" = 1 ] && MODE="rw"; [ "$DISK_WRITE" = 0 ] && [ -n "$(envget HOST_MOUNT_MODE)" ] && MODE="$(envget HOST_MOUNT_MODE)"
+
+ENV_TEXT="$(cat <<ENVEOF
+# Généré par install.sh — modifiable avec « atoll reconfigure » ; les secrets sont conservés à la réinstallation.
+COMPOSE_FILE=$COMPOSE_FILES
+APP_UID=$APP_UID
+TZ=$TZ_NAME
+BIND_IP=$BIND_IP
+ATOLL_PORT=$PORT
+ATOLL_URL=$ATOLL_URL
+TAILSCALE_IP=$TS_IP
+SHARE_DIR=$SHARE
+SHARE_HOST_PATH=$SHARE
+STORE_DATA_ROOT=$SHARE/apps
+CLAUDE_DIR=$CLAUDE_DIR
+HOST_MOUNT_MODE=$MODE
+HOOK_TOKEN=$HOOK_TOKEN
+SETUP_CODE=$SETUP_CODE
+ATOLL_REPO=$REPO
+ENVEOF
+)"
+
+if [ "$DRY" = 1 ]; then
+  say "Configuration qui serait écrite dans $ENV_FILE :"
+  echo "$ENV_TEXT" | sed 's/^\(HOOK_TOKEN\|SETUP_CODE\)=.*/\1=(généré)/'
+  exit 0
+fi
+umask 077
+printf '%s\n' "$ENV_TEXT" > "$ENV_FILE"
+chmod 600 "$ENV_FILE"
+
+# ---------- commande « atoll » ----------
+install -m 755 "$DIR/scripts/atoll" /usr/local/bin/atoll
+
+# ---------- démarrage ----------
+say "Construction et démarrage d'Atoll (la première fois, quelques minutes)…"
+(cd "$DIR" && docker compose up -d --build)
+
+say "Attente du démarrage…"
+ok=0
+for _ in $(seq 1 90); do
+  if curl -fsS -m 3 "http://$BIND_IP:$PORT/api/health" >/dev/null 2>&1; then ok=1; break; fi
+  sleep 2
+done
+[ "$ok" = 1 ] || { warn "Atoll ne répond pas encore. Regarde : atoll logs"; }
+
+ME="$(curl -fsS -m 3 "http://$BIND_IP:$PORT/api/auth/me" 2>/dev/null || true)"
+echo
+printf '\033[1;32m✔ Atoll est installé.\033[0m\n\n'
+printf '  Adresse             %s   (depuis un appareil de ton réseau Tailscale)\n' "$ATOLL_URL"
+case "$ME" in
+  *'"setup":true'*) printf '  Code d'"'"'installation  \033[1m%s\033[0m   (à saisir à la première connexion)\n' "$SETUP_CODE" ;;
+  *'"setup":false'*) printf '  Compte administrateur déjà créé : connecte-toi avec tes identifiants.\n' ;;
+esac
+echo
+echo "  Ensuite : crée ton compte dans le navigateur, tout se règle dans l'app (Réglages)."
+echo "  Sur le serveur : « atoll status », « atoll update », « atoll logs », « atoll reconfigure »."
+[ "$MODE" = rw ] && echo "  Le disque est monté en lecture-écriture : l'écriture reste coupée tant que tu ne l'autorises pas dans Réglages."
+exit 0

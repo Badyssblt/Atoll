@@ -25,6 +25,8 @@
   import Preview from './apps/Preview.svelte'
   import Store from './apps/Store.svelte'
   import Backups from './apps/Backups.svelte'
+  import Settings from './apps/Settings.svelte'
+  import SetupWizard from './components/SetupWizard.svelte'
 
   let ask = $state(null)
   const doConfirm = () => { const { service, action } = ask; ask = null; store.run(service.name, action, true) }
@@ -49,6 +51,7 @@
   {:else if win.app === 'logs'}<Logs name={win.props.name} />
   {:else if win.app === 'store'}<Store />
   {:else if win.app === 'sauvegardes'}<Backups />
+  {:else if win.app === 'reglages'}<Settings />
   {:else if win.app === 'apercu'}<Preview path={win.props.path} entry={win.props.entry} />
   {/if}
 {/snippet}
@@ -120,6 +123,7 @@
 
 <Notifications />
 <LoginDialog />
+<SetupWizard />
 <ConfirmDialog {ask} onconfirm={doConfirm} oncancel={() => (ask = null)} />
 
 <style>

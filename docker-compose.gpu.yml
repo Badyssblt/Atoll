@@ -1,0 +1,14 @@
+# Réservation du GPU Nvidia (nécessite nvidia-container-toolkit sur l'hôte). Ajouté par l'installateur
+# seulement si un GPU est détecté : COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml dans .env.
+services:
+  atoll:
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [utility]

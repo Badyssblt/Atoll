@@ -13,8 +13,8 @@ npm --prefix frontend install
 ## Tests
 
 ```powershell
-.venv/Scripts/python -m pytest -q backend     # 221 passés, 3 ignorés
-npm --prefix frontend test                    # 56 tests
+.venv/Scripts/python -m pytest -q backend     # 250 passés, 3 ignorés
+npm --prefix frontend test                    # 62 tests
 npm --prefix frontend run build               # affiche « JS au démarrage » (limite 300 Ko)
 ```
 
@@ -54,6 +54,12 @@ Arrêter un serveur : `netstat -ano | findstr :8000` puis `taskkill /PID <pid> /
 
 Composant dans `frontend/src/apps/`, entrée dans `lib/wm.js` (`APPS`, `LAUNCHABLE`), cas dans le snippet `body` d'`App.svelte`,
 icône dessinée dans `assets/icons/` + `AppIcon.svelte`. Ajouter un test de `wm.js` si le placement change.
+
+## Tester l'assistant de première connexion et l'installateur
+
+Deuxième serveur sans mot de passe (l'assistant s'affiche ; code `ABCD-EFGH-JKLM`), sur le port 8001 avec sa propre base :
+`DEV_PASSWORD= DEV_DB=dev/setup-test.db DEV_PORT=8001` devant la commande `run_dev.py` ci-dessus (supprimer `dev/setup-test.db` pour recommencer).
+Installateur : `bash install.sh --dry-run --user $(id -un)` n'écrit rien. Valider le compose : `docker compose --env-file X -f docker-compose.yml -f docker-compose.gpu.yml config`.
 
 ## Pièges de l'environnement Windows
 

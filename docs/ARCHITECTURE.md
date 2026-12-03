@@ -32,14 +32,16 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 | `claude.py`, `claude_api.py` | Sessions Claude Code : transcripts sous `CLAUDE_HOME`, envoi de texte par `tmux send-keys -l`, changement de mode par Maj+Tab (BTab). |
 | `permissions.py` | File des demandes de permission du hook (long-polling, jeton `HOOK_TOKEN`). |
 | `store.py` + `catalog.json` | Centre d'apps : installation/désinstallation de conteneurs étiquetés. |
-| `auth.py` | Compte admin, scrypt, sessions, verrouillage. |
+| `auth.py` | Compte admin, scrypt, sessions, verrouillage, code d'installation (assistant de première connexion), changement de mot de passe. |
+| `prefs.py` | Réglages modifiables depuis l'interface (corbeille, fuseau, écriture sur le disque) : table SQLite, validation, application à chaud. |
 | `audit.py` | Journal SQLite de toutes les actions. |
 | `live.py` | `merged()` : flux SSE unique `/api/live`. |
 
 ### API (préfixe `/api`)
 
 - `health`, `config`, `audit`
-- `auth/*` (login, logout, état de la session)
+- `auth/*` (login, logout, état de la session, `setup` : premier administrateur, `password`)
+- `settings` (GET, PUT) : réglages et état du serveur, administrateur seulement ; le jeton du hook n'est donné qu'à un administrateur connecté
 - `services` (+ `/stream`), `services/{nom}/{start|stop|restart}`, `services/{nom}/logs`
 - `system` (+ `/stream`)
 - `files` (GET), `files/content`, `files/text`, `files/upload` (PUT), `files/mkdir`, `files/rename`, `files/move`, `files/copy`, `files/newfile`, `files/compress`, `files/extract`, `files/delete` (POST), `files/search`, `files/download-zip` (GET) (POST), `files/trash` (POST)
@@ -74,8 +76,10 @@ Port `fixed` : la valeur de l'utilisateur est ignorée, 409 si pris. Port `udp` 
 
 ### Authentification
 
-Un compte admin (`ADMIN_USER` / `ADMIN_PASSWORD`). Sans mot de passe : connexion désactivée, tout le monde est invité
-(le partage reste modifiable selon `FILES_WRITABLE`, comportement historique). Avec : l'invité est en lecture seule.
+Un compte admin, créé de deux façons : `ADMIN_USER` / `ADMIN_PASSWORD` (le compte suit alors la configuration, mot de passe non modifiable depuis l'app)
+ou l'assistant de première connexion (`POST /api/auth/setup` avec `SETUP_CODE`, ou un code tiré au hasard et écrit dans les journaux). Sans administrateur :
+connexion désactivée, tout le monde est invité (le partage reste modifiable selon `FILES_WRITABLE`, comportement historique) et `GET /api/auth/me` annonce `setup: true`.
+À la création du compte, l'invité passe en lecture seule sans redémarrage (`auth.on_enable`).
 Cookie `hl_session` (HttpOnly, SameSite=Strict, Secure si `x-forwarded-proto: https`), durée 12 h, seul le SHA-256 du jeton est stocké.
 Verrouillage après 5 échecs en 300 s (clé = en-tête tailscale ou IP).
 

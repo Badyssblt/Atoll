@@ -3,6 +3,7 @@
     python dev/fake_docker.py-like : python -m uvicorn dev.fake_docker:app --port 2375
     PYTHONPATH=backend python dev/run_dev.py
 """
+import os
 import asyncio
 import struct
 import sys
@@ -104,9 +105,9 @@ async def runner(cmd):
 
 settings = Settings.from_env()
 app = create_app(Settings(**{**settings.__dict__, "files_root": str(share), "tmux_socket": "fake",
-                             "db_path": str(root / "audit.db"),
+                             "db_path": os.getenv("DEV_DB") or str(root / "audit.db"),
                              "claude_home": str(root / "claude_home"), "hook_token": "dev",
-                             "admin_password": "dev", "files_host_root": str(host), "files_host_write": True,
+                             "admin_password": os.getenv("DEV_PASSWORD", "dev"), "setup_code": "ABCD-EFGH-JKLM", "files_host_root": str(host), "files_host_write": True,
                              "files_share_path": "/srv/partage"}),
                  tmux=Tmux("fake", runner=runner, spawn=FakePty))
-uvicorn.run(app, port=8000)
+uvicorn.run(app, port=int(os.getenv("DEV_PORT", "8000")))

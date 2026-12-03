@@ -22,6 +22,7 @@ services:
     networks: [internal]
 
   atoll:
+    image: ${ATOLL_IMAGE:-atoll:local}
     build:
       context: .
       args:
@@ -43,36 +44,29 @@ services:
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       FILES_HOST_ROOT: /host/root
+      TZ: ${TZ:-UTC}                           # fuseau initial ; modifiable dans l'app Réglages
+      SETUP_CODE: ${SETUP_CODE:-}              # code de l'assistant de première connexion (sinon tiré au hasard, voir les journaux)
       FILES_SHARE_PATH: ${SHARE_HOST_PATH:-}   # chemin du dossier partagé SUR L'HÔTE (raccourci dans Fichiers)
       # TRASH_DAYS: "30"      # jours de conservation dans la corbeille (TRASH_DIR : par défaut à côté de la base)
-      FILES_HOST_WRITE: "0"    # "1" : créer, renommer, supprimer sur le disque (retirer aussi « :ro » du volume /host/root)
+      FILES_HOST_WRITE: ${FILES_HOST_WRITE:-0}  # valeur initiale ; l'écran Réglages l'emporte. Écrire exige aussi HOST_MOUNT_MODE=rw
       FILES_DENY: ""           # chemins en plus à cacher, séparés par des virgules (ex. /srv/secrets)
       TMUX_SOCKET: /tmux/default   # vide : terminal désactivé
       CLAUDE_HOME: /claude         # vide : page Claude désactivée
-      HOOK_TOKEN: ${HOOK_TOKEN:-}
+      HOOK_TOKEN: ${HOOK_TOKEN:-}    # jeton partagé avec le hook de permission ; vide : demandes de permission refusées
       # Centre d'apps : chemin SUR L'HÔTE où ranger les données des apps (dans le partage, elles
       # sont visibles dans l'app Fichiers), et IP où publier leurs ports. Vide : installation désactivée.
       STORE_DATA_ROOT: ${STORE_DATA_ROOT:-}
-      STORE_BIND_IP: ${TAILSCALE_IP:-}  # jeton partagé avec le hook de permission ; vide : demandes de permission refusées
-      NVIDIA_VISIBLE_DEVICES: all        # GPU : nécessite nvidia-container-toolkit sur l'hôte
-      NVIDIA_DRIVER_CAPABILITIES: utility
+      STORE_BIND_IP: ${TAILSCALE_IP:-}
     ports:
-      # Remplacer par l'IP Tailscale du serveur (tailscale ip -4)
-      - "${TAILSCALE_IP:-127.0.0.1}:8080:8000"
+      # L'installateur choisit : 127.0.0.1 derrière `tailscale serve` (HTTPS), sinon l'IP Tailscale du serveur.
+      - "${BIND_IP:-${TAILSCALE_IP:-127.0.0.1}}:${ATOLL_PORT:-8080}:8000"
     volumes:
       - homelab-ui-data:/data
       - ${SHARE_DIR:-./share}:/files            # le dossier partagé (jamais plus que ça)
       - /tmp/tmux-${APP_UID:-1000}:/tmux        # socket tmux de l'hôte : donne accès aux sessions
-      - ${CLAUDE_DIR:-~/.claude}:/claude:ro     # transcripts des sessions Claude Code (lecture seule)
-      - /:/host/root:ro          # mesure de l'espace disque + explorateur de l'administrateur (lecture seule par défaut)
+      - ${CLAUDE_DIR:-./claude-home}:/claude:ro     # transcripts des sessions Claude Code (lecture seule)
+      - /:/host/root:${HOST_MOUNT_MODE:-ro}   # espace disque + explorateur de l'administrateur : lecture seule sauf « atoll reconfigure --disk-write »
       # - /mnt/jeu:/host/jeu:ro  # autre disque : l'ajouter aussi dans DISK_PATHS
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [utility]
     mem_limit: 200m
     networks: [internal]
 

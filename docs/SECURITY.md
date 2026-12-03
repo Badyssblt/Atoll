@@ -45,6 +45,13 @@ et les actions destructives demandent une confirmation.
 - **Liens de partage** : seule surface publique ajoutée (`/s/{jeton}`, atteignable par quiconque joint le serveur via Tailscale). Jeton aléatoire de 192 bits, création et révocation réservées à l'admin, mot de passe stocké en scrypt, blocage après 5 échecs en 10 min par (jeton, adresse), page avec `Content-Security-Policy` stricte, jamais d'aperçu HTML/SVG (téléchargement forcé), un dossier est servi en .zip sans secrets ni liens symboliques. Un lien dont la cible disparaît ou sort de la portée répond 404. Audit : `share`, `unshare`, `share-download` (acteur `public:<adresse>`).
 - **Sauvegardes** : réservées à l'admin ; sources et destination passent par `resolve` (secrets et zones protégées refusés, destination inscriptible). Les archives écartent secrets et liens symboliques et **ne contiennent pas** leur dossier de destination. La restauration crée toujours un nouveau dossier. Supprimer une tâche ou une archive demande `confirm`. Audit : `backup-create`, `backup`, `backup-restore`, `backup-purge`, `backup-delete`.
 
+## Installation et réglages
+
+- **Code d'installation** : 12 caractères (alphabet sans O/0/I/1), imposé par `SETUP_CODE` ou tiré au hasard ; comparaison en temps constant, 5 essais ratés = blocage 5 min par adresse, supprimé de la mémoire dès le compte créé, route `setup` en 404 ensuite. Tant que le compte n'existe pas, l'app reste ouverte comme avant (comportement historique sans mot de passe) : n'installer que sur un réseau Tailscale.
+- **Mot de passe** : 10 caractères minimum ; le changer déconnecte les autres appareils ; refusé si `ADMIN_PASSWORD` est défini.
+- **Réglages** (`/api/settings`) : administrateur seulement, audités (`settings`). Seuls trois réglages « sûrs » sont modifiables ; montages, ports et accès à Docker restent hors de portée de l'app (fichier `.env`, commande `atoll`), pour qu'elle ne puisse pas élargir ses propres droits. L'interrupteur « écriture sur le disque » n'agit que si l'hôte a monté le disque en lecture-écriture (`atoll reconfigure --disk-write`).
+- **Installateur** : exécuté en root ; installe Docker et Tailscale depuis leurs scripts officiels, écrit `.env` en 600, n'ouvre aucun port hors Tailscale (écoute sur `127.0.0.1` derrière `tailscale serve`, ou sur l'IP Tailscale).
+
 ## Terminal et Claude Code
 
 - Attache seulement aux sessions tmux déjà existantes ; aucun shell libre. `READ_ONLY=1` : lecture seule.

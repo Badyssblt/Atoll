@@ -14,6 +14,7 @@ export const APPS = {
   terminal: { title: 'Terminal', icon: 'terminal', tint: '#31363b', about: 'Sessions tmux du serveur', w: 820, h: 520 },
   claude: { title: 'Claude Code', short: 'Claude', icon: 'chat', tint: '#c25a12', about: 'Sessions en direct et demandes de permission', w: 980, h: 620 },
   store: { title: "Centre d'apps", icon: 'store', tint: '#16a085', about: 'Installer des apps choisies pour le serveur', w: 940, h: 600 },
+  reglages: { title: 'Réglages', icon: 'shield', tint: '#6f7885', about: 'Compte, fuseau horaire, corbeille, Claude Code, état du serveur', w: 760, h: 560 },
   logs: { title: 'Journaux', icon: 'logs', tint: '#5d656d', w: 720, h: 460, hidden: true },
   apercu: { title: 'Aperçu', icon: 'image', tint: '#7a4fb3', w: 760, h: 560, hidden: true },
 }

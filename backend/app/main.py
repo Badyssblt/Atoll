@@ -26,6 +26,7 @@ from .monitor import SystemMonitor
 from .claude import ClaudeSessions
 from .claude_api import make_router as claude_router
 from .permissions import PermissionBroker
+from .prefs import Prefs, make_router as settings_router, set_timezone
 from .store import AppStore, load_catalog, make_router as store_router
 
 DESTRUCTIVE = ("stop", "restart")
@@ -40,6 +41,14 @@ def actor_of(request: Request) -> str:
     return request.headers.get("tailscale-user-login") or "tailnet"
 
 
+def mount_writable(path: str) -> bool:
+    """Le disque monté à `path` est-il monté en lecture-écriture ? (Sans statvfs, par exemple sous Windows : oui.)"""
+    try:
+        return not os.statvfs(path).f_flag & os.ST_RDONLY
+    except (AttributeError, OSError):
+        return True
+
+
 def sse(data: dict, event: str | None = None) -> str:
     head = f"event: {event}\n" if event else ""
     return f"{head}data: {json.dumps(data)}\n\n"
@@ -52,7 +61,10 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     docker = docker or DockerClient(settings.docker_url)
     collector = Collector(docker, settings.poll_interval, settings.max_concurrency, settings.protected)
     audit = Audit(settings.db_path)
-    auth = Auth(settings.db_path, settings.admin_user, settings.admin_password)
+    auth = Auth(settings.db_path, settings.admin_user, settings.admin_password, settings.setup_code)
+    if auth.setup_pending:  # sans administrateur : le code d'installation se trouve dans les journaux du conteneur
+        print(f"[atoll] Installation : code d'installation {auth.setup_code}", flush=True)
+    prefs = Prefs(settings.db_path)
     trash_dir = settings.trash_dir or (str(Path(tempfile.gettempdir()) / f"atoll-trash-{os.getpid()}") if settings.db_path == ":memory:"
                                        else str(Path(settings.db_path).parent / "trash"))
     trash = Trash(settings.db_path, trash_dir, settings.trash_days)
@@ -87,6 +99,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
         trash.close()
         shares.close()
         backups.close()
+        prefs.close()
 
     app = FastAPI(title="Atoll", lifespan=lifespan)
     app.state.collector = collector
@@ -98,13 +111,42 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     # Invité : le dossier partagé, en lecture seule dès que la connexion existe (sinon comportement d'origine).
     guest_files = FileStore(settings.files_root, settings.files_writable and not settings.read_only and not auth.enabled,
                             upload_max)
+    auth.on_enable.append(lambda: setattr(guest_files, "writable", False))  # la connexion vient d'être créée : invité en lecture seule
+    host_writable = mount_writable(settings.files_host_root) if settings.files_host_root else False
+    saved = prefs.stored()
+    want_write = saved.get("host_write", settings.files_host_write)
+    if "trash_days" in saved:
+        trash.days = saved["trash_days"]
+    if "timezone" in saved:
+        try:
+            set_timezone(saved["timezone"])
+        except Exception:  # noqa: BLE001 — un fuseau devenu inconnu ne doit pas empêcher le démarrage
+            pass
     if settings.files_host_root:
-        admin_files = FileStore(settings.files_host_root, settings.files_host_write and not settings.read_only, upload_max,
+        admin_files = FileStore(settings.files_host_root, want_write and host_writable and not settings.read_only, upload_max,
                                 host=True, deny=settings.files_deny, share_path=settings.files_share_path)
     else:
         admin_files = FileStore(settings.files_root, settings.files_writable and not settings.read_only, upload_max)
     app.include_router(auth_router(auth, audit, actor_of))
     scope = make_scope(guest_files, admin_files, auth, actor_of)
+
+    def current_prefs() -> dict:
+        return {"trash_days": trash.days, "timezone": os.environ.get("TZ") or "UTC",
+                "host_write": bool(settings.files_host_root) and admin_files.writable}
+
+    def apply_pref(key: str, value) -> None:
+        if key == "trash_days":
+            trash.days = value
+        elif key == "timezone":
+            set_timezone(value)
+        elif key == "host_write" and settings.files_host_root:
+            admin_files.writable = bool(value) and host_writable and not settings.read_only
+
+    def settings_info(logged: bool) -> dict:
+        return {"host_mounted": bool(settings.files_host_root), "host_writable": host_writable, "read_only": settings.read_only,
+                "env_password": auth.env_managed, "login": auth.enabled, "terminal": bool(settings.tmux_socket),
+                "claude": bool(settings.claude_home), "store": apps.enabled,
+                "hook": {"configured": bool(settings.hook_token), "token": settings.hook_token if logged else None}}
     backups = Backups(settings.db_path, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})}, audit)
     app.state.backups = backups
     app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of, trash=trash))
@@ -118,6 +160,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     broker = broker or PermissionBroker()
     apps = AppStore(docker, load_catalog(settings.store_catalog), settings.store_data_root, settings.store_bind_ip)
     app.state.store = apps
+    app.include_router(settings_router(prefs, current_prefs, apply_pref, settings_info, scope, auth, audit, settings.read_only))
     app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh))
     app.include_router(claude_router(claude, broker, tmux, audit, actor_of, settings.read_only,
                                      settings.hook_token, settings.hook_wait))

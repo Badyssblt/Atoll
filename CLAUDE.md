@@ -11,6 +11,7 @@ Joignable uniquement par Tailscale.
 | Où est quoi, API, SSE, fenêtres, catalogue | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Règles de sécurité, ce qui est protégé ou non | [docs/SECURITY.md](docs/SECURITY.md) |
 | Lancer, tester, ajouter une app/un logo, pièges Windows | [docs/DEV.md](docs/DEV.md) |
+| Installer sur un serveur, commande `atoll`, assistant de première connexion | [docs/INSTALL.md](docs/INSTALL.md) |
 | Historique des changements (un commit = une entrée) | [docs/CHANGELOG.md](docs/CHANGELOG.md) |
 | Phases prévues, points non vérifiés | [ROADMAP.md](ROADMAP.md) |
 | Origine et licence des logos | [frontend/src/assets/icons/LOGOS.md](frontend/src/assets/icons/LOGOS.md) |
@@ -31,16 +32,16 @@ Joignable uniquement par Tailscale.
 ## Commandes utiles (depuis la racine du dépôt)
 
 ```powershell
-.venv/Scripts/python -m pytest -q backend        # 221 passés, 3 ignorés (liens symboliques sous Windows)
-npm --prefix frontend test                       # 56 tests (Vitest)
-npm --prefix frontend run build                  # build + contrôle du poids (≈ 223 Ko au démarrage)
+.venv/Scripts/python -m pytest -q backend        # 250 passés, 3 ignorés (liens symboliques sous Windows)
+npm --prefix frontend test                       # 62 tests (Vitest)
+npm --prefix frontend run build                  # build + contrôle du poids (≈ 240 Ko au démarrage)
 ```
 
 Serveurs de développement (faux Docker + faux hôte, connexion `admin` / `dev`) : voir [docs/DEV.md](docs/DEV.md).
 
 ## Carte rapide
 
-- `backend/app/` : un module par domaine (`services`, `monitor`, `files`, `trash`, `shares`, `backup`, `terminal`, `claude`, `permissions`, `store`, `auth`, `live`, `audit`).
+- `backend/app/` : un module par domaine (`services`, `monitor`, `files`, `trash`, `shares`, `backup`, `terminal`, `claude`, `permissions`, `store`, `auth`, `prefs`, `live`, `audit`).
   `main.py::create_app(...)` assemble tout. `catalog.json` = catalogue du centre d'apps.
 - `backend/tests/` : un `test_*.py` par module, avec de faux Docker (respx) ; `conftest.py` fournit les fixtures.
 - `frontend/src/apps/*.svelte` : une app de bureau par fichier. `components/` : chrome (barre de menus, Dock, fenêtres…).

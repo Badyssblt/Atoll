@@ -11,7 +11,10 @@ FROM python:3.12-slim
 WORKDIR /srv
 ENV PYTHONUNBUFFERED=1 STATIC_DIR=/srv/static
 COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt \n && apt-get update && apt-get install -y --no-install-recommends tmux \n && rm -rf /var/lib/apt/lists/*
+# tmux : terminal ; tzdata : fuseau horaire choisi dans l'interface (horaires des sauvegardes).
+RUN pip install --no-cache-dir -r requirements.txt \
+ && apt-get update && apt-get install -y --no-install-recommends tmux tzdata \
+ && rm -rf /var/lib/apt/lists/*
 COPY backend/app ./app
 COPY --from=front /front/dist ./static
 # Même UID que l'utilisateur de l'hôte : il faut pouvoir se connecter à son socket tmux (dossier en 0700).
