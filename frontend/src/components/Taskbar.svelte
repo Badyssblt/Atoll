@@ -6,7 +6,7 @@
   let { live } = $props()
   const apps = [
     ['layers', '#3584e4', 'services'], ['pulse', '#26a269', 'moniteur'], ['folder', '#4a9fe6', 'fichiers'],
-    ['terminal', '#2b2d33', 'terminal'], ['chat', '#e66100'], ['git', '#9141ac'],
+    ['terminal', '#2b2d33', 'terminal'], ['chat', '#e66100', 'claude'], ['git', '#9141ac'],
   ]
   const temps = $derived((system.data?.history ?? []).map((p) => p.temp))
   const temp = $derived(temps.at(-1) ?? null)

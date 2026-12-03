@@ -72,7 +72,7 @@ def test_list_and_meta(home):
     (m,) = s.list()
     assert m["id"] == SID and m["cwd"] == CWD and m["branch"] == "claude/x"
     assert m["mode"] == "auto" and m["mode_label"] == "Auto" and m["active"] is True
-    assert m["title"] == "Corrige le bug"[:70] or m["title"]
+    assert m["title"] == "Corrige le bug"
     assert m["preview"] == "Je regarde."
 
 

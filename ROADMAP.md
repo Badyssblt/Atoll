@@ -7,7 +7,9 @@ Chaque action est dans une liste blanche et inscrite au journal d'audit.
 - [x] **Phase 2** : démarrer / arrêter / redémarrer (confirmation, audit SQLite, services protégés, mode `READ_ONLY`), journaux en direct.
 - [x] **Phase 3** : moniteur serveur (CPU, RAM, GPU via nvidia-smi, températures hwmon, disques, historique ~4 min).
 - [x] **Phase 4** : explorateur du dossier partagé (aperçu images et texte, téléchargement, envoi) et terminal web relié aux sessions tmux.
-- [ ] Phase 5 : sessions Claude en direct, permissions, revue Forgejo, notifications.
+- [x] **Phase 5** : sessions Claude Code en direct (transcripts en lecture seule, fichiers lus/modifiés, commandes, tests), envoi de messages via tmux, mode affiché et demandes de permission (Autoriser / Refuser) via un hook `PermissionRequest`.
+- [ ] Phase 6 : revue Forgejo (branches `claude/*`, diff, état des tests, Fusionner / Rejeter / Commenter).
+- [ ] Phase 7 : centre de notifications (demandes de Claude, alertes Docker, Tailscale, sauvegardes).
 
 ## Convention de labels Docker
 `homelab.group`, `homelab.description`, `homelab.icon` (box, git, game, bell, folder, shield), `homelab.protected=true` (interdit arrêt et redémarrage).
@@ -37,3 +39,16 @@ Sans GPU ou sans capteurs, la page l'indique au lieu d'échouer.
     PYTHONPATH=backend python dev/run_dev.py            # faux tmux + dossier partagé d'exemple
     python dev/fake_host.py                              # faux /proc et /sys (puis HOST_PROC=dev/host/proc HOST_SYS=dev/host/sys NVIDIA_SMI="python dev/fake_nvidia.py")
     cd frontend && npm i && npm test && npm run build
+
+## Phase 5 : mise en place et points non vérifiés
+
+1. Générer un jeton : `openssl rand -hex 24`, le mettre dans `HOOK_TOKEN` (compose) et dans `HOMELAB_UI_TOKEN` côté hôte.
+2. Sur l'hôte, dans `~/.claude/settings.json` :
+   `{"hooks": {"PermissionRequest": [{"hooks": [{"type": "command", "timeout": 580, "command": "python3 /chemin/hook/homelab_permission_hook.py"}]}]}}`
+   avec `HOMELAB_UI_URL=http://<ip-tailscale>:8080` et `HOMELAB_UI_TOKEN` dans l'environnement du shell qui lance Claude Code.
+3. Lancer Claude Code dans tmux, depuis le dossier du projet (le terminal est retrouvé par son dossier courant ; s'il y en a plusieurs, l'envoi est désactivé).
+
+Non vérifié sur une vraie installation (testé seulement avec des fausses données) :
+- ce que fait Claude Code quand le hook échoue ou dépasse son délai (la doc ne le précise pas ; on suppose qu'il affiche sa demande habituelle) ;
+- « Changer de mode » envoie Maj+Tab ; le raccourci et l'ordre des modes dépendent de la version ;
+- le format des transcripts n'est pas une interface documentée : il peut changer.

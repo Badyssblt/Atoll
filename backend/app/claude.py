@@ -141,13 +141,15 @@ class ClaudeSessions:
         if (hit := self._cache.get(key)) is not None:
             return hit
         raw, partial, _ = read_tail(path, TAIL_BYTES)
-        meta, preview = {}, ""
+        meta, preview, first = {}, "", ""
         for obj in parse_lines(raw, partial):
             meta.update(meta_from(obj))
             for e in events_from(obj):
                 if e["kind"] in ("user", "assistant"):
                     preview = e["text"]
-        title = meta.get("title") or meta.get("last_prompt") or Path(meta.get("cwd", path.parent.name)).name
+                if e["kind"] == "user" and not first:
+                    first = e["text"]
+        title = meta.get("title") or first or meta.get("last_prompt") or Path(meta.get("cwd", path.parent.name)).name
         res = {"id": path.stem, "title": clip(title, 70), "cwd": meta.get("cwd"), "branch": meta.get("branch"),
                "mode": meta.get("mode"), "mode_label": MODE_LABELS.get(meta.get("mode"), meta.get("mode")),
                "last_activity": meta.get("last_activity"), "preview": clip(preview, 140),

@@ -6,7 +6,7 @@
   const items = [
     ['home', 'Accueil'], ['layers', 'Services', 'services'], ['pulse', 'Moniteur', 'moniteur'],
     ['folder', 'Fichiers', 'fichiers'], ['terminal', 'Terminal', 'terminal'],
-    ['box', 'Conteneurs'], ['game', 'Minecraft'], ['git', 'Revue'], ['chat', 'Claude'], ['save', 'Sauvegardes'],
+    ['chat', 'Claude', 'claude'], ['box', 'Conteneurs'], ['game', 'Minecraft'], ['git', 'Revue'], ['save', 'Sauvegardes'],
   ]
   let input
   $effect(() => {

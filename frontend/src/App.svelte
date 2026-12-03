@@ -15,6 +15,9 @@
   import Monitor from './components/Monitor.svelte'
   import Files from './components/Files.svelte'
   import Terminal from './components/Terminal.svelte'
+  import Claude from './components/Claude.svelte'
+  import PermissionPrompt from './components/PermissionPrompt.svelte'
+  import { permissions } from './lib/permissions.svelte.js'
 
   let group = $state('Tous')
   let query = $state('')
@@ -22,7 +25,7 @@
   let logsOf = $state(null)
   const doConfirm = () => { const { service, action } = ask; ask = null; store.run(service.name, action, true) }
 
-  $effect(() => { store.start(); system.start(); return () => { store.stop(); system.stop() } })
+  $effect(() => { store.start(); system.start(); permissions.start(); return () => { store.stop(); system.stop(); permissions.stop() } })
 
   const groups = $derived(groupsOf(store.services))
   const shown = $derived(filterServices(store.services, { group, query }))
@@ -59,6 +62,8 @@
           <Files />
         {:else if nav.page === 'terminal'}
           <Terminal />
+        {:else if nav.page === 'claude'}
+          <Claude />
         {:else}
         <div class="head">
           <h1>Services</h1>
@@ -103,11 +108,13 @@
     <button class:on={nav.page === 'moniteur'} onclick={() => nav.go('moniteur')}><Icon name="pulse" size={19} />Moniteur</button>
     <button class:on={nav.page === 'fichiers'} onclick={() => nav.go('fichiers')}><Icon name="folder" size={19} />Fichiers</button>
     <button class:on={nav.page === 'terminal'} onclick={() => nav.go('terminal')}><Icon name="terminal" size={19} />Terminal</button>
+    <button class:on={nav.page === 'claude'} onclick={() => nav.go('claude')}><Icon name="chat" size={19} />Claude</button>
   </nav>
 </div>
 <Taskbar live={store.live} />
 <ConfirmDialog {ask} onconfirm={doConfirm} oncancel={() => (ask = null)} />
 {#if logsOf}<LogsPanel name={logsOf} onclose={() => (logsOf = null)} />{/if}
+<PermissionPrompt />
 <Toasts toasts={store.toasts} />
 
 <style>

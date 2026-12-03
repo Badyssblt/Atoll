@@ -34,6 +34,8 @@ services:
       FILES_WRITABLE: "1"      # "0" : explorateur en lecture seule
       MAX_UPLOAD_MB: "500"
       TMUX_SOCKET: /tmux/default   # vide : terminal désactivé
+      CLAUDE_HOME: /claude         # vide : page Claude désactivée
+      HOOK_TOKEN: ${HOOK_TOKEN:-}  # jeton partagé avec le hook de permission ; vide : demandes de permission refusées
       NVIDIA_VISIBLE_DEVICES: all        # GPU : nécessite nvidia-container-toolkit sur l'hôte
       NVIDIA_DRIVER_CAPABILITIES: utility
     ports:
@@ -43,6 +45,7 @@ services:
       - homelab-ui-data:/data
       - ${SHARE_DIR:-./share}:/files            # le dossier partagé (jamais plus que ça)
       - /tmp/tmux-${APP_UID:-1000}:/tmux        # socket tmux de l'hôte : donne accès aux sessions
+      - ${CLAUDE_DIR:-~/.claude}:/claude:ro     # transcripts des sessions Claude Code (lecture seule)
       - /:/host/root:ro          # lecture seule : sert uniquement à mesurer l'espace disque
       # - /mnt/jeu:/host/jeu:ro  # autre disque : l'ajouter aussi dans DISK_PATHS
     deploy:
