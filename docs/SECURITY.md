@@ -33,6 +33,10 @@ et les actions destructives demandent une confirmation.
   `*.kdbx`, `shadow*`, `ssh_host_*`, `authorized_keys`, `homelab.db*`…), plus `FILES_DENY`.
 - **Protégés en écriture** : `/etc /boot /usr /bin /sbin /lib* /var /root /snap /opt`.
 - Suppression et renommage refusés à profondeur < 3 (ex. `/home`, `/srv/partage`). Suppression : `confirm`, et `recursive` pour un dossier.
+- Déplacer, copier, compresser, extraire, créer : réservés à l'admin (zones inscriptibles), jamais d'écrasement, inscrits à l'audit.
+  Les archives créées et les copies **écartent les secrets** et les liens symboliques ; l'extraction refuse `../`, les chemins absolus,
+  les liens symboliques et les noms de secrets, et plafonne à 4 Go / 50 000 fichiers (taille réelle comptée à l'écriture, dossier supprimé si dépassement).
+  La recherche et le zip d'un dossier respectent la portée (les secrets n'apparaissent pas).
 - Envoi : ne remplace jamais un fichier (`a.png` devient `a (1).png`). Aperçus : images raster et texte ; SVG et HTML en téléchargement seulement.
 
 ## Terminal et Claude Code

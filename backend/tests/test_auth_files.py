@@ -261,3 +261,136 @@ def test_move_refusals(admin, host):
 def test_move_guest_refused(guest, host):
     assert guest.post("/api/files/move", json={"path": "jeu.txt", "dest": "rendus"}).status_code == 403
     assert (host / "srv/partage/jeu.txt").exists()
+
+
+# ---- Archives, copie, nouveau fichier, recherche ----
+import io
+import zipfile
+
+
+def zip_names(path):
+    with zipfile.ZipFile(path) as z:
+        return sorted(z.namelist())
+
+
+def test_compress_folder_skips_secrets(admin, host):
+    (host / "home/badyss/projets/vide").mkdir()
+    (host / "home/badyss/projets/.env").write_text("SECRET=1")
+    (host / "home/badyss/projets/id_rsa").write_text("cle")
+    r = admin.post("/api/files/compress", json={"paths": ["home/badyss/projets"]})
+    assert r.status_code == 201 and r.json()["name"] == "projets.zip"
+    names = zip_names(host / "home/badyss/projets.zip")
+    assert "projets/a.txt" in names and "projets/vide/" in names
+    assert not any(".env" in n or "id_rsa" in n for n in names)
+    # nom pris : « (1) »
+    assert admin.post("/api/files/compress", json={"paths": ["home/badyss/projets"]}).json()["name"] == "projets (1).zip"
+
+
+def test_compress_selection_and_errors(admin, host):
+    r = admin.post("/api/files/compress", json={"paths": ["home/badyss/notes.txt", "home/badyss/projets"], "name": "lot"})
+    assert r.status_code == 201 and r.json()["name"] == "lot.zip"
+    assert {"notes.txt", "projets/a.txt"} <= set(zip_names(host / "home/badyss/lot.zip"))
+    assert admin.post("/api/files/compress", json={"paths": []}).status_code == 400
+    assert admin.post("/api/files/compress", json={"paths": ["home/badyss/notes.txt", "etc/hostname"]}).status_code == 400  # dossiers différents
+    assert admin.post("/api/files/compress", json={"paths": ["etc/hostname"]}).status_code == 403  # zone protégée en écriture
+    assert admin.post("/api/files/compress", json={"paths": ["home/badyss/.ssh"]}).status_code == 403  # secret
+
+
+def test_compress_skips_symlinks(admin, host):
+    try:
+        os.symlink(host / "etc/shadow", host / "home/badyss/projets/lien")
+    except OSError:
+        pytest.skip("liens symboliques indisponibles (Windows)")
+    admin.post("/api/files/compress", json={"paths": ["home/badyss/projets"]})
+    assert "projets/lien" not in zip_names(host / "home/badyss/projets.zip")
+
+
+def make_zip(path, members):
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in members.items():
+            z.writestr(name, data)
+
+
+def test_extract_ok_and_zip_slip(admin, host):
+    make_zip(host / "home/badyss/pack.zip", {"a/b.txt": "salut", "../evil.txt": "x", "/abs.txt": "x", "c\\d.txt": "x", ".env": "TOKEN=1", "ok.txt": "ok"})
+    r = admin.post("/api/files/extract", json={"path": "home/badyss/pack.zip"})
+    assert r.status_code == 201 and r.json()["name"] == "pack" and r.json()["skipped"] >= 2
+    out = host / "home/badyss/pack"
+    assert (out / "a/b.txt").read_text() == "salut" and (out / "ok.txt").exists()
+    assert not (host / "home/badyss/evil.txt").exists() and not (host / "abs.txt").exists() and not (out / ".env").exists()
+    assert admin.post("/api/files/extract", json={"path": "home/badyss/pack.zip"}).json()["name"] == "pack (1)"
+
+
+def test_extract_refuses_symlink_members_and_bad_archives(admin, host):
+    with zipfile.ZipFile(host / "home/badyss/ln.zip", "w") as z:
+        info = zipfile.ZipInfo("lien")
+        info.external_attr = (0o120777 << 16)
+        z.writestr(info, "/etc/shadow")
+    r = admin.post("/api/files/extract", json={"path": "home/badyss/ln.zip"})
+    assert r.status_code == 201 and not os.path.lexists(host / "home/badyss/ln/lien")
+    (host / "home/badyss/faux.zip").write_text("pas un zip")
+    assert admin.post("/api/files/extract", json={"path": "home/badyss/faux.zip"}).status_code == 400
+    assert not (host / "home/badyss/faux").exists()
+    assert admin.post("/api/files/extract", json={"path": "home/badyss/notes.txt"}).status_code == 400
+
+
+def test_extract_limit_cleans_up(admin, host, monkeypatch):
+    import app.files as f
+    monkeypatch.setattr(f, "ZIP_MAX_BYTES", 10)
+    make_zip(host / "home/badyss/gros.zip", {"x.txt": "a" * 100})
+    assert admin.post("/api/files/extract", json={"path": "home/badyss/gros.zip"}).status_code == 413
+    assert not (host / "home/badyss/gros").exists()
+    assert admin.post("/api/files/compress", json={"paths": ["home/badyss/notes.txt", "home/badyss/projets"]}).status_code in (201, 413)
+
+
+def test_copy_file_and_folder(admin, host):
+    assert admin.post("/api/files/copy", json={"path": "home/badyss/notes.txt", "dest": "home/badyss"}).json()["name"] == "notes (1).txt"
+    assert (host / "home/badyss/notes.txt").exists() and (host / "home/badyss/notes (1).txt").read_text() == "bonjour"
+    (host / "home/badyss/projets/.env").write_text("S=1")
+    assert admin.post("/api/files/copy", json={"path": "home/badyss/projets", "dest": "home/badyss"}).json()["name"] == "projets (1)"
+    assert (host / "home/badyss/projets (1)/a.txt").exists() and not (host / "home/badyss/projets (1)/.env").exists()
+
+
+def test_copy_refusals(admin, host):
+    cp = lambda p, d: admin.post("/api/files/copy", json={"path": p, "dest": d})
+    assert cp("home/badyss/projets", "home/badyss/projets").status_code == 400  # dans lui-même
+    assert cp("home/badyss/notes.txt", "etc").status_code == 403  # destination protégée
+    assert cp("home/badyss/notes.txt", "home/badyss/absent").status_code == 404
+    assert cp("etc/shadow", "home/badyss").status_code == 403  # secret : jamais copié
+
+
+def test_newfile(admin, host):
+    assert admin.post("/api/files/newfile", json={"path": "home/badyss", "name": "idee.txt"}).status_code == 201
+    assert (host / "home/badyss/idee.txt").read_text() == ""
+    assert admin.post("/api/files/newfile", json={"path": "home/badyss", "name": "idee.txt"}).status_code == 409
+    assert admin.post("/api/files/newfile", json={"path": "home/badyss", "name": "../x"}).status_code == 400
+    assert admin.post("/api/files/newfile", json={"path": "home/badyss", "name": ".env"}).status_code == 403
+    assert admin.post("/api/files/newfile", json={"path": "etc", "name": "x"}).status_code == 403
+
+
+def test_search_recursive_hides_secrets(admin, host):
+    (host / "home/badyss/projets/notes-projet.txt").write_text("x")
+    (host / "home/badyss/.ssh/notes-secretes").write_text("x")
+    r = admin.get("/api/files/search", params={"path": "home/badyss", "q": "NOTES"}).json()
+    found = {(x["parent"], x["name"]) for x in r["results"]}
+    assert ("home/badyss", "notes.txt") in found and ("home/badyss/projets", "notes-projet.txt") in found
+    assert not any(".ssh" in p for p, _ in found) and r["truncated"] is False
+    assert admin.get("/api/files/search", params={"path": "home/badyss", "q": ""}).status_code == 400
+    assert admin.get("/api/files/search", params={"path": "home/badyss/absent", "q": "a"}).status_code == 404
+
+
+def test_download_zip_folder(admin, host):
+    r = admin.get("/api/files/download-zip", params={"path": "home/badyss/projets"})
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert "projets.zip" in r.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert "projets/a.txt" in z.namelist()
+
+
+def test_archive_routes_refused_for_guest(guest, host):
+    assert guest.post("/api/files/compress", json={"paths": ["jeu.txt"]}).status_code == 403
+    assert guest.post("/api/files/copy", json={"path": "jeu.txt", "dest": "rendus"}).status_code == 403
+    assert guest.post("/api/files/newfile", json={"path": "", "name": "x.txt"}).status_code == 403
+    assert not (host / "srv/partage/jeu.zip").exists()
+    r = guest.get("/api/files/search", params={"q": "jeu"})
+    assert r.status_code == 200 and any(x["name"] == "jeu.txt" for x in r.json()["results"])

@@ -3,7 +3,7 @@
   import Icon from '../components/Icon.svelte'
   import { store } from '../lib/store.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
-  import { crumbs, join, contentUrl, entryKind, extOf, formatDate, uploadFile, postJson, sortEntries, filterEntries, freeName, SORTS, KIND_LABEL } from '../lib/files.js'
+  import { crumbs, join, contentUrl, entryKind, extOf, formatDate, uploadFile, postJson, sortEntries, freeName, isZip, zipUrl, SORTS, KIND_LABEL } from '../lib/files.js'
   import { session } from '../lib/auth.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
   import { formatSize } from '../lib/format.js'
@@ -13,7 +13,14 @@
   let data = $state(null)
   let error = $state(null)
   let back = $state([])
-  let sel = $state(null)
+  let sel = $state(null)      // élément actif (dernier cliqué)
+  let picked = $state([])     // noms sélectionnés dans le dossier affiché (sélection multiple)
+  let anchor = null           // point de départ des sélections Maj+clic
+  let clip = $state(null)     // presse-papiers : { mode: 'copy' | 'cut', parent, names }
+  let working = $state('')    // opération longue en cours (compression, collage…)
+  let found = $state(null)    // résultats de la recherche récursive
+  let searching = $state(false)
+  let rsel = $state(null)     // chemin du résultat de recherche sélectionné
   let uploads = $state([])
   let dragging = $state(false)
   let picker = $state()
@@ -74,8 +81,30 @@
   // Au démarrage et à chaque changement de session (connexion, déconnexion) : retour à la racine de la portée.
   $effect(() => { session.role; back = []; data = null; load('') })
 
-  const entries = $derived(sortEntries(filterEntries(data?.entries ?? [], query), sortKey, asc))
+  const entries = $derived(sortEntries(data?.entries ?? [], sortKey, asc))
   const selected = $derived(data?.entries.find((e) => e.name === sel) ?? null)
+  const selection = $derived(entries.filter((e) => picked.includes(e.name)))
+  const hits = $derived(found ? sortEntries(found.list, sortKey, asc) : [])
+  // sel et picked restent cohérents : on ne change que sel pour une sélection simple.
+  $effect.pre(() => { if (sel === null) { if (picked.length) picked = [] } else if (!picked.includes(sel)) picked = [sel] })
+
+  // Recherche par nom dans le dossier et ses sous-dossiers (le serveur limite à 300 résultats / 3 s).
+  $effect(() => {
+    const q = query.trim(), p = path
+    rsel = null
+    if (!q) { found = null; searching = false; return }
+    searching = true
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/files/search?path=${encodeURIComponent(p)}&q=${encodeURIComponent(q)}`)
+        if (q !== query.trim() || p !== path) return
+        const j = r.ok ? await r.json() : null
+        found = { list: j?.results ?? [], truncated: !!j?.truncated, failed: !j }
+      } catch { found = { list: [], truncated: false, failed: true } }
+      finally { if (q === query.trim()) searching = false }
+    }, 250)
+    return () => clearTimeout(t)
+  })
   const canEdit = $derived(!!data?.writable)
   const canIn = (folder) => (folder === path ? canEdit : !!session.admin) // dans un autre dossier, le serveur refusera si besoin
 
@@ -91,7 +120,22 @@
     if (parent !== path) await load(parent)
     sel = e.name
   }
-  const click = (e) => { menu = null; if (touch) open(e); else sel = e.name }
+  function click(e, ev) {
+    menu = null
+    if (touch) return open(e)
+    if (ev.shiftKey && anchor) { // plage
+      const names = entries.map((x) => x.name), a = names.indexOf(anchor), b = names.indexOf(e.name)
+      if (a >= 0 && b >= 0) { picked = names.slice(Math.min(a, b), Math.max(a, b) + 1); sel = e.name; return }
+    }
+    if (ev.ctrlKey || ev.metaKey) { // ajouter / retirer
+      if (picked.includes(e.name)) { picked = picked.filter((n) => n !== e.name); sel = picked.at(-1) ?? null }
+      else { picked = [...picked, e.name]; sel = e.name }
+      anchor = e.name
+      return
+    }
+    sel = e.name
+    anchor = e.name
+  }
 
   // ---- Clavier ----
   const cols = () => (view === 'icons' ? Math.max(1, getComputedStyle(viewEl.querySelector('.grid')).gridTemplateColumns.split(' ').length) : 1)
@@ -110,9 +154,14 @@
     else if (ev.key === 'ArrowLeft' && view === 'icons') move(-1)
     else if (mod && (ev.key === 'ArrowDown' || ev.key === 'o') && selected) { ev.preventDefault(); open(selected) }
     else if (mod && ev.key === 'ArrowUp' && data?.parent != null) { ev.preventDefault(); load(data.parent) }
-    else if (ev.key === 'Enter' && selected) canEdit ? startRename(selected.name) : open(selected)
+    else if (mod && ev.key.toLowerCase() === 'a') { ev.preventDefault(); picked = entries.map((e) => e.name); sel = entries.at(-1)?.name ?? null; anchor = entries[0]?.name ?? null }
+    else if (mod && ev.key.toLowerCase() === 'c' && selection.length) { ev.preventDefault(); setClip('copy', selection, path) }
+    else if (mod && ev.key.toLowerCase() === 'x' && selection.length && canEdit) { ev.preventDefault(); setClip('cut', selection, path) }
+    else if (mod && ev.key.toLowerCase() === 'v' && clip && canEdit) { ev.preventDefault(); paste(path) }
+    else if (mod && ev.key.toLowerCase() === 'd' && selection.length && canEdit) { ev.preventDefault(); duplicate(selection, path) }
+    else if (ev.key === 'Enter' && selected && picked.length === 1) canEdit ? startRename(selected.name) : open(selected)
     else if (ev.key === 'F2' && selected && canEdit) startRename(selected.name)
-    else if ((ev.key === 'Delete' || (mod && ev.key === 'Backspace')) && selected && canEdit) askDelete(selected)
+    else if ((ev.key === 'Delete' || (mod && ev.key === 'Backspace')) && selection.length && canEdit) askDelete(selection[0], path, selection)
     else if (ev.key === 'Backspace' && data?.parent != null) load(data.parent)
     else if (ev.key === ' ' && selected && !selected.dir) { ev.preventDefault(); open(selected) }
     else if (ev.key === 'Escape') { sel = null; menu = null }
@@ -122,6 +171,7 @@
     const mod = ev.ctrlKey || ev.metaKey
     if (mod && ev.key === 'f') { ev.preventDefault(); searchEl.focus() }
     else if (mod && ev.shiftKey && ev.key.toLowerCase() === 'n' && canEdit) { ev.preventDefault(); newFolder() }
+    else if (mod && ev.altKey && ev.key.toLowerCase() === 'n' && canEdit) { ev.preventDefault(); newFile() }
     else if (mod && ev.key === '1') { ev.preventDefault(); setView('icons') }
     else if (mod && ev.key === '2') { ev.preventDefault(); setView('list') }
     else if (ev.key === 'Escape' && menu) menu = null
@@ -150,37 +200,42 @@
   const ondragover = (e) => { if (canEdit && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); dragging = true } }
 
   // ---- Déplacer par glisser-déposer (élément → dossier, raccourci de la barre latérale ou fil d'Ariane) ----
-  let drag = $state(null) // { name, parent } : élément en cours de glisser
+  let drag = $state(null) // { names, parent } : éléments en cours de glisser
   const MIME = 'application/x-atoll-entry'
   function dragStart(ev, e, parent = path) {
     if (!canIn(parent) || (parent === path && renaming === e.name)) return ev.preventDefault()
     menu = null
-    if (parent === path) sel = e.name
-    drag = { name: e.name, parent }
+    if (parent === path && !picked.includes(e.name)) sel = e.name
+    drag = { names: parent === path && picked.includes(e.name) ? [...picked] : [e.name], parent }
     ev.dataTransfer.setData(MIME, e.name)
     ev.dataTransfer.setData('text/plain', e.name)
     ev.dataTransfer.effectAllowed = 'move'
   }
   const dragEnd = () => { drag = null }
   async function moveTo(dest) {
-    const name = drag?.name, from = drag?.parent
+    const names = drag?.names, from = drag?.parent
     drag = null
-    if (!name || !canIn(from)) return
-    const src = join(from, name)
-    try {
-      await postJson('/api/files/move', { path: src, dest })
-      store.toast(`« ${name} » déplacé dans « ${dest.split('/').at(-1) || data.root_name} »`)
-      if (path === src || path.startsWith(src + '/')) await load(dest, false) // le dossier affiché a bougé
-      else await load(path, false)
-      touched(from, dest)
-    } catch (err) {
-      store.toast(`${name} : ${errText(err)}`, 'err')
+    if (!names?.length || !canIn(from)) return
+    let ok = 0
+    for (const name of names) {
+      const src = join(from, name)
+      if (dest === src || dest.startsWith(src + '/')) continue
+      try {
+        await postJson('/api/files/move', { path: src, dest })
+        ok++
+      } catch (err) {
+        store.toast(`${name} : ${errText(err)}`, 'err')
+      }
     }
+    if (ok) store.toast(ok === 1 ? `« ${names[0]} » déplacé dans « ${dest.split('/').at(-1) || data.root_name} »` : `${ok} éléments déplacés dans « ${dest.split('/').at(-1) || data.root_name} »`)
+    const moved = names.some((n) => { const src = join(from, n); return path === src || path.startsWith(src + '/') })
+    await load(moved ? dest : path, false) // le dossier affiché a peut-être bougé
+    touched(from, dest)
   }
   /** Action Svelte : fait de l'élément une cible de dépôt vers `dest` (null = pas une cible). */
   function dropzone(node, dest) {
     let d = dest
-    const ok = () => drag && d !== null && d !== drag.parent && d !== join(drag.parent, drag.name)
+    const ok = () => drag && d !== null && d !== drag.parent && !drag.names.some((n) => d === join(drag.parent, n))
     const over = (ev) => { if (!ok()) return; ev.preventDefault(); ev.stopPropagation(); ev.dataTransfer.dropEffect = 'move'; node.classList.add('dz') }
     const leave = () => node.classList.remove('dz')
     const drop = (ev) => { leave(); if (!ok()) return; ev.preventDefault(); ev.stopPropagation(); moveTo(d) }
@@ -209,6 +264,86 @@
       store.toast(errText(err), 'err')
     }
   }
+  async function newFile() {
+    if (!canEdit) return
+    query = ''
+    const name = freeName(data.entries.map((e) => e.name), 'sans titre', '.txt')
+    try {
+      await postJson('/api/files/newfile', { path, name })
+      await load(path, false)
+      sel = name
+      startRename(name)
+    } catch (err) {
+      store.toast(errText(err), 'err')
+    }
+  }
+
+  // ---- Compresser, extraire, dupliquer, copier / couper / coller ----
+  const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`
+  async function refreshAfter(parent, select = null) {
+    if (parent === path) { await load(path, false); if (select) sel = select } else touched(parent)
+  }
+  async function compress(list, parent) {
+    if (!list.length) return
+    working = 'Compression en cours…'
+    try {
+      const r = await postJson('/api/files/compress', { paths: list.map((e) => join(parent, e.name)) })
+      store.toast(`« ${r.name} » créé (${plural(r.files, 'fichier', 'fichiers')})`)
+      await refreshAfter(parent, r.name)
+    } catch (err) {
+      store.toast(`Compression impossible : ${errText(err)}`, 'err')
+    } finally { working = '' }
+  }
+  async function extract(e, parent) {
+    working = 'Extraction en cours…'
+    try {
+      const r = await postJson('/api/files/extract', { path: join(parent, e.name) })
+      store.toast(`« ${r.name} » extrait (${plural(r.files, 'fichier', 'fichiers')}${r.skipped ? `, ${r.skipped} ignoré${r.skipped > 1 ? 's' : ''}` : ''})`)
+      await refreshAfter(parent, r.name)
+    } catch (err) {
+      store.toast(`Extraction impossible : ${errText(err)}`, 'err')
+    } finally { working = '' }
+  }
+  async function duplicate(list, parent) {
+    working = 'Duplication en cours…'
+    let last = null
+    try {
+      for (const e of list) last = (await postJson('/api/files/copy', { path: join(parent, e.name), dest: parent })).name
+      store.toast(list.length === 1 ? `« ${last} » créé` : `${list.length} éléments dupliqués`)
+    } catch (err) {
+      store.toast(`Duplication impossible : ${errText(err)}`, 'err')
+    } finally { working = '' }
+    await refreshAfter(parent, list.length === 1 ? last : null)
+  }
+  function setClip(mode, list, parent) {
+    if (!list.length) return
+    clip = { mode, parent, names: list.map((e) => e.name) }
+    store.toast(`${plural(list.length, 'élément', 'éléments')} ${mode === 'copy' ? 'copié' : 'coupé'}${list.length > 1 ? 's' : ''}`)
+  }
+  async function paste(dest) {
+    const c = clip
+    if (!c) return
+    working = 'Collage en cours…'
+    let ok = 0
+    for (const name of c.names) {
+      const src = join(c.parent, name)
+      try {
+        if (c.mode === 'copy') await postJson('/api/files/copy', { path: src, dest })
+        else if (c.parent !== dest) await postJson('/api/files/move', { path: src, dest })
+        else continue
+        ok++
+      } catch (err) {
+        store.toast(`${name} : ${errText(err)}`, 'err')
+      }
+    }
+    working = ''
+    if (c.mode === 'cut' && ok) clip = null
+    if (ok) store.toast(`${plural(ok, 'élément collé', 'éléments collés')} dans « ${dest.split('/').at(-1) || data.root_name} »`)
+    await load(path, false)
+    touched(dest, c.parent)
+  }
+  async function reveal(e, parent) { query = ''; await goToFile(e, parent) }
+
   async function newFolderIn(folder) {
     if (folder !== path) await load(folder)
     newFolder()
@@ -255,30 +390,34 @@
   let action = $state(null) // { kind: 'delete' | 'info', entry, recursive? }
   let busy = $state(false)
   let formError = $state('')
-  const ask = (kind, entry, parent = path) => {
+  const ask = (kind, entry, parent = path, entries = [entry]) => {
     menu = null
-    action = { kind, entry, parent, recursive: false }
+    action = { kind, entry, entries, parent, recursive: false }
     formError = ''
     dlg.showModal()
   }
-  const askDelete = (e, parent = path) => ask('delete', e, parent)
+  const askDelete = (e, parent = path, entries = [e]) => ask('delete', e, parent, entries)
   const closeDlg = () => { dlg.close(); action = null }
   async function run(ev) {
     ev.preventDefault()
     if (action.kind === 'info') return closeDlg()
     busy = true
     formError = ''
-    const name = action.entry.name, parent = action.parent
-    const full = join(parent, name)
+    const list = [...action.entries], parent = action.parent
+    let done = 0
     try {
-      await postJson('/api/files/delete', { path: full, confirm: true, recursive: action.recursive })
-      store.toast(`« ${name} » supprimé`)
+      for (const en of list) {
+        await postJson('/api/files/delete', { path: join(parent, en.name), confirm: true, recursive: action.recursive })
+        done++
+      }
+      store.toast(done === 1 ? `« ${list[0].name} » supprimé` : `${done} éléments supprimés`)
       closeDlg()
-      if (path === full || path.startsWith(full + '/')) await load(parent, false) // on supprimait le dossier affiché
-      else await load(path, false)
+      const gone = list.some((en) => { const f = join(parent, en.name); return path === f || path.startsWith(f + '/') })
+      await load(gone ? parent : path, false) // on supprimait peut-être le dossier affiché
       touched(parent)
     } catch (err) {
       formError = errText(err)
+      if (done) { action.entries = list.slice(done); await load(path, false) } // ce qui reste à supprimer
       if (/pas vide/.test(formError)) action.recursive = true // propose « supprimer avec son contenu »
     } finally {
       busy = false
@@ -291,12 +430,20 @@
     ev.preventDefault()
     ev.stopPropagation()
     if (renaming) commitRename()
-    if (parent === path) sel = entry ? entry.name : null
+    let multi = null
+    if (parent === path) {
+      if (!entry) sel = null
+      else if (!picked.includes(entry.name)) { sel = entry.name; picked = [entry.name]; anchor = entry.name }
+      else { sel = entry.name; if (picked.length > 1) multi = entries.filter((x) => picked.includes(x.name)) }
+    }
     const r = root.getBoundingClientRect()
-    const w = 230
-    const h = entry ? 240 : 330
-    menu = { entry, parent, full, x: Math.max(4, Math.min(ev.clientX - r.left, r.width - w - 4)), y: Math.max(4, Math.min(ev.clientY - r.top, r.height - h - 4)) }
-    tick().then(() => root.querySelector('.cmenu button:not(:disabled)')?.focus())
+    menu = { entry, parent, full, multi, x: Math.max(4, Math.min(ev.clientX - r.left, r.width - 234)), y: Math.max(4, ev.clientY - r.top) }
+    tick().then(() => {
+      const el = root.querySelector('.cmenu')
+      if (!el || !menu) return
+      menu.y = Math.max(4, Math.min(menu.y, r.height - el.offsetHeight - 4)) // le menu reste dans la fenêtre
+      el.querySelector('button:not(:disabled)')?.focus()
+    })
   }
   function menuKeys(ev) {
     const items = [...ev.currentTarget.querySelectorAll('button:not(:disabled)')]
@@ -322,8 +469,8 @@
   {@const open = !!expanded[p]}
   {@const list = e.dir ? kids[p] : null}
   {@const kind = entryKind(e)}
-  {@const here = e.dir ? path === p : parent === path && sel === e.name}
-  <div class="tn" class:on={here} role="treeitem" aria-selected={here} aria-expanded={e.dir && list?.length !== 0 ? open : undefined}
+  {@const here = e.dir ? path === p : parent === path && picked.includes(e.name)}
+  <div class="tn" class:on={here} role="treeitem" tabindex="-1" aria-selected={here} aria-expanded={e.dir && list?.length !== 0 ? open : undefined}
        style:padding-left="{depth * 14}px" use:dropzone={e.dir ? p : null}
        draggable={parent !== null && canIn(parent)} ondragstart={(ev) => dragStart(ev, e, parent)} ondragend={dragEnd}
        oncontextmenu={(ev) => context(ev, e, parent, p)}>
@@ -397,17 +544,42 @@
          oncontextmenu={(e) => context(e, null)}>
       {#if !data && !error}
         <p class="hint">Lecture du dossier…</p>
+      {:else if query.trim()}
+        {#if searching && !found}
+          <p class="hint">Recherche dans « {crumbs(path, data?.root_name).at(-1).name} » et ses sous-dossiers…</p>
+        {:else if found?.failed}
+          <p class="hint">La recherche a échoué.</p>
+        {:else if found && !hits.length}
+          <p class="hint">Aucun résultat pour « {query.trim()} » dans « {crumbs(path, data?.root_name).at(-1).name} » et ses sous-dossiers.</p>
+        {:else if found}
+          <table class="res">
+            <thead><tr><th><button onclick={() => sortBy('name')}>Nom{#if sortKey === 'name'}<span class="arr" aria-hidden="true">{asc ? '▲' : '▼'}</span>{/if}</button></th><th class="loc">Emplacement</th><th class="num">Taille</th><th class="date">Modifié</th></tr></thead>
+            <tbody>
+              {#each hits as e (e.parent + '/' + e.name)}
+                {@const kind = entryKind(e)}
+                {@const full = join(e.parent, e.name)}
+                <tr class:sel={rsel === full} aria-selected={rsel === full} onclick={(ev) => { ev.stopPropagation(); rsel = full; menu = null }}
+                    ondblclick={() => openAt(e, full)} oncontextmenu={(ev) => { rsel = full; context(ev, e, e.parent, full) }}>
+                  <td class="name"><span class="ic {kind}"><Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={16} /></span>{e.name}</td>
+                  <td class="loc" title={'/' + e.parent}>{e.parent === path ? '—' : '/' + e.parent}</td>
+                  <td class="num">{e.dir ? '' : formatSize(e.size)}</td>
+                  <td class="date">{formatDate(e.modified)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          {#if found.truncated}<p class="hint">Résultats partiels : affine la recherche pour en voir davantage.</p>{/if}
+        {/if}
       {:else if data && !data.entries.length}
         <p class="hint">Ce dossier est vide.{canEdit ? ' Glisse des fichiers ici, fais un clic droit ou utilise « Envoyer ».' : ''}</p>
-      {:else if data && !entries.length}
-        <p class="hint">Aucun résultat pour « {query} » dans ce dossier.</p>
       {:else if data && view === 'icons'}
         <div class="grid" role="presentation">
           {#each entries as e (e.name)}
             {@const kind = entryKind(e)}
-            <div class="item" class:sel={sel === e.name} role="row" tabindex="-1" aria-selected={sel === e.name}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <div class="item" class:sel={picked.includes(e.name)} class:cut={clip?.mode === 'cut' && clip.parent === path && clip.names.includes(e.name)} role="row" tabindex="-1" aria-selected={picked.includes(e.name)}
                  draggable={canEdit && renaming !== e.name} ondragstart={(ev) => dragStart(ev, e)} ondragend={dragEnd} use:dropzone={e.dir ? join(path, e.name) : null}
-                 onclick={(ev) => { ev.stopPropagation(); click(e) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)}>
+                 onclick={(ev) => { ev.stopPropagation(); click(e, ev) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)}>
               <div class="pic">
                 {#if e.dir}
                   <svg viewBox="0 0 64 52" aria-hidden="true"><path d="M4 8a4 4 0 0 1 4-4h14l6 6h28a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#5fb4f2"/><path d="M4 16a4 4 0 0 1 4-4h48a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#3a9bea"/></svg>
@@ -440,7 +612,7 @@
           <tbody>
             {#each entries as e (e.name)}
               {@const kind = entryKind(e)}
-              <tr class:sel={sel === e.name} draggable={canEdit && renaming !== e.name} ondragstart={(ev) => dragStart(ev, e)} ondragend={dragEnd} use:dropzone={e.dir ? join(path, e.name) : null} onclick={(ev) => { ev.stopPropagation(); click(e) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)} aria-selected={sel === e.name}>
+              <tr class:sel={picked.includes(e.name)} class:cut={clip?.mode === 'cut' && clip.parent === path && clip.names.includes(e.name)} draggable={canEdit && renaming !== e.name} ondragstart={(ev) => dragStart(ev, e)} ondragend={dragEnd} use:dropzone={e.dir ? join(path, e.name) : null} onclick={(ev) => { ev.stopPropagation(); click(e, ev) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)} aria-selected={picked.includes(e.name)}>
                 <td class="name">
                   <span class="ic {kind}"><Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={16} /></span>
                   {#if renaming === e.name}
@@ -471,13 +643,19 @@
   {/if}
 
   <footer class="statusbar">
-    {#if selected}
+    {#if query.trim()}
+      <span>{searching && !found ? 'Recherche…' : `${hits.length} résultat${hits.length > 1 ? 's' : ''}${found?.truncated ? ' (partiel)' : ''}`}</span>
+    {:else if picked.length > 1}
+      <span>{picked.length} éléments sélectionnés</span><span>{formatSize(selection.reduce((n, e) => n + (e.size ?? 0), 0))}</span>
+    {:else if selected}
       <span>{selected.name}</span><span>{selected.dir ? 'Dossier' : `${KIND_LABEL[entryKind(selected)]}, ${formatSize(selected.size)}`}</span>
     {:else if data}
       <span>{query ? `${entries.length} résultat${entries.length > 1 ? 's' : ''}` : `${dirs} dossier${dirs > 1 ? 's' : ''}, ${data.entries.length - dirs} fichier${data.entries.length - dirs > 1 ? 's' : ''}`}</span>
       {#if data.truncated}<span>Seuls les 2000 premiers éléments sont affichés</span>{/if}
     {/if}
     <span class="grow"></span>
+    {#if working}<span class="work">{working}</span>{/if}
+    {#if clip}<span title="Presse-papiers">{clip.names.length} {clip.mode === 'cut' ? 'à déplacer' : 'copié' + (clip.names.length > 1 ? 's' : '')}</span>{/if}
     {#if data?.scope === 'host'}<span>Disque entier · {session.user}</span>{/if}
     {#if data && !data.writable}<span>Lecture seule</span>{/if}
   </footer>
@@ -486,23 +664,52 @@
     {@const en = menu.entry}
     {@const par = menu.parent}
     {@const full = menu.full}
+    {@const many = menu.multi}
     <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
     <div class="catch" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null }}></div>
     <!-- svelte-ignore a11y_interactive_supports_focus -->
     <div class="cmenu" style:left="{menu.x}px" style:top="{menu.y}px" role="menu" tabindex="-1" aria-label={en ? en.name : 'Dossier'} onkeydown={menuKeys}>
-      {#if en}
-        <button role="menuitem" onclick={pick((m) => openAt(m.entry, m.full))}>Ouvrir</button>
-        {#if !en.dir}<a role="menuitem" class="mi" href={contentUrl(full, true)} download={en.name} onclick={() => (menu = null)}>Télécharger</a>{/if}
-        {#if en.dir}<button role="menuitem" disabled={!canIn(full)} onclick={pick((m) => newFolderIn(m.full))}>Nouveau dossier</button>{/if}
+      {#if en && many}
+        {@const rw = par !== null && canIn(par)}
+        <p>{many.length} éléments</p>
+        <button role="menuitem" disabled={!rw} onclick={pick((m) => compress(m.multi, m.parent))}>Compresser {many.length} éléments</button>
+        <button role="menuitem" disabled={!rw} onclick={pick((m) => duplicate(m.multi, m.parent))}>Dupliquer</button>
         <hr>
-        <button role="menuitem" disabled={par === null || !canIn(par)} onclick={pick((m) => renameAt(m.entry, m.parent))}>Renommer</button>
-        <button role="menuitem" disabled={par === null || !canIn(par)} onclick={() => askDelete(en, par)}>Supprimer…</button>
+        <button role="menuitem" onclick={pick((m) => setClip('copy', m.multi, m.parent))}>Copier</button>
+        <button role="menuitem" disabled={!rw} onclick={pick((m) => setClip('cut', m.multi, m.parent))}>Couper</button>
+        <hr>
+        <button role="menuitem" disabled={!rw} onclick={() => ask('delete', en, par, many)}>Supprimer {many.length} éléments…</button>
+      {:else if en}
+        {@const rw = par !== null && canIn(par)}
+        <button role="menuitem" onclick={pick((m) => openAt(m.entry, m.full))}>Ouvrir</button>
+        {#if !en.dir}<a role="menuitem" class="mi" href={contentUrl(full, true)} download={en.name} onclick={() => (menu = null)}>Télécharger</a>
+        {:else}<a role="menuitem" class="mi" href={zipUrl(full)} download="{en.name}.zip" onclick={() => (menu = null)}>Télécharger en .zip</a>{/if}
+        {#if isZip(en)}<button role="menuitem" disabled={!rw} onclick={pick((m) => extract(m.entry, m.parent))}>Extraire ici</button>{/if}
+        {#if en.dir}
+          <hr>
+          <button role="menuitem" disabled={!canIn(full)} onclick={pick((m) => newFolderIn(m.full))}>Nouveau dossier</button>
+          <button role="menuitem" disabled={!clip || !canIn(full)} onclick={pick((m) => paste(m.full))}>Coller dans ce dossier</button>
+        {/if}
+        <hr>
+        <button role="menuitem" disabled={!rw} onclick={pick((m) => renameAt(m.entry, m.parent))}>Renommer</button>
+        <button role="menuitem" disabled={!rw} onclick={pick((m) => compress([m.entry], m.parent))}>Compresser « {en.name.length > 22 ? en.name.slice(0, 21) + '…' : en.name} »</button>
+        <button role="menuitem" disabled={!rw} onclick={pick((m) => duplicate([m.entry], m.parent))}>Dupliquer</button>
+        <hr>
+        <button role="menuitem" disabled={par === null} onclick={pick((m) => setClip('copy', [m.entry], m.parent))}>Copier</button>
+        <button role="menuitem" disabled={!rw} onclick={pick((m) => setClip('cut', [m.entry], m.parent))}>Couper</button>
+        <hr>
+        <button role="menuitem" disabled={!rw} onclick={() => askDelete(en, par)}>Supprimer…</button>
         <hr>
         <button role="menuitem" disabled={par === null} onclick={() => ask('info', en, par)}>Lire les informations</button>
         <button role="menuitem" onclick={pick((m) => copyPath(m.full))}>Copier le chemin</button>
+        {#if par !== null && (par !== path || query.trim())}<button role="menuitem" onclick={pick((m) => reveal(m.entry, m.parent))}>Afficher dans le dossier</button>{/if}
       {:else}
         <button role="menuitem" disabled={!canEdit} onclick={pick(newFolder)}>Nouveau dossier</button>
+        <button role="menuitem" disabled={!canEdit} onclick={pick(newFile)}>Nouveau fichier texte</button>
         <button role="menuitem" disabled={!canEdit} onclick={pick(() => picker.click())}>Envoyer des fichiers…</button>
+        <hr>
+        <button role="menuitem" disabled={!clip || !canEdit} onclick={pick(() => paste(path))}>Coller{clip ? ` (${clip.names.length})` : ''}</button>
+        <button role="menuitem" disabled={!entries.length} onclick={pick(() => { picked = entries.map((e) => e.name); sel = entries.at(-1)?.name ?? null })}>Tout sélectionner</button>
         <hr>
         <p>Présentation</p>
         <button role="menuitem" class="chk" class:on={view === 'icons'} onclick={pick(() => setView('icons'))}>Par icônes</button>
@@ -524,8 +731,8 @@
       <form onsubmit={run}>
         {#if action.kind === 'delete'}
           <svg width="52" height="52" viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="4" width="48" height="48" rx="12" fill="#ff453a"/><path d="M19 21h18M24 21v-3h8v3M21 21l1 17h12l1-17" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <h2 id="fa-title">Supprimer « {action.entry.name} » ?</h2>
-          <p class="sub">{#if action.recursive}Ce dossier n'est pas vide : tout son contenu sera supprimé.{:else}L'élément sera supprimé définitivement : il n'y a pas de corbeille.{/if} L'action est inscrite au journal d'audit.</p>
+          <h2 id="fa-title">{action.entries.length > 1 ? `Supprimer ${action.entries.length} éléments ?` : `Supprimer « ${action.entry.name} » ?`}</h2>
+          <p class="sub">{#if action.recursive}Un dossier n'est pas vide : tout son contenu sera supprimé.{:else}{action.entries.length > 1 ? 'Les éléments seront supprimés' : 'L\'élément sera supprimé'} définitivement : il n'y a pas de corbeille.{/if} L'action est inscrite au journal d'audit.</p>
         {:else}
           <h2 id="fa-title">{action.entry.name}</h2>
           <dl class="info">
@@ -563,7 +770,6 @@
   .info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12px; }
   .info dt { color: var(--muted); text-align: right; } .info dd { margin: 0; overflow-wrap: anywhere; }
   .grow { flex: 1; }
-  a.tool { color: inherit; text-decoration: none; }
   .seg { display: flex; gap: 1px; margin: 0 4px; }
   .search { position: relative; display: flex; align-items: center; flex: none; }
   .search svg { position: absolute; left: 8px; color: var(--muted); pointer-events: none; }
@@ -610,7 +816,7 @@
        text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); }
   th button { width: 100%; height: 100%; padding: 0 8px; border: 0; background: transparent; text-align: inherit; font: inherit; color: inherit; cursor: default; }
   th button:hover { color: var(--text); }
-  th.num { width: 100px; text-align: right; } th.date { width: 130px; }
+  th.num { width: 100px; text-align: right; } th.num button { padding-right: 16px; } th.date { width: 130px; }
   .arr { margin-left: 5px; font-size: 8px; }
   td { height: 30px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
   tbody tr:nth-child(even) td { background: var(--zebra); }
@@ -619,7 +825,7 @@
   tr.sel .ic { color: #fff !important; }
   .name { display: flex; align-items: center; gap: 8px; }
   .ic { flex: none; display: flex; color: #6b7278; } .ic.dir { color: #3d8fd9; } .ic.image { color: #8e44ad; } .ic.text { color: #27ae60; }
-  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; padding-right: 16px; }
   .date { color: var(--muted); } tr.sel .date { color: #fff; }
 
   /* Cible de dépôt (déplacement) */
@@ -627,10 +833,14 @@
   :global(tr.dz td) { background: var(--accent-soft) !important; color: var(--text) !important; }
   :global(.tn.dz), :global(.crumbs button.dz) { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
   .item[draggable='true'] { -webkit-user-drag: element; }
+  .cut { opacity: .5; }
+  .work { color: var(--accent); }
+  .res .loc, th.loc { width: 38%; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  tr.sel .loc { color: #fff; }
 
   /* Menu contextuel */
   .catch { position: absolute; inset: 0; z-index: 40; }
-  .cmenu { position: absolute; z-index: 41; width: 230px; padding: 5px; display: flex; flex-direction: column;
+  .cmenu { position: absolute; z-index: 41; width: 230px; max-height: calc(100% - 8px); overflow-y: auto; padding: 5px; display: flex; flex-direction: column;
            background: rgba(250,250,250,.97); border-radius: 8px; box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 10px 30px rgba(0,0,0,.25); }
   @supports (backdrop-filter: blur(1px)) { .cmenu { background: rgba(246,246,246,.82); backdrop-filter: blur(30px) saturate(1.8); } }
   .cmenu p { margin: 0; padding: 3px 10px 2px 24px; font-size: 11px; font-weight: 600; color: var(--muted); }

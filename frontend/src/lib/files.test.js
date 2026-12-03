@@ -79,3 +79,17 @@ describe('tri, recherche, noms libres', () => {
   })
   it('extension', () => { expect(extOf('a.TXT')).toBe('txt'); expect(extOf('.env')).toBe(''); expect(extOf('x')).toBe('') })
 })
+
+import { isZip, zipUrl } from './files.js'
+describe('archives et nouveaux fichiers', () => {
+  it('nom libre avec extension', () => {
+    expect(freeName([], 'sans titre', '.txt')).toBe('sans titre.txt')
+    expect(freeName(['sans titre.txt', 'sans titre 2.txt'], 'sans titre', '.txt')).toBe('sans titre 3.txt')
+  })
+  it('détecte les zip', () => {
+    expect(isZip({ name: 'A.ZIP', dir: false })).toBe(true)
+    expect(isZip({ name: 'a.zip', dir: true })).toBe(false)
+    expect(isZip({ name: 'a.tar', dir: false })).toBe(false)
+  })
+  it('url de téléchargement zip', () => expect(zipUrl('a b/é')).toBe('/api/files/download-zip?path=a%20b%2F%C3%A9'))
+})

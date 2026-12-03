@@ -75,9 +75,12 @@ export const filterEntries = (entries, q) => {
   return s ? entries.filter((e) => e.name.toLocaleLowerCase('fr').includes(s)) : entries
 }
 
-/** Premier nom libre « base », « base 2 », « base 3 »… */
-export function freeName(names, base) {
+/** Premier nom libre « base », « base 2 », « base 3 »… (l'extension éventuelle reste à la fin). */
+export function freeName(names, base, ext = '') {
   const taken = new Set(names)
-  if (!taken.has(base)) return base
-  for (let i = 2; ; i++) if (!taken.has(`${base} ${i}`)) return `${base} ${i}`
+  if (!taken.has(base + ext)) return base + ext
+  for (let i = 2; ; i++) if (!taken.has(`${base} ${i}${ext}`)) return `${base} ${i}${ext}`
 }
+
+export const isZip = (e) => !e.dir && extOf(e.name) === 'zip'
+export const zipUrl = (path) => `/api/files/download-zip?path=${encodeURIComponent(path)}`

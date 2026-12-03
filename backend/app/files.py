@@ -9,6 +9,7 @@ Tout chemin reçu est relatif à la racine de la portée et résolu (liens symbo
 rien de ce qui en sort n'est jamais lu ni écrit. Créer, renommer et supprimer sont réservés à l'administrateur,
 inscrits au journal d'audit, et la suppression demande une confirmation.
 """
+import asyncio
 import errno
 import fnmatch
 import mimetypes
@@ -16,11 +17,15 @@ import os
 import re
 import secrets
 import shutil
+import tempfile
+import time
+import zipfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
 from .audit import Audit
@@ -45,6 +50,10 @@ SECRET_FILES = (".env", ".env.*", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa
                 ".netrc", ".git-credentials", ".pgpass", "shadow*", "gshadow*", "ssh_host_*", "authorized_keys", "homelab.db*")
 # Visibles en lecture, jamais modifiables depuis l'app.
 WRITE_PROTECTED = ("/etc", "/boot", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/var", "/root", "/snap", "/opt")
+ZIP_MAX_BYTES = 4 * 1024**3   # taille cumulée maximale d'une archive créée ou extraite
+ZIP_MAX_FILES = 50_000
+SEARCH_MAX = 300
+SEARCH_SECONDS = 3.0
 MIN_DEPTH = 3  # on ne supprime ni ne renomme « /home », « /srv/partage »… seulement ce qui est au-dessous
 
 
@@ -195,10 +204,101 @@ class MoveBody(BaseModel):
     dest: str  # dossier de destination
 
 
+class PathsBody(BaseModel):
+    paths: list[str]
+    name: str | None = None
+
+
+class PathBody(BaseModel):
+    path: str
+
+
+class CopyBody(BaseModel):
+    path: str
+    dest: str
+
+
 class DeleteBody(BaseModel):
     path: str
     recursive: bool = False
     confirm: bool = False
+
+
+def _zip_paths(store: "FileStore", items: list[Path], out_path: Path) -> int:
+    """Écrit un zip des éléments (dossiers parcourus en entier). Secrets, zones protégées et liens symboliques sont
+    écartés ; refuse au-delà de ZIP_MAX_BYTES / ZIP_MAX_FILES. Renvoie le nombre de fichiers archivés."""
+    total = count = 0
+    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
+        def add(fp: Path, arc: str):
+            nonlocal total, count
+            try:
+                size = fp.stat().st_size
+                total += size
+                count += 1
+                if total > ZIP_MAX_BYTES or count > ZIP_MAX_FILES:
+                    raise HTTPException(413, "Archive trop volumineuse")
+                z.write(fp, arc)
+            except (PermissionError, FileNotFoundError):
+                count -= 1  # illisible : on passe
+        for it in items:
+            if it.is_symlink():
+                continue
+            if it.is_file():
+                add(it, it.name)
+            elif it.is_dir():
+                z.writestr(zipfile.ZipInfo(it.name + "/"), "")
+                for dp, dns, fns in os.walk(it):
+                    here = Path(dp)
+                    dns[:] = [d for d in dns if not (here / d).is_symlink() and not store.hidden(here / d)]
+                    rel = here.relative_to(it.parent).as_posix()
+                    if here != it and not dns and not fns:
+                        z.writestr(zipfile.ZipInfo(rel + "/"), "")
+                    for f in fns:
+                        fp = here / f
+                        if fp.is_symlink() or store.hidden(fp) or not fp.is_file():
+                            continue
+                        add(fp, fp.relative_to(it.parent).as_posix())
+    return count
+
+
+def _extract_zip(store: "FileStore", archive: Path, dest: Path) -> tuple[int, int]:
+    """Extrait `archive` dans `dest` (créé ici). Protégé contre les chemins évadés (« ../ », absolus), les liens
+    symboliques, les secrets et les bombes (taille réelle comptée à l'écriture). Renvoie (fichiers, ignorés)."""
+    count = skipped = total = 0
+    with zipfile.ZipFile(archive) as z:
+        infos = z.infolist()
+        if len(infos) > ZIP_MAX_FILES or sum(i.file_size for i in infos) > ZIP_MAX_BYTES:
+            raise HTTPException(413, "Archive trop volumineuse")
+        dest.mkdir()
+        try:
+            for i in infos:
+                parts = PurePosixPath(i.filename).parts
+                if (not parts or i.filename.startswith("/") or "\\" in i.filename or ".." in parts
+                        or any(_BAD_NAME.search(x) for x in parts)):
+                    skipped += 1
+                    continue
+                if (i.external_attr >> 16) & 0o170000 == 0o120000:  # lien symbolique
+                    skipped += 1
+                    continue
+                target = dest.joinpath(*parts)
+                if store.hidden(target):
+                    skipped += 1
+                    continue
+                if i.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(i) as src, open(target, "wb") as out:
+                    while chunk := src.read(1 << 20):
+                        total += len(chunk)
+                        if total > ZIP_MAX_BYTES:
+                            raise HTTPException(413, "Archive trop volumineuse")
+                        out.write(chunk)
+                count += 1
+        except BaseException:
+            shutil.rmtree(dest, ignore_errors=True)
+            raise
+    return count, skipped
 
 
 def make_router(guest: FileStore, admin: FileStore, auth: Auth, audit: Audit, actor_of) -> APIRouter:
@@ -348,6 +448,174 @@ def make_router(guest: FileStore, admin: FileStore, auth: Auth, audit: Audit, ac
             raise HTTPException(*_os_error(e)) from e
         await audit.record(who, "move", target, "ok", f"→ {store.rel(d) or '/'}")
         return {"name": p.name}
+
+    @r.post("/newfile", status_code=201)
+    async def newfile(body: NameBody, request: Request):
+        store, who = scope(request)
+        d = store.resolve(body.path)
+        name = store.safe_name(body.name)
+        target = f"{store.rel(d)}/{name}".lstrip("/")
+        if msg := writable_dir(store, d):
+            await refuse(who, "newfile", target, msg)
+        if not d.is_dir():
+            raise HTTPException(404, "Dossier introuvable")
+        if store.hidden(d / name):
+            await refuse(who, "newfile", target, "Nom réservé")
+        try:
+            with open(d / name, "x"):
+                pass
+        except FileExistsError:
+            raise HTTPException(409, "Un élément porte déjà ce nom")
+        except OSError as e:
+            await audit.record(who, "newfile", target, "failed", str(e)[:200])
+            raise HTTPException(*_os_error(e)) from e
+        await audit.record(who, "newfile", target, "ok")
+        return {"name": name}
+
+    @r.post("/copy", status_code=201)
+    async def copy(body: CopyBody, request: Request):
+        """Copie (ou duplique) un élément dans un dossier ; en cas de nom pris, « nom (1) ». Secrets non copiés."""
+        store, who = scope(request)
+        p = entry(store, body.path)
+        d = store.resolve(body.dest)
+        target = store.rel(p)
+        if msg := writable_dir(store, d):
+            await refuse(who, "copy", target, msg)
+        if not d.is_dir():
+            raise HTTPException(404, "Dossier de destination introuvable")
+        if p.is_dir() and (d == p or p in d.parents):
+            raise HTTPException(400, "Impossible de copier un dossier dans lui-même")
+        name = store.free_name(d, p.name)
+        if store.hidden(d / name):
+            await refuse(who, "copy", target, "Nom réservé")
+
+        def work():
+            if p.is_dir() and not p.is_symlink():
+                shutil.copytree(p, d / name, symlinks=True, ignore=lambda dp, names: [n for n in names if store.hidden(Path(dp) / n)])
+            else:
+                shutil.copy2(p, d / name, follow_symlinks=False)
+        try:
+            await asyncio.to_thread(work)
+        except OSError as e:
+            await audit.record(who, "copy", target, "failed", str(e)[:200])
+            raise HTTPException(*_os_error(e)) from e
+        await audit.record(who, "copy", target, "ok", f"→ {store.rel(d / name)}")
+        return {"name": name}
+
+    @r.post("/compress", status_code=201)
+    async def compress(body: PathsBody, request: Request):
+        """Archive un ou plusieurs éléments d'un même dossier en .zip, à côté d'eux."""
+        store, who = scope(request)
+        if not body.paths or len(body.paths) > 500:
+            raise HTTPException(400, "Sélection invalide")
+        items = [entry(store, x) for x in body.paths]
+        parent = items[0].parent
+        if any(i.parent != parent for i in items):
+            raise HTTPException(400, "Les éléments doivent être dans le même dossier")
+        target = store.rel(items[0])
+        if msg := writable_dir(store, parent):
+            await refuse(who, "compress", target, msg)
+        base = store.safe_name(body.name) if body.name else (items[0].name if len(items) == 1 else "Archive")
+        if not base.lower().endswith(".zip"):
+            base += ".zip"
+        name = store.free_name(parent, base)
+        if store.hidden(parent / name):
+            await refuse(who, "compress", target, "Nom réservé")
+        tmp = parent / f".zip-{secrets.token_hex(6)}"
+        try:
+            count = await asyncio.to_thread(_zip_paths, store, items, tmp)
+            os.replace(tmp, parent / name)
+        except HTTPException as e:
+            tmp.unlink(missing_ok=True)
+            await audit.record(who, "compress", target, "refused", e.detail)
+            raise
+        except OSError as e:
+            tmp.unlink(missing_ok=True)
+            await audit.record(who, "compress", target, "failed", str(e)[:200])
+            raise HTTPException(*_os_error(e)) from e
+        await audit.record(who, "compress", target, "ok", f"{len(items)} élément(s), {count} fichier(s) → {name}")
+        return {"name": name, "files": count}
+
+    @r.post("/extract", status_code=201)
+    async def extract(body: PathBody, request: Request):
+        """Extrait une archive .zip dans un dossier du même nom, à côté d'elle."""
+        store, who = scope(request)
+        p = entry(store, body.path)
+        target = store.rel(p)
+        if msg := writable_dir(store, p.parent):
+            await refuse(who, "extract", target, msg)
+        if not p.is_file() or p.suffix.lower() != ".zip":
+            raise HTTPException(400, "Seules les archives .zip peuvent être extraites")
+        name = store.free_name(p.parent, p.stem or "Archive")
+        if store.hidden(p.parent / name):
+            await refuse(who, "extract", target, "Nom réservé")
+        try:
+            count, skipped = await asyncio.to_thread(_extract_zip, store, p, p.parent / name)
+        except zipfile.BadZipFile:
+            raise HTTPException(400, "Archive illisible ou corrompue")
+        except HTTPException as e:
+            await audit.record(who, "extract", target, "refused", e.detail)
+            raise
+        except OSError as e:
+            await audit.record(who, "extract", target, "failed", str(e)[:200])
+            raise HTTPException(*_os_error(e)) from e
+        await audit.record(who, "extract", target, "ok", f"{count} fichier(s) → {name}" + (f", {skipped} ignoré(s)" if skipped else ""))
+        return {"name": name, "files": count, "skipped": skipped}
+
+    @r.get("/download-zip")
+    async def download_zip(request: Request, path: str):
+        """Télécharge un dossier (ou un fichier) en .zip."""
+        store, who = scope(request)
+        p = entry(store, path)
+        fd, tmp = tempfile.mkstemp(suffix=".zip")
+        os.close(fd)
+        try:
+            await asyncio.to_thread(_zip_paths, store, [p], Path(tmp))
+        except BaseException:
+            os.unlink(tmp)
+            raise
+        await audit.record(who, "download-zip", store.rel(p), "ok")
+        return FileResponse(tmp, media_type="application/zip", filename=f"{p.name}.zip", headers=SAFE_HEADERS,
+                            background=BackgroundTask(os.unlink, tmp))
+
+    @r.get("/search")
+    async def search(request: Request, path: str = "", q: str = ""):
+        """Recherche par nom dans un dossier et ses sous-dossiers (insensible à la casse, 300 résultats, 3 s)."""
+        store = scope(request)[0]
+        d = store.resolve(path)
+        q = q.strip().casefold()
+        if not d.is_dir():
+            raise HTTPException(404, "Dossier introuvable")
+        if not q or len(q) > 100:
+            raise HTTPException(400, "Recherche invalide")
+
+        def work():
+            out, truncated, t0 = [], False, time.monotonic()
+            for dp, dns, fns in os.walk(d):
+                here = Path(dp)
+                dns[:] = [x for x in dns if not (here / x).is_symlink() and not store.hidden(here / x)]
+                for n, is_dir in [(x, True) for x in dns] + [(x, False) for x in fns]:
+                    if q not in n.casefold():
+                        continue
+                    fp = here / n
+                    if store.hidden(fp):
+                        continue
+                    try:
+                        st = fp.stat()
+                    except OSError:
+                        continue
+                    mime, preview = (None, None) if is_dir else store.kind_of(Path(n))
+                    out.append({"name": n, "dir": is_dir, "parent": store.rel(here), "size": None if is_dir else st.st_size,
+                                "modified": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(timespec="seconds"),
+                                "mime": mime, "preview": preview})
+                    if len(out) >= SEARCH_MAX:
+                        return out, True
+                if time.monotonic() - t0 > SEARCH_SECONDS:
+                    return out, True
+            return out, truncated
+        results, truncated = await asyncio.to_thread(work)
+        results.sort(key=lambda x: (not x["dir"], x["name"].casefold()))
+        return {"results": results, "truncated": truncated}
 
     @r.post("/delete")
     async def delete(body: DeleteBody, request: Request):
