@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from .audit import Audit
 from .collector import Collector
 from .config import Settings
+from .files import FileStore, make_router as files_router
 from .docker_client import ACTIONS, DockerClient, DockerUnavailable
 from .monitor import SystemMonitor
 
@@ -53,6 +54,9 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.state.collector = collector
     app.state.audit = audit
     app.state.monitor = monitor
+    store = FileStore(settings.files_root, settings.files_writable and not settings.read_only,
+                      settings.max_upload_mb * 1024**2)
+    app.include_router(files_router(store, audit, actor_of))
 
     @app.get("/api/health")
     async def health():
