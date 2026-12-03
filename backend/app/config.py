@@ -19,6 +19,8 @@ class Settings:
     files_root: str = "/files"
     files_writable: bool = True
     max_upload_mb: int = 500
+    tmux_socket: str = ""  # vide : terminal désactivé
+    tmux_bin: str = "tmux"
 
     @property
     def disks(self) -> list[tuple[str, str]]:
@@ -39,6 +41,8 @@ class Settings:
             disk_paths=os.getenv("DISK_PATHS", cls.disk_paths),
             files_root=os.getenv("FILES_ROOT", cls.files_root),
             files_writable=os.getenv("FILES_WRITABLE", "1") == "1",
+            tmux_socket=os.getenv("TMUX_SOCKET", cls.tmux_socket),
+            tmux_bin=os.getenv("TMUX_BIN", cls.tmux_bin),
             max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", cls.max_upload_mb)),
             nvidia_smi=os.getenv("NVIDIA_SMI", cls.nvidia_smi),
             monitor_interval=float(os.getenv("MONITOR_INTERVAL", cls.monitor_interval)),

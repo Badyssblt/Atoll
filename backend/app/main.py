@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from .audit import Audit
 from .collector import Collector
 from .config import Settings
+from .terminal import Tmux, make_router as terminal_router
 from .files import FileStore, make_router as files_router
 from .docker_client import ACTIONS, DockerClient, DockerUnavailable
 from .monitor import SystemMonitor
@@ -32,7 +33,7 @@ def sse(data: dict, event: str | None = None) -> str:
 
 
 def create_app(settings: Settings | None = None, docker: DockerClient | None = None, poll: bool = True,
-               monitor: SystemMonitor | None = None) -> FastAPI:
+               monitor: SystemMonitor | None = None, tmux: Tmux | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     docker = docker or DockerClient(settings.docker_url)
     collector = Collector(docker, settings.poll_interval, settings.max_concurrency, settings.protected)
@@ -57,6 +58,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     store = FileStore(settings.files_root, settings.files_writable and not settings.read_only,
                       settings.max_upload_mb * 1024**2)
     app.include_router(files_router(store, audit, actor_of))
+    tmux = tmux or Tmux(settings.tmux_socket, settings.tmux_bin)
+    app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
 
     @app.get("/api/health")
     async def health():

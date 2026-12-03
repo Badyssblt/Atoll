@@ -1,0 +1,198 @@
+"""Terminal web relié aux sessions tmux existantes.
+
+Aucun shell libre : on ne peut que s'attacher à une session tmux déjà listée par le serveur
+tmux de l'hôte (socket monté dans le conteneur). Les commandes sont fixes, sans shell.
+"""
+import asyncio
+import json
+import os
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from .audit import Audit
+from .monitor import run_command
+
+LIST_FORMAT = "#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_created}"
+MAX_CLIENTS = 4
+
+
+class TmuxError(Exception):
+    pass
+
+
+def parse_sessions(out: str) -> list[dict]:
+    sessions = []
+    for line in out.splitlines():
+        p = line.split("\t")
+        if len(p) == 4 and p[1].isdigit():
+            sessions.append({"name": p[0], "windows": int(p[1]), "attached": int(p[2] or 0),
+                             "created": int(p[3] or 0)})
+    return sessions
+
+
+class RealPty:
+    """Terminal pseudo-matériel Linux autour d'un processus `tmux attach`."""
+
+    def __init__(self, cmd: list[str], cols: int, rows: int):
+        import fcntl
+        import pty
+        import struct
+        import subprocess
+        import termios
+
+        self._fcntl, self._struct, self._termios = fcntl, struct, termios
+        self.master, slave = pty.openpty()
+        self._winsize(cols, rows)
+        env = {"TERM": "xterm-256color", "LANG": os.environ.get("LANG", "C.UTF-8"), "PATH": os.environ.get("PATH", "")}
+        self.proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, env=env,
+                                     close_fds=True, start_new_session=True)
+        os.close(slave)
+        os.set_blocking(self.master, False)
+        self._q: asyncio.Queue = asyncio.Queue()
+        self._loop = asyncio.get_running_loop()
+        self._loop.add_reader(self.master, self._on_readable)
+        self._closed = False
+
+    def _winsize(self, cols: int, rows: int) -> None:
+        self._fcntl.ioctl(self.master, self._termios.TIOCSWINSZ, self._struct.pack("HHHH", rows, cols, 0, 0))
+
+    def _on_readable(self) -> None:
+        try:
+            data = os.read(self.master, 65536)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if not data:
+            self._loop.remove_reader(self.master)
+        self._q.put_nowait(data)
+
+    async def read(self) -> bytes:
+        return await self._q.get()
+
+    async def write(self, data: bytes) -> None:
+        view = memoryview(data)
+        while view and not self._closed:
+            try:
+                view = view[os.write(self.master, view):]
+            except BlockingIOError:
+                await asyncio.sleep(0.005)
+
+    def resize(self, cols: int, rows: int) -> None:
+        if not self._closed:
+            self._winsize(cols, rows)
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._loop.remove_reader(self.master)
+        os.close(self.master)
+        self.proc.terminate()  # ne ferme que le client : la session tmux continue
+        try:
+            await asyncio.to_thread(self.proc.wait, 2)
+        except Exception:
+            self.proc.kill()
+
+
+def spawn_pty(cmd: list[str], cols: int, rows: int) -> RealPty:
+    return RealPty(cmd, cols, rows)
+
+
+class Tmux:
+    def __init__(self, socket: str, binary: str = "tmux", runner=run_command, spawn=spawn_pty):
+        self.socket, self.binary, self.runner, self.spawn = socket, binary, runner, spawn
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.socket)
+
+    async def sessions(self) -> list[dict]:
+        if not self.configured:
+            return []
+        out = await self.runner((self.binary, "-S", self.socket, "list-sessions", "-F", LIST_FORMAT))
+        return parse_sessions(out) if out else []
+
+    async def attach(self, name: str, cols: int, rows: int, readonly: bool):
+        if name not in {s["name"] for s in await self.sessions()}:  # la liste fait foi, jamais l'entrée brute
+            raise TmuxError("Session inconnue")
+        cmd = [self.binary, "-S", self.socket, "attach-session", "-t", f"={name}"]
+        if readonly:
+            cmd.append("-r")
+        return self.spawn(cmd, cols, rows)
+
+
+def origin_ok(ws: WebSocket) -> bool:
+    """Refuse les WebSocket lancés depuis une autre origine (détournement par une page tierce)."""
+    origin = ws.headers.get("origin")
+    return origin is None or urlparse(origin).netloc == ws.headers.get("host")
+
+
+def make_router(tmux: Tmux, audit: Audit, actor_of, read_only: bool, max_clients: int = MAX_CLIENTS) -> APIRouter:
+    r = APIRouter(prefix="/api/terminal")
+    active: set[int] = set()
+
+    @r.get("/sessions")
+    async def sessions():
+        return {"configured": tmux.configured, "read_only": read_only, "sessions": await tmux.sessions()}
+
+    @r.websocket("/{name}/ws")
+    async def attach(ws: WebSocket, name: str, cols: int = 80, rows: int = 24):
+        if not origin_ok(ws):
+            await ws.close(code=4403)
+            return
+        who = actor_of(ws)
+        cols, rows = max(10, min(cols, 500)), max(2, min(rows, 200))
+        if len(active) >= max_clients:
+            await ws.close(code=4429)
+            return
+        try:
+            session = await tmux.attach(name, cols, rows, read_only)
+        except TmuxError:
+            await ws.close(code=4404)
+            return
+        await ws.accept()
+        token = id(session)
+        active.add(token)
+        await audit.record(who, "terminal-attach", name, "ok", "lecture seule" if read_only else "")
+        await ws.send_text(json.dumps({"type": "ready", "read_only": read_only}))
+
+        async def pump_out():
+            while data := await session.read():
+                await ws.send_bytes(data)
+
+        async def pump_in():
+            while True:
+                msg = await ws.receive()
+                if msg["type"] == "websocket.disconnect":
+                    return
+                if msg.get("bytes") is not None:
+                    if not read_only:
+                        await session.write(msg["bytes"])
+                elif msg.get("text"):
+                    try:
+                        c = json.loads(msg["text"])
+                        if c.get("type") == "resize":
+                            session.resize(max(10, min(int(c["cols"]), 500)), max(2, min(int(c["rows"]), 200)))
+                    except (ValueError, KeyError, TypeError):
+                        pass
+
+        tasks = [asyncio.create_task(pump_out()), asyncio.create_task(pump_in())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await session.close()
+            active.discard(token)
+            await audit.record(who, "terminal-detach", name, "ok")
+            try:
+                await ws.close()
+            except RuntimeError:
+                pass
+
+    return r
