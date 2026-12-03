@@ -1,155 +1,119 @@
 <script>
   import { store } from './lib/store.svelte.js'
   import { system } from './lib/system.svelte.js'
-  import { nav, TITLES } from './lib/nav.svelte.js'
-  import { filterServices, groupsOf, byGroup, formatMemory } from './lib/format.js'
-  import Wallpaper from './components/Wallpaper.svelte'
-  import Taskbar from './components/Taskbar.svelte'
-  import Sidebar from './components/Sidebar.svelte'
-  import Stat from './components/Stat.svelte'
-  import ServiceRow from './components/ServiceRow.svelte'
-  import Icon from './components/Icon.svelte'
-  import ConfirmDialog from './components/ConfirmDialog.svelte'
-  import LogsPanel from './components/LogsPanel.svelte'
-  import Toasts from './components/Toasts.svelte'
-  import Monitor from './components/Monitor.svelte'
-  import Files from './components/Files.svelte'
-  import Terminal from './components/Terminal.svelte'
-  import Claude from './components/Claude.svelte'
-  import PermissionPrompt from './components/PermissionPrompt.svelte'
   import { permissions } from './lib/permissions.svelte.js'
+  import { wm } from './lib/wm.svelte.js'
+  import { APPS, LAUNCHABLE } from './lib/wm.js'
+  import Wallpaper from './components/Wallpaper.svelte'
+  import Desktop from './components/Desktop.svelte'
+  import Panel from './components/Panel.svelte'
+  import Window from './components/Window.svelte'
+  import AppIcon from './components/AppIcon.svelte'
+  import Notifications from './components/Notifications.svelte'
+  import ConfirmDialog from './components/ConfirmDialog.svelte'
+  import Services from './apps/Services.svelte'
+  import Monitor from './apps/Monitor.svelte'
+  import Files from './apps/Files.svelte'
+  import Terminal from './apps/Terminal.svelte'
+  import Claude from './apps/Claude.svelte'
+  import Logs from './apps/Logs.svelte'
+  import Preview from './apps/Preview.svelte'
 
-  let group = $state('Tous')
-  let query = $state('')
   let ask = $state(null)
-  let logsOf = $state(null)
   const doConfirm = () => { const { service, action } = ask; ask = null; store.run(service.name, action, true) }
+  const onask = (service, action) => (ask = { service, action })
 
-  $effect(() => { store.start(); system.start(); permissions.start(); return () => { store.stop(); system.stop(); permissions.stop() } })
+  $effect(() => {
+    store.start(); system.start(); permissions.start()
+    return () => { store.stop(); system.stop(); permissions.stop() }
+  })
 
-  const groups = $derived(groupsOf(store.services))
-  const shown = $derived(filterServices(store.services, { group, query }))
-  const t = $derived(store.totals)
-  const watch = $derived(t?.watch ?? [])
-  const stopped = $derived(t?.stopped ?? 0)
-  const subtitle = $derived(
-    t ? `${t.running} en marche${stopped ? ` · ${stopped} arrêté${stopped > 1 ? 's' : ''}` : ''}` : '',
-  )
+  const top = $derived(wm.focused)
+  let clock = $state(new Date())
+  $effect(() => { const t = setInterval(() => (clock = new Date()), 15000); return () => clearInterval(t) })
 </script>
 
+{#snippet body(win)}
+  {#if win.app === 'services'}<Services {onask} />
+  {:else if win.app === 'moniteur'}<Monitor />
+  {:else if win.app === 'fichiers'}<Files />
+  {:else if win.app === 'terminal'}<Terminal />
+  {:else if win.app === 'claude'}<Claude />
+  {:else if win.app === 'logs'}<Logs name={win.props.name} />
+  {:else if win.app === 'apercu'}<Preview path={win.props.path} entry={win.props.entry} />
+  {/if}
+{/snippet}
+
 <Wallpaper />
-<div class="desk">
-  <main class="window" aria-label={TITLES[nav.page]}>
-    <Sidebar bind:query totals={t} />
-    <div class="body">
-      <header class="titlebar">
-        {#if nav.page === 'services'}
-          <div class="tabs" role="tablist" aria-label="Groupes">
-            {#each groups as g}
-              <button role="tab" aria-selected={g === group} class:on={g === group} onclick={() => (group = g)}>{g}</button>
-            {/each}
-          </div>
-        {:else}
-          <span class="ttl">{TITLES[nav.page]}</span>
-        {/if}
-        <span class="live" class:off={!(nav.page === 'moniteur' ? system.live : store.live)} title="En direct"></span>
-      </header>
 
-      <div class="content">
-        {#if nav.page === 'moniteur'}
-          <Monitor />
-        {:else if nav.page === 'fichiers'}
-          <Files />
-        {:else if nav.page === 'terminal'}
-          <Terminal />
-        {:else if nav.page === 'claude'}
-          <Claude />
-        {:else}
-        <div class="head">
-          <h1>Services</h1>
-          <p>{subtitle}</p>
-        </div>
-
-        {#if store.error}
-          <div class="banner" role="alert">
-            {store.error === 'docker_unreachable' ? 'Docker est injoignable (docker-socket-proxy ne répond pas).' : "L'API ne répond pas."}
-            {#if store.services.length}Les données affichées datent de la dernière mise à jour réussie.{/if}
-          </div>
-        {/if}
-
-        {#if t}
-          <div class="stats">
-            <Stat label="En marche" value={t.running} unit="sur {t.total}" tone="ok" />
-            <Stat label="À surveiller" value={watch.length} unit={watch.join(', ')} tone={watch.length ? 'warn' : ''} />
-            <Stat label="Mémoire des services" value={formatMemory(t.memory_used)}
-                  unit={t.memory_total ? `sur ${formatMemory(t.memory_total)}` : ''} />
-          </div>
-        {/if}
-
-        {#if !store.loaded}
-          <p class="empty">Chargement…</p>
-        {:else if !shown.length}
-          <p class="empty">{store.services.length ? 'Aucun service ne correspond.' : 'Aucun conteneur.'}</p>
-        {:else}
-          {#each byGroup(shown) as [name, list] (name)}
-            <h2>{name}</h2>
-            <ul class="card">
-              {#each list as s (s.id)}<ServiceRow service={s} onask={(service, action) => (ask = { service, action })} onlogs={(sv) => (logsOf = sv.name)} />{/each}
-            </ul>
-          {/each}
-        {/if}
-        {/if}
-      </div>
-    </div>
+{#if !wm.mobile}
+  <Desktop />
+  <main class="windows" aria-label="Fenêtres">
+    {#each wm.windows as win (win.id)}
+      <Window {win} title={win.props?.title}>{@render body(win)}</Window>
+    {/each}
   </main>
-
-  <nav class="bottom" aria-label="Navigation">
-    <button class:on={nav.page === 'services'} onclick={() => nav.go('services')}><Icon name="layers" size={19} />Services</button>
-    <button class:on={nav.page === 'moniteur'} onclick={() => nav.go('moniteur')}><Icon name="pulse" size={19} />Moniteur</button>
-    <button class:on={nav.page === 'fichiers'} onclick={() => nav.go('fichiers')}><Icon name="folder" size={19} />Fichiers</button>
-    <button class:on={nav.page === 'terminal'} onclick={() => nav.go('terminal')}><Icon name="terminal" size={19} />Terminal</button>
-    <button class:on={nav.page === 'claude'} onclick={() => nav.go('claude')}><Icon name="chat" size={19} />Claude</button>
+  <Panel />
+{:else}
+  <!-- Téléphone : une app à la fois, en plein écran, comme Plasma Mobile. -->
+  <header class="mstatus">
+    <b>{clock.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</b>
+    <span class="grow"></span>
+    {#if permissions.pending.length}<span class="asks">{permissions.pending.length} demande{permissions.pending.length > 1 ? 's' : ''}</span>{/if}
+    <span class="state" class:ok={store.live} class:bad={!store.live}>{store.live ? 'En ligne' : 'Hors ligne'}</span>
+  </header>
+  {#if top}
+    <main class="mapp" aria-label={top.props?.title ?? APPS[top.app].title}>
+      <header class="mtitle">
+        <AppIcon app={top.app} size={22} />
+        <b>{top.props?.title ?? APPS[top.app].title}</b>
+        <button class="tool" onclick={() => wm.close(top.id)} aria-label="Fermer l'application">Fermer</button>
+      </header>
+      <div class="mbody">{@render body(top)}</div>
+    </main>
+  {:else}
+    <main class="home" aria-label="Accueil">
+      <ul>
+        {#each LAUNCHABLE as k (k)}
+          <li><button onclick={() => wm.open(k)}><AppIcon app={k} size={56} /><span>{APPS[k].short ?? APPS[k].title}</span></button></li>
+        {/each}
+      </ul>
+    </main>
+  {/if}
+  <nav class="mnav" aria-label="Navigation">
+    <button onclick={() => wm.home()} aria-label="Accueil">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+    </button>
+    <span class="open">
+      {#each wm.windows as w (w.id)}
+        <button class:on={top?.id === w.id} onclick={() => wm.focus(w.id)} aria-label={w.props?.title ?? APPS[w.app].title}><AppIcon app={w.app} size={26} /></button>
+      {/each}
+    </span>
   </nav>
-</div>
-<Taskbar live={store.live} />
+{/if}
+
+<Notifications />
 <ConfirmDialog {ask} onconfirm={doConfirm} oncancel={() => (ask = null)} />
-{#if logsOf}<LogsPanel name={logsOf} onclose={() => (logsOf = null)} />{/if}
-<PermissionPrompt />
-<Toasts toasts={store.toasts} />
 
 <style>
-  .desk { height: 100vh; padding: 22px 24px 86px; display: flex; justify-content: center; }
-  .window { width: 100%; max-width: 1100px; display: flex; background: var(--surface); border-radius: var(--radius);
-            overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.09), 0 2px 4px rgba(0,0,0,.06), 0 18px 40px rgba(16,40,80,.24); }
-  .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .titlebar { height: 52px; flex: none; display: flex; align-items: center; justify-content: center; position: relative;
-              background: var(--bar); border-bottom: 1px solid var(--line); padding: 0 12px; }
-  .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(0,0,0,.06); max-width: 100%; overflow-x: auto; }
-  .tabs button { height: 32px; padding: 0 16px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); white-space: nowrap; }
-  .tabs button.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-  .ttl { font-weight: 600; }
-  .live { position: absolute; right: 18px; width: 9px; height: 9px; border-radius: 50%; background: #33d17a; }
-  .live.off { background: #c01c28; }
-  .content { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
-  .content > :global(*) { flex: none; }
-  h1 { margin: 0; font-size: 22px; letter-spacing: -.2px; }
-  .head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
-  h2 { margin: 2px 0 -6px 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
-  .stats { display: flex; gap: 12px; }
-  .card { list-style: none; margin: 0; padding: 0; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
-  .banner { background: rgba(255,120,0,.12); color: #8a3300; padding: 10px 14px; border-radius: 10px; }
-  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
-  .bottom { display: none; }
-
-  @media (max-width: 767px) {
-    .desk { padding: 0; display: block; }
-    .window { max-width: none; height: calc(100vh - 72px); border-radius: 0; box-shadow: none; }
-    .titlebar { justify-content: flex-start; }
-    .content { padding: 14px; }
-    .stats { flex-direction: column; gap: 8px; }
-    .bottom { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 72px; justify-content: space-around;
-              align-items: center; background: var(--bar); border-top: 1px solid var(--line); }
-    .bottom button { border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); min-width: 56px; min-height: 44px; }
-    .bottom .on { color: var(--accent); font-weight: 600; }
-  }
+  .windows { position: fixed; inset: 0; pointer-events: none; }
+  .windows > :global(*) { pointer-events: auto; }
+  .grow { flex: 1; }
+  .mstatus { position: fixed; top: 0; left: 0; right: 0; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 12px;
+             background: rgba(35,38,41,.92); color: #fff; font-size: 12.5px; z-index: 10; }
+  .asks { color: #ffb36b; font-weight: 600; }
+  .home { position: fixed; top: 28px; left: 0; right: 0; bottom: 56px; overflow-y: auto; padding: 24px 12px; }
+  .home ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 4px; }
+  .home button { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: transparent; padding: 4px; }
+  .home span { color: #fff; font-size: 12px; text-align: center; text-shadow: 0 0 3px rgba(0,0,0,.85), 0 1px 2px rgba(0,0,0,.9); }
+  .mapp { position: fixed; top: 28px; left: 0; right: 0; bottom: 56px; display: flex; flex-direction: column; background: var(--win); }
+  .mtitle { flex: none; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); }
+  .mtitle b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mbody { flex: 1; min-height: 0; }
+  .mnav { position: fixed; left: 0; right: 0; bottom: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+          background: var(--win); border-top: 1px solid var(--line); }
+  .mnav button { height: 44px; min-width: 44px; border: 1px solid transparent; border-radius: 6px; background: transparent; display: flex;
+                 align-items: center; justify-content: center; color: var(--text); }
+  .mnav .open { display: flex; gap: 4px; overflow-x: auto; }
+  .mnav .on { background: var(--accent-soft); border-color: var(--accent-line); }
 </style>

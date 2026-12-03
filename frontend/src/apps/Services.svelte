@@ -1,0 +1,154 @@
+<script>
+  import Icon from '../components/Icon.svelte'
+  import { store } from '../lib/store.svelte.js'
+  import { wm } from '../lib/wm.svelte.js'
+  import { STATUS, filterServices, groupsOf, formatCpu, formatMemory } from '../lib/format.js'
+  import { TINTS } from '../lib/icons.js'
+
+  let { onask } = $props()
+  let group = $state('Tous')
+  let query = $state('')
+  let selName = $state(null)
+
+  const groups = $derived(groupsOf(store.services))
+  const count = (g) => (g === 'Tous' ? store.services.length : store.services.filter((s) => s.group === g).length)
+  const shown = $derived(filterServices(store.services, { group, query }))
+  const sel = $derived(store.services.find((s) => s.name === selName) ?? null)
+  const t = $derived(store.totals)
+
+  const on = (s) => s.state === 'running'
+  const why = (s) => store.readOnly ? 'Mode lecture seule' : s.protected ? 'Service protégé' : store.pending[s.name] ? 'Action en cours' : ''
+  const can = (s) => s && !why(s)
+  const logs = (s) => wm.open('logs', { name: s.name, title: `Journaux de ${s.name}` }, `logs:${s.name}`)
+
+  function keys(e) {
+    const i = shown.findIndex((s) => s.name === selName)
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const n = shown[Math.max(0, Math.min(shown.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]
+      if (n) { selName = n.name; document.getElementById(`svc-${n.id}`)?.scrollIntoView({ block: 'nearest' }) }
+    } else if (e.key === 'Enter' && sel) logs(sel)
+  }
+</script>
+
+<div class="app">
+  <div class="toolbar">
+    <button class="tool" disabled={!can(sel) || on(sel)} onclick={() => store.run(sel.name, 'start')} title={sel ? why(sel) : 'Sélectionne un service'}>
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 2.5v9l8-4.5z" fill="#27ae60"/></svg>Démarrer</button>
+    <button class="tool" disabled={!can(sel) || !on(sel)} onclick={() => onask(sel, 'stop')} title={sel ? why(sel) : 'Sélectionne un service'}>
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1" fill="#da4453"/></svg>Arrêter</button>
+    <button class="tool" disabled={!can(sel) || !on(sel)} onclick={() => onask(sel, 'restart')} title={sel ? why(sel) : 'Sélectionne un service'}>
+      <Icon name="restart" size={14} />Redémarrer</button>
+    <span class="sep"></span>
+    <button class="tool" disabled={!sel} onclick={() => logs(sel)}><Icon name="logs" size={14} />Journaux</button>
+    <span class="grow"></span>
+    <select class="field mgroup" bind:value={group} aria-label="Groupe">
+      {#each groups as g}<option value={g}>{g} ({count(g)})</option>{/each}
+    </select>
+    <input class="field search" type="search" bind:value={query} placeholder="Filtrer…" aria-label="Filtrer les services">
+  </div>
+
+  {#if store.error}
+    <div class="banner" role="alert">
+      {store.error === 'docker_unreachable' ? 'Docker ne répond pas (docker-socket-proxy injoignable).' : "Le serveur homelab-ui ne répond pas."}
+      {#if store.services.length}Les valeurs affichées sont celles du dernier relevé réussi.{/if}
+    </div>
+  {/if}
+
+  <div class="split">
+    <nav class="places" aria-label="Groupes">
+      <h3>Groupes</h3>
+      {#each groups as g}
+        <button class:on={g === group} onclick={() => (group = g)} aria-current={g === group ? 'true' : undefined}>
+          <span>{g}</span><small>{count(g)}</small>
+        </button>
+      {/each}
+    </nav>
+
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="view" tabindex="0" onkeydown={keys} role="grid" aria-label="Services" aria-rowcount={shown.length}>
+      {#if !store.loaded}
+        <p class="hint">Lecture des conteneurs…</p>
+      {:else if !shown.length}
+        <p class="hint">{store.services.length ? `Aucun service ne correspond à « ${query} ».` : 'Aucun conteneur sur ce serveur.'}</p>
+      {:else}
+        <table>
+          <thead><tr><th class="name">Nom</th><th>État</th><th class="num">Processeur</th><th class="num">Mémoire</th><th class="ports">Ports</th></tr></thead>
+          <tbody>
+            {#each shown as s (s.id)}
+              {@const st = STATUS[s.status]}
+              <tr id="svc-{s.id}" class:sel={s.name === selName} onclick={() => (selName = s.name)} ondblclick={() => logs(s)} aria-selected={s.name === selName}>
+                <td class="name">
+                  <span class="dot" style:background={TINTS[s.icon] ?? TINTS.box}></span>
+                  <span class="nm">{s.name}{#if s.protected}<small class="lock" title="Service protégé : ni arrêt ni redémarrage depuis ici">protégé</small>{/if}</span>
+                  <small class="desc">{s.description}</small>
+                </td>
+                <td><span class="state {store.pending[s.name] ? '' : st.tone === 'off' ? '' : st.tone}">{store.pending[s.name] ? 'En cours…' : st.label}</span></td>
+                <td class="num">{on(s) ? formatCpu(s.cpu) : ''}</td>
+                <td class="num">{on(s) ? formatMemory(s.memory) : ''}</td>
+                <td class="ports">{s.ports.join(', ')}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+    </div>
+  </div>
+
+  <footer class="statusbar">
+    {#if t}
+      <span>{t.running} en marche sur {t.total}</span>
+      {#if t.stopped}<span>{t.stopped} arrêté{t.stopped > 1 ? 's' : ''}</span>{/if}
+      {#if t.watch?.length}<span class="warn">À surveiller : {t.watch.join(', ')}</span>{/if}
+      <span class="grow"></span>
+      <span>Mémoire des services : {formatMemory(t.memory_used)}</span>
+    {/if}
+    <span class="state" class:ok={store.live} class:bad={!store.live}>{store.live ? 'En direct' : 'Hors ligne'}</span>
+  </footer>
+</div>
+
+<style>
+  .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+  .grow { flex: 1; }
+  .search { width: 200px; }
+  .mgroup { display: none; }
+  .split { flex: 1; min-height: 0; display: flex; }
+  .places { width: 170px; flex: none; padding: 8px 6px; background: var(--win); border-right: 1px solid var(--line); overflow-y: auto; }
+  h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .places button { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 8px;
+                   border: 1px solid transparent; border-radius: 4px; background: transparent; text-align: left; cursor: default; }
+  .places button:hover { background: rgba(0,0,0,.05); }
+  .places button.on { background: var(--accent-soft); border-color: var(--accent-line); }
+  .places span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .places small { flex: none; margin-left: 8px; color: var(--muted); }
+  .view:focus-visible { outline-offset: -2px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  thead th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 10px; background: var(--win); border-bottom: 1px solid var(--line);
+             border-right: 1px solid var(--line); text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; }
+  th.name { width: auto; } th:nth-child(2) { width: 120px; } th.num { width: 96px; } th.ports { width: 150px; }
+  td { height: 44px; padding: 0 10px; border-bottom: 1px solid #eceef0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  tr { cursor: default; }
+  tbody tr:hover td { background: rgba(47,125,225,.06); }
+  tr.sel td { background: var(--accent) !important; color: #fff; }
+  tr.sel .desc, tr.sel .lock { color: rgba(255,255,255,.85); }
+  tr.sel .state::before { box-shadow: 0 0 0 1.5px #fff; }
+  td.name { display: grid; grid-template-columns: 14px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-content: center; }
+  .dot { grid-row: span 2; width: 10px; height: 10px; border-radius: 3px; align-self: center; }
+  .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .desc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .lock { margin-left: 8px; font-weight: 400; color: var(--muted); font-size: 11.5px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .ports { color: var(--muted); font-variant-numeric: tabular-nums; }
+  tr.sel .ports { color: #fff; }
+  .warn { color: #a34d00; }
+  @media (max-width: 767px) {
+    .places { display: none; }
+    .toolbar { flex-wrap: wrap; padding-top: 6px; }
+    .sep { display: none; }
+    .search { flex: 1 1 40%; width: auto; min-width: 0; order: 9; }
+    .mgroup { display: block; flex: 1 1 40%; min-width: 0; order: 8; }
+    th.ports, td.ports, th.num:nth-of-type(3), td.num:nth-of-type(3) { display: none; }
+    th:nth-child(2) { width: 100px; }
+    td { height: 52px; }
+  }
+</style>
