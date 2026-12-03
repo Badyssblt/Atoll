@@ -1,0 +1,244 @@
+"""Moniteur serveur : CPU, mémoire, GPU (nvidia-smi), températures, disques.
+
+Tout est en lecture seule. Les chemins /proc et /sys sont configurables pour lire
+ceux de l'hôte depuis le conteneur (montés en `:ro`) et pour les tests.
+"""
+import asyncio
+import json
+import os
+import shutil
+from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
+
+NVIDIA_QUERY = (
+    "nvidia-smi",
+    "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit,fan.speed",
+    "--format=csv,noheader,nounits",
+)
+# Étiquettes de capteurs, de la plus fiable à la moins fiable, pour la température du processeur.
+CPU_TEMP_LABELS = ("package id 0", "tctl", "tdie", "cpu", "core 0")
+HISTORY = 90
+
+
+# ---------- analyseurs purs ----------
+
+def parse_cpu_times(stat: str) -> tuple[int, int]:
+    """Retourne (temps total, temps inactif) depuis la ligne `cpu` de /proc/stat."""
+    for line in stat.splitlines():
+        if line.startswith("cpu "):
+            v = [int(x) for x in line.split()[1:]]
+            idle = v[3] + (v[4] if len(v) > 4 else 0)  # idle + iowait
+            return sum(v[:8]), idle
+    raise ValueError("ligne cpu absente")
+
+
+def cpu_percent(prev: tuple[int, int], cur: tuple[int, int]) -> float | None:
+    total, idle = cur[0] - prev[0], cur[1] - prev[1]
+    if total <= 0:
+        return None
+    return round(max(0.0, min(100.0, (total - idle) / total * 100)), 1)
+
+
+def parse_meminfo(text: str) -> dict:
+    kb = {}
+    for line in text.splitlines():
+        key, _, rest = line.partition(":")
+        if rest:
+            kb[key] = int(rest.split()[0]) * 1024
+    total = kb.get("MemTotal", 0)
+    avail = kb.get("MemAvailable", kb.get("MemFree", 0))
+    swap_total, swap_free = kb.get("SwapTotal", 0), kb.get("SwapFree", 0)
+    return {
+        "total": total,
+        "used": max(total - avail, 0),
+        "percent": round((total - avail) / total * 100, 1) if total else None,
+        "swap_total": swap_total,
+        "swap_used": max(swap_total - swap_free, 0),
+    }
+
+
+def _num(value: str) -> float | None:
+    try:
+        return float(value)
+    except ValueError:  # « [N/A] », « [Not Supported] »
+        return None
+
+
+def parse_nvidia(csv: str) -> list[dict]:
+    gpus = []
+    for line in csv.strip().splitlines():
+        p = [x.strip() for x in line.split(",")]
+        if len(p) < 8:
+            continue
+        used, total = _num(p[2]), _num(p[3])
+        gpus.append({
+            "name": p[0],
+            "utilization": _num(p[1]),
+            "memory_used": int(used * 1024**2) if used is not None else None,
+            "memory_total": int(total * 1024**2) if total is not None else None,
+            "temperature": _num(p[4]),
+            "power": _num(p[5]),
+            "power_limit": _num(p[6]),
+            "fan": _num(p[7]),
+        })
+    return gpus
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text().strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def read_temperatures(sys_root: Path) -> list[dict]:
+    """Capteurs hwmon, puis zones thermiques en secours. Valeurs en °C."""
+    temps = []
+    for hw in sorted((sys_root / "class/hwmon").glob("hwmon*")):
+        chip = _read(hw / "name") or hw.name
+        for f in sorted(hw.glob("temp*_input")):
+            raw = _read(f)
+            if raw is None or not raw.lstrip("-").isdigit():
+                continue
+            label = _read(f.with_name(f.name.replace("_input", "_label"))) or chip
+            temps.append({"chip": chip, "label": label, "value": round(int(raw) / 1000, 1)})
+    if not temps:
+        for z in sorted((sys_root / "class/thermal").glob("thermal_zone*")):
+            raw = _read(z / "temp")
+            if raw and raw.lstrip("-").isdigit():
+                temps.append({"chip": "thermal", "label": _read(z / "type") or z.name, "value": round(int(raw) / 1000, 1)})
+    return temps
+
+
+def pick_cpu_temp(temps: list[dict]) -> float | None:
+    for wanted in CPU_TEMP_LABELS:
+        for t in temps:
+            if wanted in t["label"].lower() or wanted == t["chip"].lower():
+                return t["value"]
+    return None
+
+
+def read_disks(disks: list[tuple[str, str]]) -> list[dict]:
+    out = []
+    for path, label in disks:
+        try:
+            total, used, free = shutil.disk_usage(path)
+        except OSError:
+            out.append({"label": label, "path": path, "error": True})
+            continue
+        out.append({
+            "label": label, "path": path, "error": False,
+            "total": total, "free": free, "used": used,
+            "percent": round(used / total * 100, 1) if total else None,
+        })
+    return out
+
+
+async def run_command(cmd: tuple[str, ...], timeout: float = 3.0) -> str | None:
+    """Exécute une commande fixe (jamais construite depuis une entrée utilisateur)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+    except (OSError, asyncio.TimeoutError):
+        return None
+    return out.decode("utf-8", "replace") if proc.returncode == 0 else None
+
+
+# ---------- échantillonneur ----------
+
+class SystemMonitor:
+    def __init__(self, proc: str = "/proc", sys: str = "/sys",
+                 disks: list[tuple[str, str]] | None = None, runner=run_command, interval: float = 3.0):
+        self.proc, self.sys = Path(proc), Path(sys)
+        self.disks = disks or [("/", "Système")]
+        self.runner = runner
+        self.interval = interval
+        self.snapshot: dict | None = None
+        self.history: deque = deque(maxlen=HISTORY)
+        self._prev: tuple[int, int] | None = None
+        self._subs: set[asyncio.Queue] = set()
+        self._task: asyncio.Task | None = None
+
+    def _read_cpu(self) -> tuple[int, int] | None:
+        txt = _read(self.proc / "stat")
+        return parse_cpu_times(txt) if txt else None
+
+    def prime(self) -> None:
+        self._prev = self._read_cpu()
+
+    def _sample_files(self) -> dict:
+        cur = self._read_cpu()
+        cpu = cpu_percent(self._prev, cur) if self._prev and cur else None
+        self._prev = cur
+        load = _read(self.proc / "loadavg")
+        up = _read(self.proc / "uptime")
+        mem_txt = _read(self.proc / "meminfo")
+        temps = read_temperatures(self.sys)
+        return {
+            "cpu": {
+                "percent": cpu,
+                "cores": os.cpu_count(),
+                "load": [float(x) for x in load.split()[:3]] if load else None,
+                "temperature": pick_cpu_temp(temps),
+            },
+            "memory": parse_meminfo(mem_txt) if mem_txt else None,
+            "temperatures": temps,
+            "disks": read_disks(self.disks),
+            "uptime": int(float(up.split()[0])) if up else None,
+        }
+
+    async def sample(self) -> dict:
+        snap = await asyncio.to_thread(self._sample_files)
+        out = await self.runner(NVIDIA_QUERY)
+        snap["gpus"] = parse_nvidia(out) if out else []
+        now = datetime.now(timezone.utc)
+        snap["updated_at"] = now.isoformat(timespec="seconds")
+        gpu = snap["gpus"][0] if snap["gpus"] else {}
+        hottest = max([t["value"] for t in snap["temperatures"]] + [gpu.get("temperature") or 0], default=0)
+        self.history.append({
+            "t": int(now.timestamp()),
+            "cpu": snap["cpu"]["percent"],
+            "mem": (snap["memory"] or {}).get("percent"),
+            "gpu": gpu.get("utilization"),
+            "temp": snap["cpu"]["temperature"] or (hottest or None),
+        })
+        snap["history"] = list(self.history)
+        self.snapshot = snap
+        for q in self._subs:
+            if q.full():
+                q.get_nowait()
+            q.put_nowait(snap)
+        return snap
+
+    async def _loop(self):
+        self.prime()
+        await asyncio.sleep(1)
+        while True:
+            try:
+                await self.sample()
+            except Exception:  # un capteur capricieux ne doit pas tuer la boucle
+                pass
+            await asyncio.sleep(self.interval)
+
+    def start(self):
+        self._task = asyncio.create_task(self._loop())
+
+    async def stop(self):
+        if self._task:
+            self._task.cancel()
+
+    async def stream(self):
+        q: asyncio.Queue = asyncio.Queue(maxsize=1)
+        self._subs.add(q)
+        try:
+            if self.snapshot:
+                yield f"data: {json.dumps(self.snapshot)}\n\n"
+            while True:
+                try:
+                    yield f"data: {json.dumps(await asyncio.wait_for(q.get(), timeout=15))}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            self._subs.discard(q)

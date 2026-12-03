@@ -11,6 +11,15 @@ class Settings:
     db_path: str = "/data/homelab.db"
     read_only: bool = False
     protected: tuple[str, ...] = ("homelab-ui", "docker-socket-proxy")
+    host_proc: str = "/proc"
+    host_sys: str = "/sys"
+    disk_paths: str = "/=Système"  # « chemin=Nom,chemin=Nom »
+    monitor_interval: float = 3.0
+
+    @property
+    def disks(self) -> list[tuple[str, str]]:
+        pairs = [p.partition("=") for p in self.disk_paths.split(",") if p.strip()]
+        return [(path.strip(), label.strip() or path.strip()) for path, _, label in pairs]
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -21,5 +30,9 @@ class Settings:
             static_dir=os.getenv("STATIC_DIR", cls.static_dir),
             db_path=os.getenv("DB_PATH", cls.db_path),
             read_only=os.getenv("READ_ONLY", "0") == "1",
+            host_proc=os.getenv("HOST_PROC", cls.host_proc),
+            host_sys=os.getenv("HOST_SYS", cls.host_sys),
+            disk_paths=os.getenv("DISK_PATHS", cls.disk_paths),
+            monitor_interval=float(os.getenv("MONITOR_INTERVAL", cls.monitor_interval)),
             protected=tuple(x for x in os.getenv("PROTECTED", ",".join(cls.protected)).split(",") if x),
         )

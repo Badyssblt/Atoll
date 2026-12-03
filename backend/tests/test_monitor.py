@@ -1,0 +1,157 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.docker_client import DockerClient
+from app.main import create_app
+from app.monitor import (
+    SystemMonitor, cpu_percent, parse_cpu_times, parse_meminfo, parse_nvidia,
+    pick_cpu_temp, read_disks, read_temperatures,
+)
+
+from .conftest import BASE
+
+STAT1 = "cpu  1000 0 500 8000 500 0 0 0 0 0\ncpu0 1 2 3 4\n"
+STAT2 = "cpu  1300 0 700 8400 600 0 0 0 0 0\n"
+MEMINFO = """MemTotal:       16000000 kB
+MemFree:         1000000 kB
+MemAvailable:    6000000 kB
+SwapTotal:       2000000 kB
+SwapFree:        1500000 kB
+"""
+NVIDIA = "NVIDIA GeForce RTX 3060, 11, 1200, 12288, 54, 35.20, 170.00, [N/A]\n"
+
+
+def test_cpu_percent_from_two_samples():
+    a, b = parse_cpu_times(STAT1), parse_cpu_times(STAT2)
+    # total +1000, inactif +500 (idle 400 + iowait 100) → 500/1000 = 50 %
+    assert cpu_percent(a, b) == 50.0
+    assert cpu_percent(a, a) is None
+
+
+def test_meminfo():
+    m = parse_meminfo(MEMINFO)
+    assert m["total"] == 16_000_000 * 1024
+    assert m["used"] == 10_000_000 * 1024 and m["percent"] == 62.5
+    assert m["swap_used"] == 500_000 * 1024
+
+
+def test_nvidia_parsing_with_unsupported_value():
+    g = parse_nvidia(NVIDIA)[0]
+    assert g["name"] == "NVIDIA GeForce RTX 3060" and g["utilization"] == 11.0
+    assert g["memory_used"] == 1200 * 1024**2 and g["fan"] is None
+    assert parse_nvidia("") == [] and parse_nvidia("ligne incomplète, 1") == []
+
+
+def make_hwmon(root, idx, chip, sensors):
+    d = root / "class/hwmon" / f"hwmon{idx}"
+    d.mkdir(parents=True)
+    (d / "name").write_text(chip)
+    for n, (label, milli) in enumerate(sensors, 1):
+        (d / f"temp{n}_input").write_text(str(milli))
+        if label:
+            (d / f"temp{n}_label").write_text(label)
+
+
+def test_temperatures_hwmon_and_cpu_pick(tmp_path):
+    make_hwmon(tmp_path, 0, "nvme", [("Composite", 41850)])
+    make_hwmon(tmp_path, 1, "coretemp", [("Package id 0", 62000), ("Core 0", 60000)])
+    temps = read_temperatures(tmp_path)
+    assert {"chip": "nvme", "label": "Composite", "value": 41.9} in temps
+    assert pick_cpu_temp(temps) == 62.0
+
+
+def test_temperatures_fall_back_to_thermal_zones(tmp_path):
+    z = tmp_path / "class/thermal/thermal_zone0"
+    z.mkdir(parents=True)
+    (z / "temp").write_text("48000")
+    (z / "type").write_text("cpu_thermal")
+    temps = read_temperatures(tmp_path)
+    assert temps == [{"chip": "thermal", "label": "cpu_thermal", "value": 48.0}]
+    assert pick_cpu_temp(temps) == 48.0
+
+
+def test_no_sensors_gives_empty(tmp_path):
+    assert read_temperatures(tmp_path) == [] and pick_cpu_temp([]) is None
+
+
+def test_disks_ok_and_missing(tmp_path):
+    d = read_disks([(str(tmp_path), "Test"), (str(tmp_path / "absent"), "Absent")])
+    assert d[0]["label"] == "Test" and d[0]["total"] > 0 and 0 <= d[0]["percent"] <= 100
+    assert d[1] == {"label": "Absent", "path": str(tmp_path / "absent"), "error": True}
+
+
+def test_disk_paths_setting():
+    s = Settings(disk_paths="/=Système, /mnt/jeu=Jeu ,/srv")
+    assert s.disks == [("/", "Système"), ("/mnt/jeu", "Jeu"), ("/srv", "/srv")]
+
+
+@pytest.fixture
+def fake_host(tmp_path):
+    (tmp_path / "proc").mkdir()
+    (tmp_path / "proc/stat").write_text(STAT1)
+    (tmp_path / "proc/meminfo").write_text(MEMINFO)
+    (tmp_path / "proc/loadavg").write_text("0.52 0.40 0.30 1/200 999\n")
+    (tmp_path / "proc/uptime").write_text("1036800.55 5000.0\n")
+    make_hwmon(tmp_path / "sys", 0, "coretemp", [("Package id 0", 62000)])
+    return tmp_path
+
+
+def monitor_for(host, nvidia=NVIDIA):
+    async def runner(cmd):
+        assert cmd[0] == "nvidia-smi"  # seule commande lancée
+        return nvidia
+
+    return SystemMonitor(str(host / "proc"), str(host / "sys"), [(str(host), "Test")], runner=runner)
+
+
+async def test_sample_collects_everything(fake_host):
+    m = monitor_for(fake_host)
+    m.prime()
+    (fake_host / "proc/stat").write_text(STAT2)
+    s = await m.sample()
+    assert s["cpu"]["percent"] == 50.0 and s["cpu"]["temperature"] == 62.0
+    assert s["cpu"]["load"] == [0.52, 0.40, 0.30]
+    assert s["memory"]["percent"] == 62.5
+    assert s["gpus"][0]["temperature"] == 54.0
+    assert s["uptime"] == 1036800
+    assert s["disks"][0]["label"] == "Test"
+    assert s["history"][-1]["cpu"] == 50.0 and s["history"][-1]["gpu"] == 11.0 and s["history"][-1]["temp"] == 62.0
+
+
+async def test_machine_without_gpu_or_sensors(tmp_path):
+    (tmp_path / "proc").mkdir()
+    (tmp_path / "proc/meminfo").write_text(MEMINFO)
+
+    async def no_gpu(cmd):
+        return None
+
+    m = SystemMonitor(str(tmp_path / "proc"), str(tmp_path / "sys"), [], runner=no_gpu)
+    s = await m.sample()
+    assert s["gpus"] == [] and s["temperatures"] == [] and s["cpu"]["percent"] is None
+    assert s["history"][-1]["temp"] is None
+
+
+async def test_history_is_bounded(fake_host):
+    m = monitor_for(fake_host)
+    for _ in range(120):
+        await m.sample()
+    assert len(m.history) == 90
+
+
+async def test_stream_first_message_is_latest_snapshot(fake_host):
+    m = monitor_for(fake_host)
+    await m.sample()
+    first = await m.stream().__anext__()
+    assert json.loads(first[6:])["memory"]["total"] == 16_000_000 * 1024
+
+
+def test_system_endpoint(fake_host):
+    app = create_app(Settings(docker_url=BASE, static_dir="/x", db_path=":memory:"),
+                     docker=DockerClient(BASE), poll=False, monitor=monitor_for(fake_host))
+    with TestClient(app) as c:
+        r = c.get("/api/system")
+        assert r.status_code == 200
+        assert r.json()["gpus"][0]["name"].startswith("NVIDIA")

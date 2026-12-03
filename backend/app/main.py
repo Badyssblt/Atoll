@@ -11,6 +11,7 @@ from .audit import Audit
 from .collector import Collector
 from .config import Settings
 from .docker_client import ACTIONS, DockerClient, DockerUnavailable
+from .monitor import SystemMonitor
 
 DESTRUCTIVE = ("stop", "restart")
 
@@ -29,23 +30,29 @@ def sse(data: dict, event: str | None = None) -> str:
     return f"{head}data: {json.dumps(data)}\n\n"
 
 
-def create_app(settings: Settings | None = None, docker: DockerClient | None = None, poll: bool = True) -> FastAPI:
+def create_app(settings: Settings | None = None, docker: DockerClient | None = None, poll: bool = True,
+               monitor: SystemMonitor | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     docker = docker or DockerClient(settings.docker_url)
     collector = Collector(docker, settings.poll_interval, settings.max_concurrency, settings.protected)
     audit = Audit(settings.db_path)
+    monitor = monitor or SystemMonitor(settings.host_proc, settings.host_sys, settings.disks,
+                                       interval=settings.monitor_interval)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if poll:
             collector.start()
+            monitor.start()
         yield
         await collector.stop()
+        await monitor.stop()
         audit.close()
 
     app = FastAPI(title="homelab-ui", lifespan=lifespan)
     app.state.collector = collector
     app.state.audit = audit
+    app.state.monitor = monitor
 
     @app.get("/api/health")
     async def health():
@@ -99,6 +106,22 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
         await audit.record(who, action, target, "ok")
         snap = await collector.refresh()
         return next((s for s in snap["services"] if s["name"] == name), service)
+
+    @app.get("/api/system")
+    async def system():
+        if monitor.snapshot is None:
+            if poll:
+                raise HTTPException(503, "Premier relevé en cours")
+            monitor.prime()
+            await monitor.sample()
+        return monitor.snapshot
+
+    @app.get("/api/system/stream")
+    async def stream_system():
+        return StreamingResponse(
+            monitor.stream(), media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.get("/api/audit")
     async def get_audit(limit: int = 50):
