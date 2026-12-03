@@ -59,7 +59,7 @@ icône dessinée dans `assets/icons/` + `AppIcon.svelte`. Ajouter un test de `wm
 
 Deuxième serveur sans mot de passe (l'assistant s'affiche ; code `ABCD-EFGH-JKLM`), sur le port 8001 avec sa propre base :
 `DEV_PASSWORD= DEV_DB=dev/setup-test.db DEV_PORT=8001` devant la commande `run_dev.py` ci-dessus (supprimer `dev/setup-test.db` pour recommencer).
-Installateur : `bash install.sh --dry-run --user $(id -un)` n'écrit rien. Valider le compose : `docker compose --env-file X -f docker-compose.yml -f docker-compose.gpu.yml config`.
+Installateur : `bash install.sh --dry-run --user $(id -un)` n'écrit rien (depuis les sources : mode « construction sur place »). Construire l'image : `docker build -t atoll:test .`. Valider le compose : `docker compose --env-file X -f docker-compose.yml -f docker-compose.gpu.yml config`.
 
 ## Pièges de l'environnement Windows
 

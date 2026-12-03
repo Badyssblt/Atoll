@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # Installe Atoll sur un Ubuntu Server (ou Debian) en une commande :
 #
-#   sudo bash install.sh        # depuis le dossier d'Atoll (celui qui contient Dockerfile et docker-compose.yml)
+#   docker run --rm ghcr.io/badyssblt/atoll:latest cat /dist/install.sh | sudo bash
 #
-# Rien n'est téléchargé ni cloné ni copié : Atoll est construit sur place, depuis le dossier où se trouve le script.
-# Le script : installe Docker et Tailscale si besoin, prépare la configuration (.env), construit et démarre Atoll,
+# Aucun code source n'est nécessaire : l'image publiée contient Atoll et ses fichiers d'installation (docker-compose.yml,
+# commande `atoll`…). Le script les extrait dans /opt/atoll. (Lancé depuis une copie des sources, il construit l'image sur place.)
+# Le script : installe Docker et Tailscale si besoin, prépare la configuration (.env), télécharge et démarre Atoll,
 # l'expose uniquement sur Tailscale (HTTPS si possible), puis affiche l'adresse et le code d'installation.
 # Tout le reste (compte administrateur, fuseau horaire, corbeille…) se règle ensuite dans l'application.
 # Relancer le script est sans danger : la configuration, les secrets et les données sont conservés.
 set -euo pipefail
 
+# Image proposée par défaut (remplacée à la construction par celle de la version : voir le Dockerfile).
+IMAGE_DEFAULT="ghcr.io/badyssblt/atoll:latest"
+IMAGE="${ATOLL_IMAGE:-$IMAGE_DEFAULT}"
+DIR="/opt/atoll"
 SHARE=""
 SHARE_ARG=0
 DISK_WRITE=0
@@ -25,6 +30,8 @@ die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<USAGE
 Installation d'Atoll.
+  --image REF          image à installer (défaut : $IMAGE_DEFAULT ; ex. ghcr.io/badyssblt/atoll:1.2.0 pour fixer une version)
+  --dir DIR            dossier d'installation (défaut : /opt/atoll)
   --share DIR          dossier partagé (défaut : /srv/partage)
   --user NOM           utilisateur Linux dont on voit les sessions tmux / Claude Code (défaut : l'utilisateur de sudo)
   --disk-write         monter le disque de l'hôte en lecture-écriture (Atoll garde un interrupteur dans Réglages, éteint par défaut)
@@ -36,6 +43,8 @@ USAGE
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --image) IMAGE="${2:?--image demande une référence}"; shift ;;
+    --dir) DIR="${2:?--dir demande un dossier}"; shift ;;
     --share) SHARE="${2:?--share demande un dossier}"; SHARE_ARG=1; shift ;;
     --user) RUN_USER="${2:?--user demande un nom}"; shift ;;
     --disk-write) DISK_WRITE=1 ;;
@@ -73,9 +82,13 @@ run() { if [ "$DRY" = 1 ]; then echo "  (dry-run) $*"; else "$@"; fi; }
 rand_hex()  { if command -v openssl >/dev/null; then openssl rand -hex "$1"; else head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; fi; }
 rand_code() { local c; c="$(LC_ALL=C tr -dc 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' < /dev/urandom | head -c 12 || true)"; echo "${c:0:4}-${c:4:4}-${c:8:4}"; }
 
-# Atoll se construit sur place : DIR est le dossier qui contient ce script.
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
-{ [ -n "$DIR" ] && [ -f "$DIR/docker-compose.yml" ] && [ -f "$DIR/Dockerfile" ]; } || die "Lance ce script depuis le dossier d'Atoll (celui qui contient Dockerfile et docker-compose.yml) : sudo bash install.sh"
+# Mode « sources » : le script est dans une copie des sources (Dockerfile à côté) -> on construit l'image sur place.
+# Mode « image » (normal) : on télécharge l'image et on en extrait les fichiers d'installation dans $DIR.
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+BUILD=0
+if [ -n "$SRC" ] && [ -f "$SRC/docker-compose.yml" ] && [ -f "$SRC/Dockerfile" ]; then
+  BUILD=1; DIR="$SRC"; IMAGE="atoll:local"
+fi
 ENV_FILE="$DIR/.env"
 envget() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 || true; }
 # Réinstallation : on garde le dossier partagé déjà choisi, sauf --share explicite.
@@ -109,6 +122,20 @@ else
   TS_IP="100.64.0.1"; TS_DNS="atoll.exemple.ts.net"
 fi
 
+# ---------- fichiers d'installation ----------
+if [ "$BUILD" = 1 ]; then
+  say "Sources détectées dans $DIR : l'image sera construite sur place."
+else
+  say "Téléchargement de l'image $IMAGE"
+  if [ "$DRY" = 0 ]; then
+    docker pull "$IMAGE" || die "Impossible de télécharger $IMAGE (réseau, ou image non publique : voir docs/INSTALL.md)."
+    mkdir -p "$DIR"
+    # Les fichiers d'installation sont dans l'image : on les extrait sans toucher au .env existant.
+    docker run --rm --entrypoint tar "$IMAGE" -C /dist -cf - . | tar -C "$DIR" -xf -
+    chmod 755 "$DIR/install.sh" "$DIR/atoll"
+  fi
+fi
+
 # ---------- dossiers ----------
 say "Préparation des dossiers (partage : $SHARE)"
 run mkdir -p "$SHARE/apps"
@@ -123,10 +150,11 @@ run mkdir -p "$CLAUDE_DIR"; run chown "$RUN_USER" "$CLAUDE_DIR"
 
 # ---------- GPU ----------
 COMPOSE_FILES="docker-compose.yml"
+[ "$BUILD" = 0 ] || COMPOSE_FILES="$COMPOSE_FILES:docker-compose.build.yml"
 case "$GPU" in
-  yes) COMPOSE_FILES="docker-compose.yml:docker-compose.gpu.yml" ;;
+  yes) COMPOSE_FILES="$COMPOSE_FILES:docker-compose.gpu.yml" ;;
   auto) if [ "$DRY" = 0 ] && command -v nvidia-smi >/dev/null && docker info 2>/dev/null | grep -qi nvidia; then
-          COMPOSE_FILES="docker-compose.yml:docker-compose.gpu.yml"; say "GPU Nvidia détecté : le moniteur affichera ses mesures."
+          COMPOSE_FILES="$COMPOSE_FILES:docker-compose.gpu.yml"; say "GPU Nvidia détecté : le moniteur affichera ses mesures."
         fi ;;
 esac
 
@@ -165,6 +193,7 @@ HOST_MOUNT_MODE=$MODE
 HOOK_TOKEN=$HOOK_TOKEN
 SETUP_CODE=$SETUP_CODE
 ATOLL_DIR=$DIR
+ATOLL_IMAGE=$IMAGE
 ENVEOF
 )"
 
@@ -179,12 +208,18 @@ chmod 600 "$ENV_FILE"
 
 # ---------- commande « atoll » ----------
 # La commande connaît le dossier d'Atoll (et ne dépend de rien d'autre).
-sed "s|^DIR=.*|DIR=\"\${ATOLL_DIR:-$DIR}\"|" "$DIR/scripts/atoll" > /usr/local/bin/atoll
+SCRIPT_ATOLL="$DIR/atoll"; [ -f "$SCRIPT_ATOLL" ] || SCRIPT_ATOLL="$DIR/scripts/atoll"
+sed "s|^DIR=.*|DIR=\"\${ATOLL_DIR:-$DIR}\"|" "$SCRIPT_ATOLL" > /usr/local/bin/atoll
 chmod 755 /usr/local/bin/atoll
 
 # ---------- démarrage ----------
-say "Construction et démarrage d'Atoll (la première fois, quelques minutes)…"
-(cd "$DIR" && docker compose up -d --build)
+if [ "$BUILD" = 1 ]; then
+  say "Construction et démarrage d'Atoll (la première fois, quelques minutes)…"
+  (cd "$DIR" && docker compose up -d --build)
+else
+  say "Démarrage d'Atoll…"
+  (cd "$DIR" && docker compose pull && docker compose up -d)
+fi
 
 say "Attente du démarrage…"
 ok=0

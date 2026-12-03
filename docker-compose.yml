@@ -22,14 +22,11 @@ services:
     networks: [internal]
 
   atoll:
-    image: ${ATOLL_IMAGE:-atoll:local}
-    build:
-      context: .
-      args:
-        APP_UID: ${APP_UID:-1000}   # UID de l'utilisateur qui lance tmux sur l'hôte (id -u)
+    image: ${ATOLL_IMAGE:-ghcr.io/badyssblt/atoll:latest}   # téléchargée ; docker-compose.build.yml la construit sur place
     restart: unless-stopped
     depends_on: [docker-socket-proxy]
     environment:
+      APP_UID: ${APP_UID:-1000}     # UID de l'utilisateur de l'hôte qui lance tmux (id -u) : le serveur tourne avec cet UID
       DOCKER_PROXY_URL: http://docker-socket-proxy:2375
       DB_PATH: /data/homelab.db
       READ_ONLY: "0"          # "1" : interdit toute action

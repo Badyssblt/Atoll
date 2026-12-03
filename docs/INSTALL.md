@@ -3,22 +3,42 @@
 ## En une commande
 
 ```bash
-cd atoll && sudo bash install.sh
+docker run --rm ghcr.io/badyssblt/atoll:latest cat /dist/install.sh | sudo bash
 ```
 
-Le script se lance **depuis le dossier d'Atoll** (celui qui contient `Dockerfile` et `docker-compose.yml`) : il construit Atoll sur place.
-Il ne clone rien, ne télécharge pas Atoll et ne copie pas les fichiers ailleurs.
-Prérequis : Ubuntu Server ou Debian avec accès à Internet, et un compte [Tailscale](https://tailscale.com). Lancer le script avec
-`sudo` **depuis ton compte habituel** : c'est l'utilisateur dont Atoll montre les sessions tmux et Claude Code (`--user NOM` pour en choisir un autre).
+Aucun code source sur le serveur : l'image publiée sur ghcr.io contient Atoll **et** ses fichiers d'installation (`/dist` : `install.sh`,
+`docker-compose.yml`, `docker-compose.gpu.yml`, commande `atoll`, hook Claude Code). Prérequis : Ubuntu Server ou Debian avec Internet, Docker
+(`curl -fsSL https://get.docker.com | sudo sh` sinon) et un compte [Tailscale](https://tailscale.com). Lancer le script avec `sudo`
+**depuis ton compte habituel** : c'est l'utilisateur dont Atoll montre les sessions tmux et Claude Code (`--user NOM` pour un autre).
+
+Pour une version précise : `docker run --rm ghcr.io/badyssblt/atoll:1.2.0 cat /dist/install.sh | sudo bash` (le script de cette version installe cette version).
+Si tu as déjà téléchargé le script : `sudo bash install.sh --help` (options `--image`, `--dir`, `--share`, `--user`, `--disk-write`, `--gpu`, `--dry-run`…).
 
 ## Ce que fait `install.sh`
 
-1. Installe Docker (`get.docker.com`) et Tailscale s'ils manquent ; `tailscale up` si la machine n'est pas encore sur ton réseau (un lien à ouvrir s'affiche).
-2. Crée le dossier partagé (`/srv/partage`), `~/.claude` si absent, et une règle `tmpfiles.d` qui recrée `/tmp/tmux-UID` à chaque démarrage (sinon Docker le créerait en root).
-3. Détecte le GPU Nvidia (`docker-compose.gpu.yml` ajouté seulement s'il est utilisable).
-4. Essaie `tailscale serve` (HTTPS sur `https://<machine>.<tailnet>.ts.net`, Atoll n'écoute alors que sur `127.0.0.1`) ; sinon Atoll écoute en http sur l'IP Tailscale.
-5. Écrit `.env` (dans le dossier d'Atoll) (droits 600) : secrets tirés au hasard, code d'installation, fuseau de la machine. **Relancer le script conserve ces valeurs.**
-6. Installe la commande `atoll`, construit l'image (`docker compose up -d --build`), démarre, attend que l'app réponde, affiche l'adresse et le code.
+1. Installe Tailscale s'il manque ; `tailscale up` si la machine n'est pas encore sur ton réseau (un lien à ouvrir s'affiche). Docker est installé s'il manque.
+2. Télécharge l'image et extrait ses fichiers d'installation dans `/opt/atoll` (sans toucher à un `.env` existant).
+3. Crée le dossier partagé (`/srv/partage`), `~/.claude` si absent, et une règle `tmpfiles.d` qui recrée `/tmp/tmux-UID` à chaque démarrage (sinon Docker le créerait en root).
+4. Détecte le GPU Nvidia (`docker-compose.gpu.yml` ajouté seulement s'il est utilisable).
+5. Essaie `tailscale serve` (HTTPS sur `https://<machine>.<tailnet>.ts.net`, Atoll n'écoute alors que sur `127.0.0.1`) ; sinon Atoll écoute en http sur l'IP Tailscale.
+6. Écrit `/opt/atoll/.env` (droits 600) : secrets tirés au hasard, code d'installation, fuseau de la machine, image installée. **Relancer le script conserve ces valeurs.**
+7. Installe la commande `atoll`, fait `docker compose pull` puis `up -d`, attend que l'app réponde, affiche l'adresse et le code.
+
+Lancé depuis une **copie des sources** (le dossier contient `Dockerfile`), le script construit l'image sur place au lieu de la télécharger
+(`docker-compose.build.yml`) : pratique pour tester une modification.
+
+## Publier l'image (côté développeur)
+
+Le workflow [`.github/workflows/image.yml`](../.github/workflows/image.yml) fait tout : tests (serveur + front + syntaxe des scripts), puis construction
+`linux/amd64` et `linux/arm64`, puis publication sur `ghcr.io/badyssblt/atoll`.
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0     # publie 1.0.0 et latest (« latest » seulement pour une version sans suffixe : pas v1.0.0-rc1)
+```
+
+Lancement manuel (onglet Actions → Image → Run workflow) : publie le tag `dev`, jamais `latest`.
+**Une seule fois, après la première publication** : rendre le paquet public (GitHub → ton profil → Packages → `atoll` → Package settings → Change visibility → Public),
+sans quoi les serveurs devront faire `docker login ghcr.io`. L'image ne contient aucun secret (ils sont dans le `.env` de chaque machine).
 
 ## Première connexion (dans l'app)
 
@@ -42,15 +62,15 @@ Atoll ne modifie jamais sa propre configuration Docker : il ne peut donc pas él
 | `atoll status` / `url` / `code` | état, adresse, code d'installation |
 | `atoll logs [service]` | journaux en direct |
 | `atoll start` / `stop` / `restart` | cycle de vie |
-| `atoll update` | reconstruit et relance à partir des fichiers du dossier d'Atoll (remplace-les d'abord par la nouvelle version) |
+| `atoll update [--version X.Y.Z]` | télécharge la dernière image (ou celle indiquée), met à jour les fichiers d'installation et relance (quelques secondes) ; revenir en arrière = `atoll update --version <ancienne>` |
 | `atoll reconfigure --disk-write` / `--no-disk-write` / `--share DIR` / `--gpu` / `--no-gpu` | change la configuration de l'hôte et relance |
-| `atoll uninstall [--purge]` | arrête ; `--purge` supprime aussi base, corbeille et historique (les fichiers d'Atoll et le dossier partagé ne sont jamais touchés) |
+| `atoll uninstall [--purge]` | arrête ; `--purge` supprime aussi base, corbeille et historique (le dossier partagé n'est jamais touché) |
 
 ## Essayer sans rien installer
 
-`sudo bash install.sh --dry-run` affiche la configuration qui serait écrite.
+`bash install.sh --dry-run` affiche la configuration qui serait écrite.
 
 ## Non vérifié sur une vraie machine
 
-Le script n'a été exécuté qu'en `--dry-run` : l'installation de Docker et de Tailscale, `tailscale serve` (syntaxe selon la version, HTTPS à activer dans la console),
+Le script n'a été exécuté qu'en `--dry-run`, et le workflow n'a jamais tourné sur GitHub : le téléchargement de l'image et l'extraction de `/dist`, l'installation de Docker et de Tailscale, `tailscale serve` (syntaxe selon la version, HTTPS à activer dans la console),
 la règle `tmpfiles.d`, la détection du GPU, le cookie `Secure` derrière `tailscale serve`, et `atoll update` / `uninstall`.

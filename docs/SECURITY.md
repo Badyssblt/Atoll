@@ -50,6 +50,7 @@ et les actions destructives demandent une confirmation.
 - **Code d'installation** : 12 caractères (alphabet sans O/0/I/1), imposé par `SETUP_CODE` ou tiré au hasard ; comparaison en temps constant, 5 essais ratés = blocage 5 min par adresse, supprimé de la mémoire dès le compte créé, route `setup` en 404 ensuite. Tant que le compte n'existe pas, l'app reste ouverte comme avant (comportement historique sans mot de passe) : n'installer que sur un réseau Tailscale.
 - **Mot de passe** : 10 caractères minimum ; le changer déconnecte les autres appareils ; refusé si `ADMIN_PASSWORD` est défini.
 - **Réglages** (`/api/settings`) : administrateur seulement, audités (`settings`). Seuls trois réglages « sûrs » sont modifiables ; montages, ports et accès à Docker restent hors de portée de l'app (fichier `.env`, commande `atoll`), pour qu'elle ne puisse pas élargir ses propres droits. L'interrupteur « écriture sur le disque » n'agit que si l'hôte a monté le disque en lecture-écriture (`atoll reconfigure --disk-write`).
+- **Image** : publique, sans secret (les secrets sont dans le `.env` 600 de chaque machine). Le conteneur démarre en root uniquement le temps de `chown /data`, puis `setpriv` passe à l'UID de l'hôte. Le workflow n'utilise que le `GITHUB_TOKEN` du dépôt (droit `packages: write`).
 - **Installateur** : exécuté en root ; installe Docker et Tailscale depuis leurs scripts officiels, écrit `.env` en 600, n'ouvre aucun port hors Tailscale (écoute sur `127.0.0.1` derrière `tailscale serve`, ou sur l'IP Tailscale).
 
 ## Terminal et Claude Code

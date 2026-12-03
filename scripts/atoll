@@ -33,12 +33,12 @@ Utilisation : atoll <commande>
   code                       code d'installation (tant que le compte administrateur n'est pas créé)
   logs [service]             journaux en direct (service : atoll ou docker-socket-proxy)
   start | stop | restart     démarre, arrête, redémarre Atoll
-  update                     reconstruit et relance Atoll à partir des fichiers de $DIR (remplace-les d'abord par la nouvelle version)
+  update [--version X.Y.Z]   télécharge la dernière image (ou la version indiquée) et relance Atoll
   reconfigure [options]      change un réglage de l'hôte puis relance :
       --disk-write | --no-disk-write   monter le disque en lecture-écriture (Atoll garde son interrupteur dans Réglages)
       --share DIR                      dossier partagé
       --gpu | --no-gpu                 réserver le GPU Nvidia
-  uninstall [--purge]        arrête Atoll ; --purge supprime aussi les données (base, corbeille) ; les fichiers d'Atoll et le dossier partagé ne sont jamais touchés
+  uninstall [--purge]        arrête Atoll ; --purge supprime aussi les données (base, corbeille, historique) ; le dossier partagé n'est jamais touché
 USAGE
 }
 
@@ -61,7 +61,25 @@ case "$cmd" in
   start|stop|restart) sudo_if_needed "$cmd" "$@"; compose "$cmd" ;;
   update)
     sudo_if_needed update "$@"
-    compose up -d --build
+    ver=""
+    while [ $# -gt 0 ]; do
+      case "$1" in --version) ver="${2:?--version demande un numéro (ex. 1.2.0)}"; shift ;; *) die "option inconnue : $1" ;; esac
+      shift
+    done
+    if grep -q docker-compose.build.yml <<<"$(get COMPOSE_FILE)"; then
+      # installé depuis des sources : on reconstruit à partir de $DIR (remplace d'abord les fichiers par la nouvelle version)
+      compose up -d --build
+    else
+      image="$(get ATOLL_IMAGE)"; [ -n "$image" ] || die "ATOLL_IMAGE absent de $ENV_FILE"
+      [ -z "$ver" ] || { image="${image%:*}:$ver"; put ATOLL_IMAGE "$image"; }
+      echo "Téléchargement de $image…"
+      docker pull "$image"
+      # Les fichiers d'installation (compose, commande atoll) viennent de l'image : on les met à jour, sans toucher au .env.
+      docker run --rm --entrypoint tar "$image" -C /dist -cf - . | tar -C "$DIR" -xf -
+      sed "s|^DIR=.*|DIR=\"\${ATOLL_DIR:-$DIR}\"|" "$DIR/atoll" > /usr/local/bin/atoll.new && chmod 755 /usr/local/bin/atoll.new && mv /usr/local/bin/atoll.new /usr/local/bin/atoll
+      compose up -d
+    fi
+    docker image prune -f >/dev/null 2>&1 || true
     echo "Atoll est à jour." ;;
   reconfigure)
     sudo_if_needed reconfigure "$@"

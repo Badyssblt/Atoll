@@ -6,17 +6,18 @@ Prévue pour n'être joignable que par Tailscale.
 
 ## Installer (une commande)
 
-Sur un Ubuntu Server (ou Debian), depuis ton compte habituel :
+Sur un Ubuntu Server (ou Debian), depuis ton compte habituel, **sans le code source** :
 
 ```bash
-cd atoll && sudo bash install.sh        # depuis le dossier d'Atoll : rien n'est cloné ni copié
+docker run --rm ghcr.io/badyssblt/atoll:latest cat /dist/install.sh | sudo bash
 ```
 
-Le script construit Atoll sur place, installe Docker et Tailscale si besoin, construit et démarre Atoll, l'expose **seulement sur Tailscale** (HTTPS si
-l'option est activée dans ta console Tailscale) et affiche l'adresse et un **code d'installation**. Ouvre l'adresse, saisis le code,
-crée ton compte : tout le reste (fuseau horaire, corbeille, Claude Code…) se règle dans l'app **Réglages**.
+(Docker absent ? `curl -fsSL https://get.docker.com | sudo sh` d'abord.) Le script télécharge l'image publiée, en extrait ses fichiers
+d'installation dans `/opt/atoll`, installe Tailscale si besoin, démarre Atoll et l'expose **seulement sur Tailscale** (HTTPS si l'option est
+activée dans ta console Tailscale), puis affiche l'adresse et un **code d'installation**. Ouvre l'adresse, saisis le code, crée ton compte :
+tout le reste (fuseau horaire, corbeille, Claude Code…) se règle dans l'app **Réglages**.
 Sur le serveur, la commande `atoll` gère le reste : `status`, `update`, `logs`, `code`, `reconfigure`, `uninstall`.
-`sudo bash install.sh --help` liste les options ; `--dry-run` montre la configuration sans rien installer. Détails : [docs/INSTALL.md](docs/INSTALL.md).
+Détails, options et publication de l'image : [docs/INSTALL.md](docs/INSTALL.md).
 
 - Backend : FastAPI, SSE, SQLite. Frontend : Svelte 5, CSS maison. Docker via docker-socket-proxy.
 - Déploiement : `docker-compose.yml` (voir les variables d'environnement dans ce fichier et dans `backend/app/config.py`).

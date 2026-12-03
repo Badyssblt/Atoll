@@ -1,0 +1,6 @@
+# Construire l'image localement au lieu de la télécharger (développement, ou installation depuis une copie des sources).
+# Ajouté par install.sh quand il est lancé depuis le dossier des sources : COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml.
+services:
+  atoll:
+    build:
+      context: .

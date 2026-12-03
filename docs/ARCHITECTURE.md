@@ -32,6 +32,7 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 | `claude.py`, `claude_api.py` | Sessions Claude Code : transcripts sous `CLAUDE_HOME`, envoi de texte par `tmux send-keys -l`, changement de mode par Maj+Tab (BTab). |
 | `permissions.py` | File des demandes de permission du hook (long-polling, jeton `HOOK_TOKEN`). |
 | `store.py` + `catalog.json` | Centre d'apps : installation/désinstallation de conteneurs étiquetés. |
+| `scripts/`, `install.sh`, `.github/workflows/` | Installation et publication : `install.sh` (extrait `/dist` de l'image), commande `atoll`, `entrypoint.sh` (UID de l'hôte), workflow de publication sur ghcr.io. |
 | `auth.py` | Compte admin, scrypt, sessions, verrouillage, code d'installation (assistant de première connexion), changement de mot de passe. |
 | `prefs.py` | Réglages modifiables depuis l'interface (corbeille, fuseau, écriture sur le disque) : table SQLite, validation, application à chaud. |
 | `audit.py` | Journal SQLite de toutes les actions. |

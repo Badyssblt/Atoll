@@ -1,5 +1,5 @@
-# --- Front (Svelte) ---
-FROM node:22-alpine AS front
+# --- Front (Svelte) : construit une seule fois, sur la plate-forme de la machine de build (le résultat est indépendant de l'architecture) ---
+FROM --platform=$BUILDPLATFORM node:22-alpine AS front
 WORKDIR /front
 COPY frontend/package*.json ./
 RUN npm ci
@@ -17,11 +17,20 @@ RUN pip install --no-cache-dir -r requirements.txt \
  && rm -rf /var/lib/apt/lists/*
 COPY backend/app ./app
 COPY --from=front /front/dist ./static
-# Même UID que l'utilisateur de l'hôte : il faut pouvoir se connecter à son socket tmux (dossier en 0700).
-ARG APP_UID=1000
-RUN mkdir /data && chown ${APP_UID} /data
+
+# Fichiers d'installation embarqués : un serveur n'a besoin que de l'image (voir install.sh).
+# IMAGE_REF (donné par le workflow) devient l'image proposée par défaut par install.sh de cette version.
+ARG IMAGE_REF=ghcr.io/badyssblt/atoll:latest
+COPY install.sh docker-compose.yml docker-compose.gpu.yml docker-compose.build.yml /dist/
+COPY scripts/atoll /dist/atoll
+COPY hook/ /dist/hook/
+RUN sed -i "s|^IMAGE_DEFAULT=.*|IMAGE_DEFAULT=\"${IMAGE_REF}\"|" /dist/install.sh && chmod 755 /dist/install.sh /dist/atoll
+
+COPY scripts/entrypoint.sh /entrypoint.sh
+RUN mkdir /data && chmod 755 /entrypoint.sh
 VOLUME /data
-USER ${APP_UID}
 EXPOSE 8000
+# Démarre en root pour préparer /data, puis passe à l'UID de l'hôte (APP_UID).
+ENTRYPOINT ["/entrypoint.sh"]
 # Un seul worker : l'instantané Docker est partagé en mémoire.
 CMD ["uvicorn", "app.main:get_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

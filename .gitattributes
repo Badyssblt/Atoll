@@ -1,0 +1,6 @@
+# Les scripts et le Dockerfile tournent sous Linux : toujours des fins de ligne LF (même après un checkout sous Windows).
+*.sh text eol=lf
+install.sh text eol=lf
+scripts/* text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf

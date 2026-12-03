@@ -46,7 +46,7 @@ Serveurs de développement (faux Docker + faux hôte, connexion `admin` / `dev`)
 - `backend/tests/` : un `test_*.py` par module, avec de faux Docker (respx) ; `conftest.py` fournit les fixtures.
 - `frontend/src/apps/*.svelte` : une app de bureau par fichier. `components/` : chrome (barre de menus, Dock, fenêtres…).
   `lib/` : état partagé (`*.svelte.js`), logique pure testée (`wm.js`, `files.js`, `format.js`…), flux SSE (`live.js`).
-- `hook/` : hook `PermissionRequest` de Claude Code. `dev/` : faux Docker, faux hôte, lanceur local.
+- `hook/` : hook `PermissionRequest` de Claude Code. `install.sh`, `scripts/` (commande `atoll`, entrypoint), `.github/workflows/` : installation et publication de l'image. `dev/` : faux Docker, faux hôte, lanceur local.
 
 ## Où modifier quoi
 
