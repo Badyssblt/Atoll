@@ -16,7 +16,7 @@ class StoreState {
       this.dataRoot = d.data_root
       this.error = ''
     } catch (e) {
-      this.error = e.message === 'Failed to fetch' ? 'Le serveur homelab-ui ne répond pas.' : e.message
+      this.error = e.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : e.message
     }
     this.loaded = true
     // Pendant une installation, on relit l'avancement toutes les 2 secondes.

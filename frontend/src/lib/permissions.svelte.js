@@ -38,7 +38,7 @@ class PermissionStore {
     try {
       const r = await fetch(`/api/claude/permissions/${encodeURIComponent(id)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ behavior, message: behavior === 'deny' ? 'Refusé depuis homelab-ui' : '' }),
+        body: JSON.stringify({ behavior, message: behavior === 'deny' ? 'Refusé depuis Atoll' : '' }),
       })
       if (r.status === 404) this.error = 'Cette demande a expiré : Claude la repose dans le terminal.'
       else if (!r.ok) this.error = r.status === 403 ? 'Mode lecture seule.' : 'La décision n\'a pas pu être envoyée.'

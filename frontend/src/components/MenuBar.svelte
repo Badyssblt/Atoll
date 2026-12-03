@@ -40,7 +40,7 @@
     </button>
     {#if open === 'home'}
       <div class="menu" role="menu">
-        <p class="info"><b>homelab</b><br>{store.readOnly ? 'Lecture seule : aucune action possible' : 'Actions autorisées, inscrites au journal'}</p>
+        <p class="info"><b>Atoll</b><br>{store.readOnly ? 'Lecture seule : aucune action possible' : 'Actions autorisées, inscrites au journal'}</p>
         <hr>
         {#if session.enabled}
           <p class="info">{session.admin ? `Connecté : ${session.user} (administrateur)` : 'Session invitée : dossier partagé en lecture seule'}</p>

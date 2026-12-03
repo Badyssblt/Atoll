@@ -3,7 +3,7 @@
 ## Vue d'ensemble
 
 ```
-Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  homelab-ui (FastAPI, 1 worker, < 200 Mo)
+Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker, < 200 Mo)
                                                  ├─► docker-socket-proxy (liste blanche d'API Docker)
                                                  ├─► SQLite /data (audit, utilisateurs, sessions)
                                                  ├─► /host/root (disque de l'hôte, lecture seule par défaut)

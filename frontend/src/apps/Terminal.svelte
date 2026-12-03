@@ -65,7 +65,7 @@
 
 <div class="app">
   {#if loadError}
-    <p class="hint">Le serveur homelab-ui ne répond pas.</p>
+    <p class="hint">Le serveur Atoll ne répond pas.</p>
   {:else if info && !info.configured}
     <p class="hint">Terminal désactivé. Monte le socket tmux de l'hôte dans le conteneur et définis <code>TMUX_SOCKET</code> (voir le README).</p>
   {:else if info && !info.sessions.length}

@@ -60,7 +60,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
         audit.close()
         auth.close()
 
-    app = FastAPI(title="homelab-ui", lifespan=lifespan)
+    app = FastAPI(title="Atoll", lifespan=lifespan)
     app.state.collector = collector
     app.state.audit = audit
     app.state.monitor = monitor

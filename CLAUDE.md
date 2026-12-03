@@ -1,4 +1,4 @@
-# CLAUDE.md — homelab-ui
+# CLAUDE.md — Atoll
 
 Interface web en français pour piloter un homelab (Ubuntu Server, Docker, Tailscale, ~50 services, Minecraft,
 Forgejo, Claude Code). Utilisable sur PC (bureau façon macOS) et sur téléphone (accueil façon iOS).
@@ -80,3 +80,9 @@ Serveurs de développement (faux Docker + faux hôte, connexion `admin` / `dev`)
 Docker réel et proxy, tmux, GPU, comportement réel du hook Claude, cycle de modes par Maj+Tab, noms/tags d'images des
 25 apps ajoutées au catalogue, disque Linux réel, liens symboliques réels, cookie `Secure` derrière `tailscale serve`.
 Détail dans ROADMAP.md.
+
+## Nom du projet
+
+Le projet s'appelle **Atoll** (ancien nom : homelab-ui). Identifiants techniques volontairement conservés pour ne pas casser un
+déploiement existant : étiquette Docker `homelab-ui.store`, volume `homelab-ui-data`, cookie `hl_session`, clés `localStorage`
+`homelab.*`, fichier `hook/homelab_permission_hook.py`. Le service Docker compose s'appelle `atoll` (`config.protected` accepte les deux noms).

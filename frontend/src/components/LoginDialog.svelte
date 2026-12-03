@@ -24,7 +24,7 @@
       store.toast(`Connecté en tant que ${session.user}`)
       close()
     } catch (err) {
-      error = err.message === 'Failed to fetch' ? 'Le serveur homelab-ui ne répond pas.' : err.message
+      error = err.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : err.message
     } finally {
       busy = false
       password = ''

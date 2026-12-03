@@ -1,4 +1,4 @@
-# homelab-ui
+# Atoll
 
 Interface web en français pour piloter un homelab : services Docker, moniteur système, fichiers, terminal tmux,
 sessions Claude Code et centre d'apps. Bureau façon macOS sur PC, accueil façon iOS sur téléphone.

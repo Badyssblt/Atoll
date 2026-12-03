@@ -5,7 +5,7 @@ services:
     environment:
       # Le centre d'apps doit créer des conteneurs et télécharger des images : le proxy laisse donc
       # passer les écritures sur /containers et /images. La vraie barrière est la liste blanche de
-      # homelab-ui (docker_client.py) : jamais exec, réseaux, volumes, build ni suppression d'images.
+      # Atoll (docker_client.py) : jamais exec, réseaux, volumes, build ni suppression d'images.
       # Sans centre d'apps, remettre POST: 0 et IMAGES: 0 (start/stop/restart restent permis ci-dessous).
       CONTAINERS: 1
       POST: 1
@@ -21,7 +21,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [internal]
 
-  homelab-ui:
+  atoll:
     build:
       context: .
       args:

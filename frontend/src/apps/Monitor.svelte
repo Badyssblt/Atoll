@@ -17,7 +17,7 @@
 
 <div class="app">
   {#if !d}
-    <p class="hint">{system.failed ? 'Le serveur homelab-ui ne répond pas.' : 'Premier relevé en cours…'}</p>
+    <p class="hint">{system.failed ? 'Le serveur Atoll ne répond pas.' : 'Premier relevé en cours…'}</p>
   {:else}
     <div class="view">
       <div class="charts">

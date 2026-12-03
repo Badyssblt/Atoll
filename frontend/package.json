@@ -1,5 +1,5 @@
 {
-  "name": "homelab-ui-frontend",
+  "name": "atoll-frontend",
   "private": true,
   "type": "module",
   "scripts": {

@@ -11,7 +11,7 @@ class Settings:
     static_dir: str = "static"
     db_path: str = "/data/homelab.db"
     read_only: bool = False
-    protected: tuple[str, ...] = ("homelab-ui", "docker-socket-proxy")
+    protected: tuple[str, ...] = ("atoll", "homelab-ui", "docker-socket-proxy")
     host_proc: str = "/proc"
     host_sys: str = "/sys"
     disk_paths: str = "/=Système"  # « chemin=Nom,chemin=Nom »

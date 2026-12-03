@@ -41,7 +41,7 @@ def test_allow_and_deny_format():
     srv, url, _ = serve({"behavior": "deny", "message": ""})
     out = hook.decide({}, url, "tok", 5)
     srv.shutdown()
-    assert out["hookSpecificOutput"]["decision"] == {"behavior": "deny", "message": "Refusé depuis homelab-ui"}
+    assert out["hookSpecificOutput"]["decision"] == {"behavior": "deny", "message": "Refusé depuis Atoll"}
 
 
 def test_no_decision_in_every_doubtful_case():

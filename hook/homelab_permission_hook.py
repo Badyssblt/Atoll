@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hook Claude Code `PermissionRequest` : relaie la demande à homelab-ui et attend la décision.
+"""Hook Claude Code `PermissionRequest` : relaie la demande à Atoll et attend la décision.
 
 Installation (dans ~/.claude/settings.json de l'hôte) :
   {"hooks": {"PermissionRequest": [{"hooks": [{"type": "command", "timeout": 580,
@@ -32,7 +32,7 @@ def decide(payload: dict, url: str, token: str, wait: float = WAIT) -> dict | No
         return None
     decision = {"behavior": behavior}
     if behavior == "deny":
-        decision["message"] = str(answer.get("message") or "Refusé depuis homelab-ui")
+        decision["message"] = str(answer.get("message") or "Refusé depuis Atoll")
     return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}
 
 

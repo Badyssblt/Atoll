@@ -28,7 +28,7 @@
       sel = null
       error = null
     } catch (e) {
-      error = e.message === 'Failed to fetch' ? 'Le serveur homelab-ui ne répond pas.' : e.message
+      error = e.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : e.message
     }
   }
   // Au démarrage et à chaque changement de session (connexion, déconnexion) : retour à la racine de la portée.
@@ -101,7 +101,7 @@
       closeDlg()
       await load(path, false)
     } catch (err) {
-      formError = err.message === 'Failed to fetch' ? 'Le serveur homelab-ui ne répond pas.' : err.message
+      formError = err.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : err.message
       if (action?.kind === 'delete' && /pas vide/.test(formError)) action.recursive = true // propose « supprimer avec son contenu »
     } finally {
       busy = false

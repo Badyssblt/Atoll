@@ -110,7 +110,7 @@
 
 <div class="app">
   {#if loadError}
-    <p class="hint">Le serveur homelab-ui ne répond pas.</p>
+    <p class="hint">Le serveur Atoll ne répond pas.</p>
   {:else if info && !info.configured}
     <p class="hint">Application désactivée. Monte <code>~/.claude</code> de l'hôte en lecture seule dans le conteneur et définis <code>CLAUDE_HOME</code> (voir le README).</p>
   {:else if info}
