@@ -4,6 +4,7 @@ Un commit = une entrée, la plus récente en haut. Branche `claude-dev`. À comp
 
 | Commit | Changement |
 |---|---|
+| (icône zip) | Icône SVG dessinée pour les archives `.zip` (page orange, fermeture éclair, tirette), utilisée en grand dans la vue par icônes et en petit dans la liste, l'arbre et la recherche. |
 | (explorateur complet) | Fichiers : compresser (.zip, un ou plusieurs éléments), extraire, dupliquer, copier / couper / coller, nouveau fichier texte, télécharger un dossier en .zip, sélection multiple (Ctrl / Maj + clic, Ctrl+A), recherche récursive. Routes `compress`, `extract`, `copy`, `newfile`, `search`, `download-zip` : mêmes protections que rename/move, secrets et liens symboliques jamais archivés, extraction protégée contre `../`, chemins absolus, liens et bombes (4 Go / 50 000 fichiers), audit. 13 tests serveur, 3 tests front. |
 | (arbre 2) | Fichiers : l'arborescence montre aussi les fichiers (clic = les sélectionne dans leur dossier, double-clic = ouvrir), glisser-déposer depuis et vers l'arbre, clic droit dans l'arbre (ouvrir, nouveau dossier dans le dossier visé, renommer, supprimer, informations, copier le chemin). |
 | (arbre) | Fichiers : la barre latérale est une arborescence (flèches pour déplier, sous-dossiers chargés à la demande, dépliée jusqu'au dossier courant, mise à jour après création/renommage/suppression/déplacement, dossiers cibles de glisser-déposer). |

@@ -7,6 +7,9 @@
   import { session } from '../lib/auth.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
   import { formatSize } from '../lib/format.js'
+  import { logo } from '../lib/logos.js'
+
+  const zipIcon = logo('fichier-zip')
 
   const VIEW_KEY = 'homelab.files.view'
   let path = $state('')
@@ -479,7 +482,7 @@
     </button>
     <button class="tl" class:file={!e.dir} title={e.name}
             onclick={() => (e.dir ? load(p) : goToFile(e, parent))} ondblclick={() => !e.dir && openAt(e, p)}>
-      <span class="ti {kind}"><Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={15} /></span><span>{e.name}</span>
+      <span class="ti {kind}">{#if isZip(e)}<img class="zi" src={zipIcon} alt="">{:else}<Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={15} />{/if}</span><span>{e.name}</span>
     </button>
   </div>
   {#if open && list?.length}
@@ -560,7 +563,7 @@
                 {@const full = join(e.parent, e.name)}
                 <tr class:sel={rsel === full} aria-selected={rsel === full} onclick={(ev) => { ev.stopPropagation(); rsel = full; menu = null }}
                     ondblclick={() => openAt(e, full)} oncontextmenu={(ev) => { rsel = full; context(ev, e, e.parent, full) }}>
-                  <td class="name"><span class="ic {kind}"><Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={16} /></span>{e.name}</td>
+                  <td class="name"><span class="ic {kind}">{#if isZip(e)}<img class="zi" src={zipIcon} alt="">{:else}<Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={16} />{/if}</span>{e.name}</td>
                   <td class="loc" title={'/' + e.parent}>{e.parent === path ? '—' : '/' + e.parent}</td>
                   <td class="num">{e.dir ? '' : formatSize(e.size)}</td>
                   <td class="date">{formatDate(e.modified)}</td>
@@ -583,6 +586,8 @@
               <div class="pic">
                 {#if e.dir}
                   <svg viewBox="0 0 64 52" aria-hidden="true"><path d="M4 8a4 4 0 0 1 4-4h14l6 6h28a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#5fb4f2"/><path d="M4 16a4 4 0 0 1 4-4h48a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#3a9bea"/></svg>
+                {:else if isZip(e)}
+                  <img class="zip" src={zipIcon} alt="">
                 {:else if kind === 'image'}
                   <img src={contentUrl(join(path, e.name))} alt="" loading="lazy" decoding="async">
                 {:else}
@@ -614,7 +619,7 @@
               {@const kind = entryKind(e)}
               <tr class:sel={picked.includes(e.name)} class:cut={clip?.mode === 'cut' && clip.parent === path && clip.names.includes(e.name)} draggable={canEdit && renaming !== e.name} ondragstart={(ev) => dragStart(ev, e)} ondragend={dragEnd} use:dropzone={e.dir ? join(path, e.name) : null} onclick={(ev) => { ev.stopPropagation(); click(e, ev) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)} aria-selected={picked.includes(e.name)}>
                 <td class="name">
-                  <span class="ic {kind}"><Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={16} /></span>
+                  <span class="ic {kind}">{#if isZip(e)}<img class="zi" src={zipIcon} alt="">{:else}<Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={16} />{/if}</span>
                   {#if renaming === e.name}
                     <input class="rn" bind:value={renameValue} onkeydown={renameKey} onblur={commitRename} onclick={(ev) => ev.stopPropagation()} ondblclick={(ev) => ev.stopPropagation()} aria-label="Nouveau nom" maxlength="255" autocomplete="off" use:focusOnMount>
                   {:else}{e.name}{/if}
@@ -834,6 +839,8 @@
   :global(.tn.dz), :global(.crumbs button.dz) { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
   .item[draggable='true'] { -webkit-user-drag: element; }
   .cut { opacity: .5; }
+  .pic img.zip { border: 0; background: none; box-shadow: none; max-width: 100%; max-height: 100%; }
+  .zi { width: 16px; height: 16px; display: block; }
   .work { color: var(--accent); }
   .res .loc, th.loc { width: 38%; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
   tr.sel .loc { color: #fff; }

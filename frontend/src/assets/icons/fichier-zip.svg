@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<defs>
+  <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc255"/><stop offset="1" stop-color="#f08a00"/></linearGradient>
+  <linearGradient id="fd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe2a8"/><stop offset="1" stop-color="#e07b00"/></linearGradient>
+  <linearGradient id="pl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9eaee"/></linearGradient>
+  <filter id="sh" x="-20%" y="-15%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity=".28"/></filter>
+</defs>
+<g filter="url(#sh)">
+  <path d="M32 8h46l28 28v74a10 10 0 0 1-10 10H32a10 10 0 0 1-10-10V18A10 10 0 0 1 32 8z" fill="url(#pg)"/>
+  <path d="M32 8h46l28 28v74a10 10 0 0 1-10 10H32a10 10 0 0 1-10-10V18A10 10 0 0 1 32 8z" fill="none" stroke="#b86500" stroke-opacity=".45" stroke-width="1.5"/>
+  <path d="M78 8v20a8 8 0 0 0 8 8h20z" fill="url(#fd)"/>
+  <path d="M78 8v20a8 8 0 0 0 8 8h20" fill="none" stroke="#b86500" stroke-opacity=".35" stroke-width="1.3" stroke-linejoin="round"/>
+</g>
+<rect x="62" y="8" width="4" height="70" fill="#b86500" opacity=".28"/>
+  <rect x="56" y="15" width="8" height="5" rx="1.2" fill="#fff" opacity=".96"/>
+  <rect x="64" y="23" width="8" height="5" rx="1.2" fill="#fff" opacity=".96"/>
+  <rect x="56" y="31" width="8" height="5" rx="1.2" fill="#fff" opacity=".96"/>
+  <rect x="64" y="39" width="8" height="5" rx="1.2" fill="#fff" opacity=".96"/>
+  <rect x="56" y="47" width="8" height="5" rx="1.2" fill="#fff" opacity=".96"/>
+  <rect x="64" y="55" width="8" height="5" rx="1.2" fill="#fff" opacity=".96"/>
+  <rect x="56" y="63" width="8" height="5" rx="1.2" fill="#fff" opacity=".96"/>
+  <rect x="64" y="71" width="8" height="5" rx="1.2" fill="#fff" opacity=".96"/>
+  <path d="M64 70v8" stroke="#b86500" stroke-opacity=".5" stroke-width="3" stroke-linecap="round"/>
+<g filter="url(#sh)">
+  <rect x="53" y="76" width="22" height="32" rx="8" fill="url(#pl)"/>
+  <rect x="53.4" y="76.4" width="21.2" height="31.2" rx="7.6" fill="none" stroke="#9a5a00" stroke-opacity=".35" stroke-width=".9"/>
+  <rect x="58.5" y="90" width="11" height="12" rx="5.5" fill="#d97c00"/>
+  <rect x="60" y="81" width="8" height="3.2" rx="1.6" fill="#c9cbd2"/>
+</g>
+</svg>
