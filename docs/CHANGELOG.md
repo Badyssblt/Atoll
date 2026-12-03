@@ -4,6 +4,7 @@ Un commit = une entrée, la plus récente en haut. Branche `claude-dev`. À comp
 
 | Commit | Changement |
 |---|---|
+| (arbre 2) | Fichiers : l'arborescence montre aussi les fichiers (clic = les sélectionne dans leur dossier, double-clic = ouvrir), glisser-déposer depuis et vers l'arbre, clic droit dans l'arbre (ouvrir, nouveau dossier dans le dossier visé, renommer, supprimer, informations, copier le chemin). |
 | (arbre) | Fichiers : la barre latérale est une arborescence (flèches pour déplier, sous-dossiers chargés à la demande, dépliée jusqu'au dossier courant, mise à jour après création/renommage/suppression/déplacement, dossiers cibles de glisser-déposer). |
 | (animations) | Fenêtres animées façon macOS : zoom + fondu à l'ouverture et à la fermeture, repli vers l'icône du Dock à la réduction (et retour inverse), transition de taille pour agrandir/restaurer. Désactivées avec `prefers-reduced-motion`. |
 | (déplacer) | Fichiers : déplacement par glisser-déposer (élément → dossier, barre latérale, fil d'Ariane). Route `POST /api/files/move` (mêmes protections que rename, jamais d'écrasement, audit) + 3 tests. |

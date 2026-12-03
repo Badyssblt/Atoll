@@ -30,20 +30,23 @@
   const touch = matchMedia('(pointer: coarse)').matches
 
   // Arbre de la barre latérale : sous-dossiers chargés à la demande, mémorisés par chemin.
-  let kids = $state({})     // chemin → noms des sous-dossiers
+  let kids = $state({})     // chemin → contenu du dossier (dossiers puis fichiers)
   let expanded = $state({}) // chemin → déplié ?
-  const dirNames = (entries) => entries.filter((e) => e.dir).map((e) => e.name)
   async function loadKids(p) {
     if (kids[p]) return
     try {
       const r = await fetch(`/api/files?path=${encodeURIComponent(p)}`)
-      if (r.ok) kids[p] = dirNames((await r.json()).entries)
+      if (r.ok) kids[p] = (await r.json()).entries
     } catch { /* l'arbre reste replié, la liste principale signale déjà l'erreur */ }
   }
   async function toggle(p) {
     if (expanded[p]) { expanded[p] = false; return }
     expanded[p] = true
     await loadKids(p)
+  }
+  /** Après une modification hors du dossier affiché : recharge les dossiers concernés de l'arbre. */
+  function touched(...paths) {
+    for (const q of paths) { if (q === null || q === path) continue; delete kids[q]; if (expanded[q]) loadKids(q) }
   }
   const prefixes = (p) => ['', ...(p ? p.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')) : [])]
   const setView = (v) => { view = v; localStorage.setItem(VIEW_KEY, v) }
@@ -58,7 +61,7 @@
       if (next.path !== path) query = ''
       data = next
       path = next.path
-      kids[next.path] = dirNames(next.entries) // garde l'arbre à jour (création, renommage, suppression, déplacement)
+      kids[next.path] = next.entries // garde l'arbre à jour (création, renommage, suppression, déplacement)
       for (const a of prefixes(next.path).slice(0, -1)) { expanded[a] = true; loadKids(a) } // déplie jusqu'au dossier courant
       sel = null
       renaming = null
@@ -74,14 +77,19 @@
   const entries = $derived(sortEntries(filterEntries(data?.entries ?? [], query), sortKey, asc))
   const selected = $derived(data?.entries.find((e) => e.name === sel) ?? null)
   const canEdit = $derived(!!data?.writable)
+  const canIn = (folder) => (folder === path ? canEdit : !!session.admin) // dans un autre dossier, le serveur refusera si besoin
 
   const goBack = () => { const p = back.at(-1); back = back.slice(0, -1); load(p, false) }
-  function open(e) {
+  const open = (e) => openAt(e, join(path, e.name))
+  function openAt(e, p) {
     const kind = entryKind(e)
-    const p = join(path, e.name)
     if (kind === 'dir') load(p)
     else if (kind === 'file') location.assign(contentUrl(p, true))
     else wm.open('apercu', { path: p, entry: $state.snapshot(e), title: e.name }, `apercu:${p}`)
+  }
+  async function goToFile(e, parent) {
+    if (parent !== path) await load(parent)
+    sel = e.name
   }
   const click = (e) => { menu = null; if (touch) open(e); else sel = e.name }
 
@@ -142,26 +150,29 @@
   const ondragover = (e) => { if (canEdit && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); dragging = true } }
 
   // ---- Déplacer par glisser-déposer (élément → dossier, raccourci de la barre latérale ou fil d'Ariane) ----
-  let drag = $state(null) // { name } : élément en cours de glisser
+  let drag = $state(null) // { name, parent } : élément en cours de glisser
   const MIME = 'application/x-atoll-entry'
-  function dragStart(ev, e) {
-    if (!canEdit || renaming === e.name) return ev.preventDefault()
+  function dragStart(ev, e, parent = path) {
+    if (!canIn(parent) || (parent === path && renaming === e.name)) return ev.preventDefault()
     menu = null
-    sel = e.name
-    drag = { name: e.name }
+    if (parent === path) sel = e.name
+    drag = { name: e.name, parent }
     ev.dataTransfer.setData(MIME, e.name)
     ev.dataTransfer.setData('text/plain', e.name)
     ev.dataTransfer.effectAllowed = 'move'
   }
   const dragEnd = () => { drag = null }
   async function moveTo(dest) {
-    const name = drag?.name
+    const name = drag?.name, from = drag?.parent
     drag = null
-    if (!name || !canEdit) return
+    if (!name || !canIn(from)) return
+    const src = join(from, name)
     try {
-      await postJson('/api/files/move', { path: join(path, name), dest })
+      await postJson('/api/files/move', { path: src, dest })
       store.toast(`« ${name} » déplacé dans « ${dest.split('/').at(-1) || data.root_name} »`)
-      await load(path, false)
+      if (path === src || path.startsWith(src + '/')) await load(dest, false) // le dossier affiché a bougé
+      else await load(path, false)
+      touched(from, dest)
     } catch (err) {
       store.toast(`${name} : ${errText(err)}`, 'err')
     }
@@ -169,7 +180,7 @@
   /** Action Svelte : fait de l'élément une cible de dépôt vers `dest` (null = pas une cible). */
   function dropzone(node, dest) {
     let d = dest
-    const ok = () => drag && d !== null && d !== path && d !== join(path, drag.name)
+    const ok = () => drag && d !== null && d !== drag.parent && d !== join(drag.parent, drag.name)
     const over = (ev) => { if (!ok()) return; ev.preventDefault(); ev.stopPropagation(); ev.dataTransfer.dropEffect = 'move'; node.classList.add('dz') }
     const leave = () => node.classList.remove('dz')
     const drop = (ev) => { leave(); if (!ok()) return; ev.preventDefault(); ev.stopPropagation(); moveTo(d) }
@@ -197,6 +208,14 @@
     } catch (err) {
       store.toast(errText(err), 'err')
     }
+  }
+  async function newFolderIn(folder) {
+    if (folder !== path) await load(folder)
+    newFolder()
+  }
+  async function renameAt(e, parent) {
+    if (parent !== path) await load(parent)
+    startRename(e.name)
   }
   async function startRename(name) {
     menu = null
@@ -236,25 +255,28 @@
   let action = $state(null) // { kind: 'delete' | 'info', entry, recursive? }
   let busy = $state(false)
   let formError = $state('')
-  const ask = (kind, entry) => {
+  const ask = (kind, entry, parent = path) => {
     menu = null
-    action = { kind, entry, recursive: false }
+    action = { kind, entry, parent, recursive: false }
     formError = ''
     dlg.showModal()
   }
-  const askDelete = (e) => ask('delete', e)
+  const askDelete = (e, parent = path) => ask('delete', e, parent)
   const closeDlg = () => { dlg.close(); action = null }
   async function run(ev) {
     ev.preventDefault()
     if (action.kind === 'info') return closeDlg()
     busy = true
     formError = ''
-    const name = action.entry.name
+    const name = action.entry.name, parent = action.parent
+    const full = join(parent, name)
     try {
-      await postJson('/api/files/delete', { path: join(path, name), confirm: true, recursive: action.recursive })
+      await postJson('/api/files/delete', { path: full, confirm: true, recursive: action.recursive })
       store.toast(`« ${name} » supprimé`)
       closeDlg()
-      await load(path, false)
+      if (path === full || path.startsWith(full + '/')) await load(parent, false) // on supprimait le dossier affiché
+      else await load(path, false)
+      touched(parent)
     } catch (err) {
       formError = errText(err)
       if (/pas vide/.test(formError)) action.recursive = true // propose « supprimer avec son contenu »
@@ -264,16 +286,16 @@
   }
 
   // ---- Menu contextuel ----
-  function context(ev, entry) {
+  /** `parent` = dossier qui contient l'élément (null = racine d'un emplacement) ; `full` = chemin de l'élément. */
+  function context(ev, entry, parent = path, full = entry ? join(path, entry.name) : path) {
     ev.preventDefault()
     ev.stopPropagation()
     if (renaming) commitRename()
-    if (entry) sel = entry.name
-    else sel = null
+    if (parent === path) sel = entry ? entry.name : null
     const r = root.getBoundingClientRect()
     const w = 230
     const h = entry ? 240 : 330
-    menu = { entry, x: Math.max(4, Math.min(ev.clientX - r.left, r.width - w - 4)), y: Math.max(4, Math.min(ev.clientY - r.top, r.height - h - 4)) }
+    menu = { entry, parent, full, x: Math.max(4, Math.min(ev.clientX - r.left, r.width - w - 4)), y: Math.max(4, Math.min(ev.clientY - r.top, r.height - h - 4)) }
     tick().then(() => root.querySelector('.cmenu button:not(:disabled)')?.focus())
   }
   function menuKeys(ev) {
@@ -283,10 +305,10 @@
     else if (ev.key === 'ArrowUp') { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus() }
     else if (ev.key === 'Escape') { ev.preventDefault(); menu = null; viewEl.focus() }
   }
-  const pick = (fn) => () => { menu = null; fn() }
-  async function copyPath(e) {
+  const pick = (fn) => () => { const m = menu; menu = null; fn(m) } // l'action reçoit l'état du menu (il est vidé avant)
+  async function copyPath(full) {
     try {
-      await navigator.clipboard.writeText('/' + join(path, e.name))
+      await navigator.clipboard.writeText('/' + full)
       store.toast('Chemin copié')
     } catch {
       store.toast('Copie impossible dans ce navigateur', 'err')
@@ -296,20 +318,27 @@
   const ext = (name) => extOf(name).slice(0, 4).toUpperCase()
 </script>
 
-{#snippet node(p, name, depth)}
+{#snippet node(p, e, depth, parent)}
   {@const open = !!expanded[p]}
-  {@const list = kids[p]}
-  <div class="tn" class:on={path === p} role="treeitem" aria-selected={path === p} aria-expanded={list?.length === 0 ? undefined : open}
-       style:padding-left="{depth * 14}px" use:dropzone={p}>
-    <button class="chev" class:open class:none={list?.length === 0} tabindex="-1" aria-label="{open ? 'Replier' : 'Déplier'} {name}" onclick={() => toggle(p)}>
+  {@const list = e.dir ? kids[p] : null}
+  {@const kind = entryKind(e)}
+  {@const here = e.dir ? path === p : parent === path && sel === e.name}
+  <div class="tn" class:on={here} role="treeitem" aria-selected={here} aria-expanded={e.dir && list?.length !== 0 ? open : undefined}
+       style:padding-left="{depth * 14}px" use:dropzone={e.dir ? p : null}
+       draggable={parent !== null && canIn(parent)} ondragstart={(ev) => dragStart(ev, e, parent)} ondragend={dragEnd}
+       oncontextmenu={(ev) => context(ev, e, parent, p)}>
+    <button class="chev" class:open class:none={!e.dir || list?.length === 0} tabindex="-1" aria-label="{open ? 'Replier' : 'Déplier'} {e.name}" onclick={() => toggle(p)}>
       <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="m2 1 3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <button class="tl" onclick={() => load(p)} title={name}><Icon name="folder" size={15} /><span>{name}</span></button>
+    <button class="tl" class:file={!e.dir} title={e.name}
+            onclick={() => (e.dir ? load(p) : goToFile(e, parent))} ondblclick={() => !e.dir && openAt(e, p)}>
+      <span class="ti {kind}"><Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={15} /></span><span>{e.name}</span>
+    </button>
   </div>
   {#if open && list?.length}
     <div role="group">
-      {#each list as k (k)}
-        {@render node(p ? `${p}/${k}` : k, k, depth + 1)}
+      {#each list as k (k.name)}
+        {@render node(p ? `${p}/${k.name}` : k.name, k, depth + 1, p)}
       {/each}
     </div>
   {/if}
@@ -354,7 +383,7 @@
       <h3>Emplacements</h3>
       <div role="tree" aria-label="Arborescence">
         {#each data?.places ?? [] as p (p.path)}
-          {@render node(p.path, p.name, 0)}
+          {@render node(p.path, { name: p.name, dir: true }, 0, null)}
         {/each}
       </div>
       {#if session.enabled && !session.admin}
@@ -455,19 +484,22 @@
 
   {#if menu}
     {@const en = menu.entry}
+    {@const par = menu.parent}
+    {@const full = menu.full}
     <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
     <div class="catch" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null }}></div>
     <!-- svelte-ignore a11y_interactive_supports_focus -->
     <div class="cmenu" style:left="{menu.x}px" style:top="{menu.y}px" role="menu" tabindex="-1" aria-label={en ? en.name : 'Dossier'} onkeydown={menuKeys}>
       {#if en}
-        <button role="menuitem" onclick={pick(() => open(en))}>Ouvrir</button>
-        {#if !en.dir}<a role="menuitem" class="mi" href={contentUrl(join(path, en.name), true)} download={en.name} onclick={() => (menu = null)}>Télécharger</a>{/if}
+        <button role="menuitem" onclick={pick((m) => openAt(m.entry, m.full))}>Ouvrir</button>
+        {#if !en.dir}<a role="menuitem" class="mi" href={contentUrl(full, true)} download={en.name} onclick={() => (menu = null)}>Télécharger</a>{/if}
+        {#if en.dir}<button role="menuitem" disabled={!canIn(full)} onclick={pick((m) => newFolderIn(m.full))}>Nouveau dossier</button>{/if}
         <hr>
-        <button role="menuitem" disabled={!canEdit} onclick={() => startRename(en.name)}>Renommer</button>
-        <button role="menuitem" disabled={!canEdit} onclick={() => askDelete(en)}>Supprimer…</button>
+        <button role="menuitem" disabled={par === null || !canIn(par)} onclick={pick((m) => renameAt(m.entry, m.parent))}>Renommer</button>
+        <button role="menuitem" disabled={par === null || !canIn(par)} onclick={() => askDelete(en, par)}>Supprimer…</button>
         <hr>
-        <button role="menuitem" onclick={() => ask('info', en)}>Lire les informations</button>
-        <button role="menuitem" onclick={pick(() => copyPath(en))}>Copier le chemin</button>
+        <button role="menuitem" disabled={par === null} onclick={() => ask('info', en, par)}>Lire les informations</button>
+        <button role="menuitem" onclick={pick((m) => copyPath(m.full))}>Copier le chemin</button>
       {:else}
         <button role="menuitem" disabled={!canEdit} onclick={pick(newFolder)}>Nouveau dossier</button>
         <button role="menuitem" disabled={!canEdit} onclick={pick(() => picker.click())}>Envoyer des fichiers…</button>
@@ -500,7 +532,7 @@
             <dt>Type</dt><dd>{action.entry.dir ? 'Dossier' : KIND_LABEL[entryKind(action.entry)]}</dd>
             {#if !action.entry.dir}<dt>Taille</dt><dd>{formatSize(action.entry.size)}</dd>{/if}
             <dt>Modifié</dt><dd>{new Date(action.entry.modified).toLocaleString('fr-FR')}</dd>
-            <dt>Emplacement</dt><dd>/{path}</dd>
+            <dt>Emplacement</dt><dd>/{action.parent}</dd>
           </dl>
         {/if}
         {#if formError}<p class="err" role="alert">{formError}</p>{/if}
@@ -552,7 +584,9 @@
   .chev.none { visibility: hidden; }
   .chev:hover { color: var(--text); }
   .tl { flex: 1; gap: 7px; height: 26px; padding-right: 8px; text-align: left; white-space: nowrap; }
-  .tl :global(svg) { flex: none; color: #3d8fd9; }
+  .ti { flex: none; display: flex; color: #3d8fd9; }
+  .ti.file { color: #6b7278; } .ti.image { color: #8e44ad; } .ti.text { color: #27ae60; }
+  .tl span:last-child { overflow: hidden; text-overflow: ellipsis; }
   .view:focus-visible { outline-offset: -2px; }
 
   /* Vue par icônes */
