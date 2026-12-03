@@ -190,6 +190,11 @@ class NameBody(BaseModel):
     name: str
 
 
+class MoveBody(BaseModel):
+    path: str  # élément à déplacer
+    dest: str  # dossier de destination
+
+
 class DeleteBody(BaseModel):
     path: str
     recursive: bool = False
@@ -316,6 +321,33 @@ def make_router(guest: FileStore, admin: FileStore, auth: Auth, audit: Audit, ac
             raise HTTPException(*_os_error(e)) from e
         await audit.record(who, "rename", target, "ok", f"→ {name}")
         return {"name": name}
+
+    @r.post("/move")
+    async def move(body: MoveBody, request: Request):
+        """Déplace un élément dans un autre dossier (jamais d'écrasement : 409 si le nom existe déjà)."""
+        store, who = scope(request)
+        p = entry(store, body.path)
+        d = store.resolve(body.dest)
+        target = store.rel(p)
+        if msg := writable_dir(store, p.parent) or writable_dir(store, d):
+            await refuse(who, "move", target, msg)
+        if not deep_enough(store, p) or store.hidden(d / p.name):
+            await refuse(who, "move", target, "Cet élément ne peut pas être déplacé")
+        if not d.is_dir():
+            raise HTTPException(404, "Dossier de destination introuvable")
+        if d == p or p in d.parents:
+            raise HTTPException(400, "Impossible de déplacer un dossier dans lui-même")
+        if d == p.parent:
+            raise HTTPException(400, "L'élément est déjà dans ce dossier")
+        if os.path.lexists(d / p.name):
+            raise HTTPException(409, "Un élément porte déjà ce nom dans le dossier de destination")
+        try:
+            shutil.move(str(p), str(d / p.name))
+        except OSError as e:
+            await audit.record(who, "move", target, "failed", str(e)[:200])
+            raise HTTPException(*_os_error(e)) from e
+        await audit.record(who, "move", target, "ok", f"→ {store.rel(d) or '/'}")
+        return {"name": p.name}
 
     @r.post("/delete")
     async def delete(body: DeleteBody, request: Request):

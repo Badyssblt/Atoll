@@ -122,6 +122,48 @@
   const ondrop = (e) => { e.preventDefault(); dragging = false; send([...e.dataTransfer.files]) }
   const ondragover = (e) => { if (canEdit && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); dragging = true } }
 
+  // ---- Déplacer par glisser-déposer (élément → dossier, raccourci de la barre latérale ou fil d'Ariane) ----
+  let drag = $state(null) // { name } : élément en cours de glisser
+  const MIME = 'application/x-atoll-entry'
+  function dragStart(ev, e) {
+    if (!canEdit || renaming === e.name) return ev.preventDefault()
+    menu = null
+    sel = e.name
+    drag = { name: e.name }
+    ev.dataTransfer.setData(MIME, e.name)
+    ev.dataTransfer.setData('text/plain', e.name)
+    ev.dataTransfer.effectAllowed = 'move'
+  }
+  const dragEnd = () => { drag = null }
+  async function moveTo(dest) {
+    const name = drag?.name
+    drag = null
+    if (!name || !canEdit) return
+    try {
+      await postJson('/api/files/move', { path: join(path, name), dest })
+      store.toast(`« ${name} » déplacé dans « ${dest.split('/').at(-1) || data.root_name} »`)
+      await load(path, false)
+    } catch (err) {
+      store.toast(`${name} : ${errText(err)}`, 'err')
+    }
+  }
+  /** Action Svelte : fait de l'élément une cible de dépôt vers `dest` (null = pas une cible). */
+  function dropzone(node, dest) {
+    let d = dest
+    const ok = () => drag && d !== null && d !== path && d !== join(path, drag.name)
+    const over = (ev) => { if (!ok()) return; ev.preventDefault(); ev.stopPropagation(); ev.dataTransfer.dropEffect = 'move'; node.classList.add('dz') }
+    const leave = () => node.classList.remove('dz')
+    const drop = (ev) => { leave(); if (!ok()) return; ev.preventDefault(); ev.stopPropagation(); moveTo(d) }
+    node.addEventListener('dragover', over)
+    node.addEventListener('dragenter', over)
+    node.addEventListener('dragleave', leave)
+    node.addEventListener('drop', drop)
+    return {
+      update(n) { d = n },
+      destroy() { node.removeEventListener('dragover', over); node.removeEventListener('dragenter', over); node.removeEventListener('dragleave', leave); node.removeEventListener('drop', drop) },
+    }
+  }
+
   // ---- Créer / renommer sur place (comme le Finder) ----
   const errText = (err) => (err.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : err.message)
   async function newFolder() {
@@ -245,7 +287,7 @@
     <nav class="crumbs field" aria-label="Emplacement">
       {#each crumbs(path, data?.root_name) as c, i}
         {#if i}<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="m3.5 2 3 3-3 3" fill="none" stroke="#8a9095" stroke-width="1.3"/></svg>{/if}
-        <button class:cur={i === crumbs(path, data?.root_name).length - 1} onclick={() => load(c.path)}
+        <button class:cur={i === crumbs(path, data?.root_name).length - 1} use:dropzone={c.path} onclick={() => load(c.path)}
                 aria-current={i === crumbs(path, data?.root_name).length - 1 ? 'location' : undefined}>{c.name}</button>
       {/each}
     </nav>
@@ -273,7 +315,7 @@
     <nav class="places" aria-label="Raccourcis">
       <h3>Emplacements</h3>
       {#each data?.places ?? [] as p (p.path)}
-        <button class:on={p.path === '' ? path === '' : path === p.path || path.startsWith(p.path + '/')} onclick={() => load(p.path)}><Icon name="folder" size={15} />{p.name}</button>
+        <button class:on={p.path === '' ? path === '' : path === p.path || path.startsWith(p.path + '/')} use:dropzone={p.path} onclick={() => load(p.path)}><Icon name="folder" size={15} />{p.name}</button>
       {/each}
       {#if session.enabled && !session.admin}
         <p class="note">Session invitée.<br><button class="link" onclick={() => (shell.login = true)}>Se connecter</button> pour parcourir tout le disque.</p>
@@ -295,6 +337,7 @@
           {#each entries as e (e.name)}
             {@const kind = entryKind(e)}
             <div class="item" class:sel={sel === e.name} role="row" tabindex="-1" aria-selected={sel === e.name}
+                 draggable={canEdit && renaming !== e.name} ondragstart={(ev) => dragStart(ev, e)} ondragend={dragEnd} use:dropzone={e.dir ? join(path, e.name) : null}
                  onclick={(ev) => { ev.stopPropagation(); click(e) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)}>
               <div class="pic">
                 {#if e.dir}
@@ -328,7 +371,7 @@
           <tbody>
             {#each entries as e (e.name)}
               {@const kind = entryKind(e)}
-              <tr class:sel={sel === e.name} onclick={(ev) => { ev.stopPropagation(); click(e) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)} aria-selected={sel === e.name}>
+              <tr class:sel={sel === e.name} draggable={canEdit && renaming !== e.name} ondragstart={(ev) => dragStart(ev, e)} ondragend={dragEnd} use:dropzone={e.dir ? join(path, e.name) : null} onclick={(ev) => { ev.stopPropagation(); click(e) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)} aria-selected={sel === e.name}>
                 <td class="name">
                   <span class="ic {kind}"><Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={16} /></span>
                   {#if renaming === e.name}
@@ -499,6 +542,12 @@
   .ic { flex: none; display: flex; color: #6b7278; } .ic.dir { color: #3d8fd9; } .ic.image { color: #8e44ad; } .ic.text { color: #27ae60; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
   .date { color: var(--muted); } tr.sel .date { color: #fff; }
+
+  /* Cible de dépôt (déplacement) */
+  :global(.item.dz) { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
+  :global(tr.dz td) { background: var(--accent-soft) !important; color: var(--text) !important; }
+  :global(.places button.dz), :global(.crumbs button.dz) { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
+  .item[draggable='true'] { -webkit-user-drag: element; }
 
   /* Menu contextuel */
   .catch { position: absolute; inset: 0; z-index: 40; }

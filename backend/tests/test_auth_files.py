@@ -231,3 +231,33 @@ def test_logout_removes_admin_scope(admin):
     assert "etc" in names(admin)
     admin.post("/api/auth/logout")
     assert "etc" not in names(admin) and admin.get("/api/files").json()["scope"] == "share"
+
+
+def test_move_flow(admin, host):
+    assert admin.post("/api/files/move", json={"path": "home/badyss/notes.txt", "dest": "home/badyss/projets"}).status_code == 200
+    assert (host / "home/badyss/projets/notes.txt").read_text() == "bonjour" and not (host / "home/badyss/notes.txt").exists()
+    # un dossier se déplace avec son contenu
+    assert admin.post("/api/files/mkdir", json={"path": "home/badyss", "name": "cible"}).status_code == 201
+    assert admin.post("/api/files/move", json={"path": "home/badyss/projets", "dest": "home/badyss/cible"}).status_code == 200
+    assert (host / "home/badyss/cible/projets/a.txt").exists()
+
+
+def test_move_refusals(admin, host):
+    mv = lambda p, d: admin.post("/api/files/move", json={"path": p, "dest": d})
+    assert mv("home/badyss/projets", "home/badyss/projets").status_code == 400     # dans lui-même
+    assert mv("home/badyss", "home/badyss/projets").status_code in (400, 403)       # structure / dans son descendant
+    assert mv("home/badyss/notes.txt", "home/badyss").status_code == 400            # déjà là
+    assert mv("home/badyss/notes.txt", "home/badyss/absent").status_code == 404
+    assert mv("home/badyss/notes.txt", "home/badyss/notes.txt").status_code in (400, 404)
+    (host / "home/badyss/projets/notes.txt").write_text("autre")
+    assert mv("home/badyss/notes.txt", "home/badyss/projets").status_code == 409    # pas d'écrasement
+    assert (host / "home/badyss/projets/notes.txt").read_text() == "autre"
+    assert mv("home/badyss/notes.txt", "home/badyss/.ssh").status_code == 403       # zone protégée
+    assert mv("etc/hostname", "home/badyss").status_code == 403                     # source en zone protégée
+    assert mv("home/badyss/notes.txt", "etc").status_code == 403
+    assert (host / "home/badyss/notes.txt").exists() and (host / "etc/hostname").exists()
+
+
+def test_move_guest_refused(guest, host):
+    assert guest.post("/api/files/move", json={"path": "jeu.txt", "dest": "rendus"}).status_code == 403
+    assert (host / "srv/partage/jeu.txt").exists()

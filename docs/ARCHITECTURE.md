@@ -39,7 +39,7 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 - `auth/*` (login, logout, état de la session)
 - `services` (+ `/stream`), `services/{nom}/{start|stop|restart}`, `services/{nom}/logs`
 - `system` (+ `/stream`)
-- `files` (GET), `files/content`, `files/text`, `files/upload` (PUT), `files/mkdir`, `files/rename`, `files/delete` (POST)
+- `files` (GET), `files/content`, `files/text`, `files/upload` (PUT), `files/mkdir`, `files/rename`, `files/move`, `files/delete` (POST)
 - `store` (GET), `store/{id}/install` (202, asynchrone), `store/{id}/uninstall` (confirmation requise)
 - `claude/*`, `hook/permission` (en-tête `x-hook-token`)
 - `live` : **le** flux SSE, événements nommés `services`, `system`, `permissions`.
