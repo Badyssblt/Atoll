@@ -1,0 +1,65 @@
+[
+  {
+    "id": "uptime-kuma", "name": "Uptime Kuma", "category": "Surveillance", "icon": "pulse", "tint": "#5cb85c",
+    "summary": "Surveille tes sites et services, et prévient quand l'un tombe.",
+    "image": "louislam/uptime-kuma:1",
+    "ports": [{ "container": 3001, "default": 3001, "label": "Interface web", "web": true }],
+    "volumes": [{ "container": "/app/data", "sub": "data", "label": "Base de données et réglages" }],
+    "env": { "TZ": "Europe/Paris" }
+  },
+  {
+    "id": "jellyfin", "name": "Jellyfin", "category": "Multimédia", "icon": "image", "tint": "#7b4fc4",
+    "summary": "Serveur de films, séries et musique, lisible sur la télé et le téléphone.",
+    "image": "jellyfin/jellyfin:latest",
+    "ports": [{ "container": 8096, "default": 8096, "label": "Interface web", "web": true }],
+    "volumes": [
+      { "container": "/config", "sub": "config", "label": "Réglages" },
+      { "container": "/cache", "sub": "cache", "label": "Cache" },
+      { "container": "/media", "sub": "media", "label": "Médias (dépose tes films ici)" }
+    ],
+    "env": { "TZ": "Europe/Paris" }
+  },
+  {
+    "id": "navidrome", "name": "Navidrome", "category": "Multimédia", "icon": "pulse", "tint": "#2f7de1",
+    "summary": "Ta bibliothèque musicale en streaming, compatible avec les applis Subsonic.",
+    "image": "deluan/navidrome:latest",
+    "ports": [{ "container": 4533, "default": 4533, "label": "Interface web", "web": true }],
+    "volumes": [
+      { "container": "/data", "sub": "data", "label": "Base de données" },
+      { "container": "/music", "sub": "musique", "label": "Musique (dépose tes albums ici)" }
+    ],
+    "env": { "ND_LOGLEVEL": "info" }
+  },
+  {
+    "id": "syncthing", "name": "Syncthing", "category": "Fichiers", "icon": "folder", "tint": "#1f8fd6",
+    "summary": "Synchronise des dossiers entre tes appareils, sans passer par un nuage.",
+    "image": "syncthing/syncthing:latest",
+    "ports": [
+      { "container": 8384, "default": 8384, "label": "Interface web", "web": true },
+      { "container": 22000, "default": 22000, "label": "Synchronisation" }
+    ],
+    "volumes": [{ "container": "/var/syncthing", "sub": "data", "label": "Réglages et dossiers synchronisés" }],
+    "env": { "TZ": "Europe/Paris" }
+  },
+  {
+    "id": "audiobookshelf", "name": "Audiobookshelf", "category": "Multimédia", "icon": "logs", "tint": "#c27c0e",
+    "summary": "Livres audio et podcasts, avec reprise de lecture sur tous tes appareils.",
+    "image": "ghcr.io/advplyr/audiobookshelf:latest",
+    "ports": [{ "container": 80, "default": 13378, "label": "Interface web", "web": true }],
+    "volumes": [
+      { "container": "/config", "sub": "config", "label": "Réglages" },
+      { "container": "/metadata", "sub": "metadata", "label": "Métadonnées" },
+      { "container": "/audiobooks", "sub": "livres-audio", "label": "Livres audio" },
+      { "container": "/podcasts", "sub": "podcasts", "label": "Podcasts" }
+    ],
+    "env": { "TZ": "Europe/Paris" }
+  },
+  {
+    "id": "stirling-pdf", "name": "Stirling PDF", "category": "Bureautique", "icon": "file", "tint": "#d0402f",
+    "summary": "Fusionner, découper, compresser et convertir des PDF, sans les envoyer en ligne.",
+    "image": "stirlingtools/stirling-pdf:latest",
+    "ports": [{ "container": 8080, "default": 8085, "label": "Interface web", "web": true }],
+    "volumes": [{ "container": "/configs", "sub": "configs", "label": "Réglages" }],
+    "env": { "DOCKER_ENABLE_SECURITY": "false" }
+  }
+]

@@ -17,9 +17,10 @@ async def test_non_whitelisted_paths_refused(path):
 
 
 @pytest.mark.parametrize("method,path", [
-    ("POST", "/containers/abc/kill"), ("POST", "/containers/abc/exec"), ("POST", "/containers/create"),
-    ("DELETE", "/containers/abc"), ("GET", "/containers/abc/start"), ("POST", "/containers/abc/json"),
-    ("POST", "/containers/abc/stop/../kill"), ("POST", "/images/create"),
+    ("POST", "/containers/abc/kill"), ("POST", "/containers/abc/exec"), ("POST", "/exec/abc/start"),
+    ("GET", "/containers/abc/start"), ("POST", "/containers/abc/json"), ("POST", "/containers/abc/stop/../kill"),
+    ("DELETE", "/images/abc"), ("POST", "/images/abc/push"), ("POST", "/networks/create"), ("POST", "/volumes/create"),
+    ("DELETE", "/containers/abc/../../images/x"), ("POST", "/containers/create/../abc/exec"), ("POST", "/build"),
 ])
 def test_dangerous_requests_refused(method, path):
     with pytest.raises(ForbiddenRequest):

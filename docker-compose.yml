@@ -3,12 +3,16 @@ services:
     image: tecnativa/docker-socket-proxy:latest
     restart: unless-stopped
     environment:
-      CONTAINERS: 1          # lecture : liste, inspection, stats, journaux
-      POST: 0                # aucune écriture générale...
-      ALLOW_START: 1         # ...sauf ces trois actions
+      # Le centre d'apps doit créer des conteneurs et télécharger des images : le proxy laisse donc
+      # passer les écritures sur /containers et /images. La vraie barrière est la liste blanche de
+      # homelab-ui (docker_client.py) : jamais exec, réseaux, volumes, build ni suppression d'images.
+      # Sans centre d'apps, remettre POST: 0 et IMAGES: 0 (start/stop/restart restent permis ci-dessous).
+      CONTAINERS: 1
+      POST: 1
+      ALLOW_START: 1
       ALLOW_STOP: 1
       ALLOW_RESTARTS: 1
-      IMAGES: 0
+      IMAGES: 1
       NETWORKS: 0
       VOLUMES: 0
       EXEC: 0
@@ -35,7 +39,11 @@ services:
       MAX_UPLOAD_MB: "500"
       TMUX_SOCKET: /tmux/default   # vide : terminal désactivé
       CLAUDE_HOME: /claude         # vide : page Claude désactivée
-      HOOK_TOKEN: ${HOOK_TOKEN:-}  # jeton partagé avec le hook de permission ; vide : demandes de permission refusées
+      HOOK_TOKEN: ${HOOK_TOKEN:-}
+      # Centre d'apps : chemin SUR L'HÔTE où ranger les données des apps (dans le partage, elles
+      # sont visibles dans l'app Fichiers), et IP où publier leurs ports. Vide : installation désactivée.
+      STORE_DATA_ROOT: ${STORE_DATA_ROOT:-}
+      STORE_BIND_IP: ${TAILSCALE_IP:-}  # jeton partagé avec le hook de permission ; vide : demandes de permission refusées
       NVIDIA_VISIBLE_DEVICES: all        # GPU : nécessite nvidia-container-toolkit sur l'hôte
       NVIDIA_DRIVER_CAPABILITIES: utility
     ports:

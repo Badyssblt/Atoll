@@ -3,20 +3,25 @@
 Liste blanche par (méthode, chemin) :
   GET  /containers/json, /containers/{id}/json, /stats, /logs
   POST /containers/{id}/start | stop | restart
-Tout le reste est refusé avant même d'être envoyé.
+  Centre d'apps uniquement : POST /images/create, POST /containers/create, DELETE /containers/{id}
+Tout le reste (exec, réseaux, volumes, suppression d'images…) est refusé avant même d'être envoyé.
 """
+import json
 import re
 from collections.abc import AsyncIterator
 
 import httpx
 
-_ID = r"[A-Za-z0-9_.-]+"
+_ID = r"(?!\.{1,2}(?:/|$))[A-Za-z0-9_.-]+"  # jamais « . » ni « .. »
 ALLOWED = (
     ("GET", re.compile(r"^/containers/json$")),
     ("GET", re.compile(rf"^/containers/{_ID}/json$")),
     ("GET", re.compile(rf"^/containers/{_ID}/stats$")),
     ("GET", re.compile(rf"^/containers/{_ID}/logs$")),
     ("POST", re.compile(rf"^/containers/{_ID}/(start|stop|restart)$")),
+    ("POST", re.compile(r"^/images/create$")),
+    ("POST", re.compile(r"^/containers/create$")),
+    ("DELETE", re.compile(rf"^/containers/{_ID}$")),
 )
 ACTIONS = ("start", "stop", "restart")
 
@@ -65,6 +70,46 @@ class DockerClient:
         try:
             r = await self._client.post(path, params={"t": 10} if action != "start" else None)
             if r.status_code not in (204, 304):  # 304 : déjà dans cet état
+                r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise DockerUnavailable(str(e)) from e
+
+    async def pull(self, image: str) -> AsyncIterator[str]:
+        """Télécharge une image ; produit les messages d'avancement de Docker."""
+        name, _, tag = image.rpartition(":") if ":" in image.split("/")[-1] else (image, "", "latest")
+        self._check("POST", "/images/create")
+        try:
+            async with self._client.stream("POST", "/images/create", params={"fromImage": name, "tag": tag}, timeout=None) as r:
+                r.raise_for_status()
+                async for line in r.aiter_lines():
+                    if not line.strip():
+                        continue
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    if msg.get("error"):
+                        raise DockerUnavailable(msg["error"])
+                    yield msg.get("status", "")
+        except httpx.HTTPError as e:
+            raise DockerUnavailable(str(e)) from e
+
+    async def create(self, name: str, body: dict) -> str:
+        self._check("POST", "/containers/create")
+        try:
+            r = await self._client.post("/containers/create", params={"name": name}, json=body)
+            r.raise_for_status()
+            return r.json()["Id"]
+        except httpx.HTTPError as e:
+            detail = e.response.text[:300] if isinstance(e, httpx.HTTPStatusError) else str(e)
+            raise DockerUnavailable(detail) from e
+
+    async def remove(self, cid: str) -> None:
+        path = f"/containers/{cid}"
+        self._check("DELETE", path)
+        try:
+            r = await self._client.delete(path)
+            if r.status_code != 404:
                 r.raise_for_status()
         except httpx.HTTPError as e:
             raise DockerUnavailable(str(e)) from e

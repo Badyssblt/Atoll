@@ -1,0 +1,155 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.docker_client import DockerClient
+from app.main import create_app
+from app.store import LABEL, container_body, free_port, load_catalog
+
+from .conftest import BASE, container
+
+CATALOG = load_catalog(Settings().store_catalog)
+KUMA = CATALOG["uptime-kuma"]
+
+
+def settings(**kw):
+    base = dict(docker_url=BASE, static_dir="/x", db_path=":memory:", store_data_root="/srv/apps", store_bind_ip="100.64.0.1")
+    return Settings(**{**base, **kw})
+
+
+def app_for(**kw):
+    return create_app(settings(**kw), docker=DockerClient(BASE), poll=False)
+
+
+def listing(mock, items):
+    mock.get("/containers/json").mock(return_value=httpx.Response(200, json=items))
+    mock.get(url__regex=r".*/containers/\w+/(json|stats)").mock(return_value=httpx.Response(200, json={}))
+
+
+def audit(c):
+    return c.get("/api/audit").json()["entries"]
+
+
+def test_catalog_is_valid_and_safe():
+    assert len(CATALOG) >= 5
+    for a in CATALOG.values():
+        body = container_body(a, {p["container"]: p["default"] for p in a["ports"]}, a["id"], "/srv/apps", "100.64.0.1")
+        hc = body["HostConfig"]
+        assert hc["Privileged"] is False and "no-new-privileges:true" in hc["SecurityOpt"]
+        assert not {"CapAdd", "NetworkMode", "Devices", "PidMode"} & hc.keys()
+        assert all(b.startswith(f"/srv/apps/{a['id']}/") for b in hc["Binds"])
+        assert not any("docker.sock" in b for b in hc["Binds"])
+        assert all(x[0]["HostIp"] == "100.64.0.1" for x in hc["PortBindings"].values())
+        assert body["Labels"][LABEL] == a["id"]
+
+
+def test_bad_catalog_rejected(tmp_path):
+    bad = [{**KUMA, "volumes": [{"container": "/data", "sub": "../../etc"}]}]
+    (tmp_path / "c.json").write_text(json.dumps(bad), encoding="utf-8")
+    with pytest.raises(AssertionError):
+        load_catalog(tmp_path / "c.json")
+
+
+def test_free_port():
+    assert free_port(3001, {3001, 3002}) == 3003 and free_port(80, set()) == 80
+
+
+def test_view_marks_installed_and_suggests_free_ports(mock_docker):
+    listing(mock_docker, [
+        container("a", "uptime-kuma-perso", ports=[{"PublicPort": 8096}]),
+        container("b", "uptime-kuma", labels={LABEL: "uptime-kuma"}, ports=[{"PublicPort": 3001}]),
+    ])
+    with TestClient(app_for()) as c:
+        r = c.get("/api/store").json()
+        by = {a["id"]: a for a in r["apps"]}
+        assert r["enabled"] is True
+        assert by["uptime-kuma"]["installed"]["state"] == "running" and by["uptime-kuma"]["web_port"] == 3001
+        assert by["jellyfin"]["installed"] is None and by["jellyfin"]["ports"][0]["suggested"] == 8097
+
+
+async def test_install_pulls_creates_starts_and_audits(mock_docker):
+    listing(mock_docker, [])
+    pull = mock_docker.post("/images/create").mock(return_value=httpx.Response(
+        200, content=b'{"status":"Pulling from louislam/uptime-kuma"}\n{"status":"Download complete"}\n'))
+    create = mock_docker.post("/containers/create").mock(return_value=httpx.Response(201, json={"Id": "f" * 64}))
+    start = mock_docker.post(f"/containers/{'f' * 64}/start").mock(return_value=httpx.Response(204))
+    app = app_for()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            r = await c.post("/api/store/uptime-kuma/install", json={"ports": {"3001": 3005}, "folder": "kuma"})
+            assert r.status_code == 202
+            for _ in range(100):
+                if not app.state.store.jobs:
+                    break
+                await asyncio.sleep(0.01)
+            assert start.called and pull.calls[0].request.url.params["fromImage"] == "louislam/uptime-kuma"
+            assert pull.calls[0].request.url.params["tag"] == "1"
+            body = json.loads(create.calls[0].request.content)
+            assert create.calls[0].request.url.params["name"] == "uptime-kuma"
+            assert body["HostConfig"]["PortBindings"] == {"3001/tcp": [{"HostIp": "100.64.0.1", "HostPort": "3005"}]}
+            assert body["HostConfig"]["Binds"] == ["/srv/apps/kuma/data:/app/data"]
+            a = (await c.get("/api/audit")).json()["entries"][0]
+            assert a["action"] == "app-install" and a["outcome"] == "ok"
+
+
+async def test_install_failure_is_reported(mock_docker):
+    listing(mock_docker, [])
+    mock_docker.post("/images/create").mock(return_value=httpx.Response(200, content=b'{"error":"manifest unknown"}\n'))
+    app = app_for()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            await c.post("/api/store/jellyfin/install", json={})
+            for _ in range(100):
+                if app.state.store.jobs.get("jellyfin", {}).get("state") == "error":
+                    break
+                await asyncio.sleep(0.01)
+            job = app.state.store.jobs["jellyfin"]
+            assert job["error"] == "manifest unknown"
+            assert (await c.get("/api/audit")).json()["entries"][0]["outcome"] == "failed"
+
+
+@pytest.mark.parametrize("body,status", [
+    ({"ports": {"3001": 80}}, 400), ({"ports": {"3001": 70000}}, 400), ({"ports": {"3001": "abc"}}, 422),
+    ({"ports": {"3001": 8080}}, 409), ({"folder": "../etc"}, 400), ({"folder": "a/b"}, 400), ({"folder": "Majuscule"}, 400),
+])
+def test_install_input_refused(mock_docker, body, status):
+    listing(mock_docker, [container("a", "x", ports=[{"PublicPort": 8080}])])
+    create = mock_docker.post("/containers/create")
+    with TestClient(app_for()) as c:
+        assert c.post("/api/store/uptime-kuma/install", json=body).status_code == status
+        assert not create.called
+
+
+def test_install_unknown_app_already_installed_disabled_readonly(mock_docker):
+    listing(mock_docker, [container("b", "uptime-kuma", labels={LABEL: "uptime-kuma"})])
+    with TestClient(app_for()) as c:
+        assert c.post("/api/store/nginx-libre/install", json={}).status_code == 404
+        assert c.post("/api/store/uptime-kuma/install", json={}).status_code == 409
+    with TestClient(app_for(store_bind_ip="")) as c:
+        assert c.get("/api/store").json()["enabled"] is False
+        assert c.post("/api/store/jellyfin/install", json={}).status_code == 403
+    with TestClient(app_for(read_only=True)) as c:
+        assert c.post("/api/store/jellyfin/install", json={}).status_code == 403
+        assert audit(c)[0]["outcome"] == "refused"
+
+
+def test_uninstall_needs_confirmation_and_only_touches_store_apps(mock_docker):
+    listing(mock_docker, [
+        container("b", "uptime-kuma", labels={LABEL: "uptime-kuma"}),
+        container("c", "jellyfin"),  # installé à la main : jamais touché
+    ])
+    stop = mock_docker.post(f"/containers/{'b' * 12}/stop").mock(return_value=httpx.Response(204))
+    rm = mock_docker.delete(f"/containers/{'b' * 12}").mock(return_value=httpx.Response(204))
+    rm_other = mock_docker.delete(url__regex=r".*/containers/c+$")
+    with TestClient(app_for()) as c:
+        assert c.post("/api/store/uptime-kuma/uninstall").status_code == 409
+        assert not rm.called
+        assert c.post("/api/store/jellyfin/uninstall", json={"confirm": True}).status_code == 404
+        assert not rm_other.called
+        assert c.post("/api/store/uptime-kuma/uninstall", json={"confirm": True}).json() == {"removed": True}
+        assert stop.called and rm.called
+        assert audit(c)[0]["action"] == "app-uninstall" and "données conservées" in audit(c)[0]["detail"]

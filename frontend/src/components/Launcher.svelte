@@ -4,13 +4,16 @@
   import { APPS, filterApps } from '../lib/wm.js'
   import { wm } from '../lib/wm.svelte.js'
   import { store } from '../lib/store.svelte.js'
+  import { appStore } from '../lib/apps.svelte.js'
+  import { appUrl } from '../lib/apps.js'
 
   let { onclose } = $props()
   let query = $state('')
   let sel = $state(0)
   let input = $state()
   const list = $derived(filterApps(query))
-  $effect(() => { input?.focus() })
+  $effect(() => { input?.focus(); appStore.refresh() })
+  const installed = $derived(appStore.installed.filter((a) => appUrl(a) && (!query.trim() || a.name.toLowerCase().includes(query.trim().toLowerCase()))))
   $effect(() => { query; sel = 0 })
 
   const launch = (k) => { wm.open(k); onclose() }
@@ -41,9 +44,18 @@
         </button>
       </li>
     {:else}
-      <li class="none">Aucune application ne correspond à « {query} ».</li>
+      {#if !installed.length}<li class="none">Aucune application ne correspond à « {query} ».</li>{/if}
     {/each}
   </ul>
+  {#if installed.length}
+    <h4>Apps installées <small>(s'ouvrent dans un nouvel onglet)</small></h4>
+    <ul class="web">
+      {#each installed as a (a.id)}
+        <li><a href={appUrl(a)} target="_blank" rel="noopener" onclick={onclose}>
+          <span class="tile" style:background={a.tint}><Icon name={a.icon} size={15} color="#fff" /></span>{a.name}</a></li>
+      {/each}
+    </ul>
+  {/if}
   <footer><span><kbd>Alt+F1</kbd> ce menu</span><span><kbd>Alt+F4</kbd> fermer la fenêtre</span></footer>
 </div>
 
@@ -66,6 +78,12 @@
   button span { display: flex; flex-direction: column; min-width: 0; }
   small { color: var(--muted); font-size: 12px; }
   .none { padding: 16px 8px; color: var(--muted); }
+  h4 { margin: 0; padding: 8px 14px 4px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--view); border-top: 1px solid var(--line); }
+  h4 small { font-weight: 400; }
+  .web { display: grid; grid-template-columns: 1fr 1fr; padding-top: 2px; }
+  .web a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid transparent; border-radius: 4px; color: inherit; text-decoration: none; }
+  .web a:hover, .web a:focus-visible { background: var(--accent-soft); border-color: var(--accent-line); outline: 0; }
+  .tile { width: 26px; height: 26px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; }
   footer { display: flex; gap: 18px; padding: 7px 12px; font-size: 11.5px; color: var(--muted); border-top: 1px solid var(--line); }
   kbd { font: inherit; padding: 0 4px; border: 1px solid var(--frame); border-radius: 3px; background: var(--view); color: var(--text); }
 </style>

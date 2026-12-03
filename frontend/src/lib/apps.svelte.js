@@ -1,0 +1,40 @@
+class StoreState {
+  apps = $state([])
+  enabled = $state(false)
+  loaded = $state(false)
+  error = $state('')
+  dataRoot = $state('')
+  #timer = null
+
+  async refresh() {
+    try {
+      const r = await fetch('/api/store')
+      if (!r.ok) throw new Error(r.status === 503 ? 'Docker ne répond pas.' : "Le centre d'apps ne répond pas.")
+      const d = await r.json()
+      this.apps = d.apps
+      this.enabled = d.enabled
+      this.dataRoot = d.data_root
+      this.error = ''
+    } catch (e) {
+      this.error = e.message === 'Failed to fetch' ? 'Le serveur homelab-ui ne répond pas.' : e.message
+    }
+    this.loaded = true
+    // Pendant une installation, on relit l'avancement toutes les 2 secondes.
+    clearTimeout(this.#timer)
+    if (this.apps.some((a) => a.job?.state === 'installing')) this.#timer = setTimeout(() => this.refresh(), 2000)
+  }
+
+  async post(id, action, body) {
+    const r = await fetch(`/api/store/${encodeURIComponent(id)}/${action}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const j = await r.json().catch(() => ({}))
+    await this.refresh()
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Requête refusée par le serveur.')
+    return j
+  }
+
+  get installed() { return this.apps.filter((a) => a.installed) }
+}
+
+export const appStore = new StoreState()

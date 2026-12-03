@@ -1,0 +1,31 @@
+import { expect, it } from 'vitest'
+import { appUrl, categories, filterApps, stateOf, validateInstall } from './apps.js'
+
+const kuma = { id: 'k', name: 'Uptime Kuma', category: 'Surveillance', summary: 'Surveille tes sites', installed: { state: 'running' }, web_port: 3001,
+               ports: [{ container: 3001 }] }
+const jelly = { id: 'j', name: 'Jellyfin', category: 'Multimédia', summary: 'Films', installed: null, ports: [{ container: 8096 }, { container: 7359 }] }
+
+it('catégories et filtres', () => {
+  expect(categories([kuma, jelly])).toEqual(['Toutes', 'Installées', 'Multimédia', 'Surveillance'])
+  expect(filterApps([kuma, jelly], 'Installées')).toEqual([kuma])
+  expect(filterApps([kuma, jelly], 'Toutes', 'film')).toEqual([jelly])
+})
+
+it("adresse de l'app installée", () => {
+  expect(appUrl(kuma, 'homelab')).toBe('http://homelab:3001/')
+  expect(appUrl(jelly, 'homelab')).toBeNull()
+})
+
+it("formulaire d'installation", () => {
+  expect(validateInstall(jelly, { 8096: 8096, 7359: 7359 }, 'jellyfin')).toEqual({})
+  const e = validateInstall(jelly, { 8096: 80, 7359: 7359 }, '../x')
+  expect(e[8096]).toMatch(/1024/)
+  expect(e.folder).toBeTruthy()
+  expect(validateInstall(jelly, { 8096: 9000, 7359: 9000 }, 'j')[7359]).toMatch(/Déjà/)
+})
+
+it('état affiché', () => {
+  expect(stateOf(kuma).tone).toBe('ok')
+  expect(stateOf(jelly)).toBeNull()
+  expect(stateOf({ ...jelly, job: { state: 'installing', step: 'Création du conteneur' } }).label).toBe('Création du conteneur')
+})

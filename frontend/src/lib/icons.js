@@ -21,6 +21,7 @@ export const ICONS = {
   image: 'M2.5 3h11v10h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5',
   file: 'M4 2h5l3 3v9H4zM9 2v3h3',
   chevron: 'm6 4 4 4-4 4',
+  store: 'M2.5 5.5h11l-1 8h-9zM5.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5',
   terminal: 'M3.8 2.8h8.4a2 2 0 0 1 2 2v6.4a2 2 0 0 1-2 2H3.8a2 2 0 0 1-2-2V4.8a2 2 0 0 1 2-2zM4.5 6.5l2 1.5-2 1.5M8 10h3.5',
 }
 

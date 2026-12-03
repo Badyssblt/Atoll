@@ -1,0 +1,37 @@
+// Centre d'apps : fonctions pures.
+export const appUrl = (app, host = location.hostname) => (app.web_port ? `http://${host}:${app.web_port}/` : null)
+
+export const CATEGORY_ALL = 'Toutes'
+export const CATEGORY_INSTALLED = 'Installées'
+
+export function categories(apps) {
+  return [CATEGORY_ALL, CATEGORY_INSTALLED, ...[...new Set(apps.map((a) => a.category))].sort((a, b) => a.localeCompare(b, 'fr'))]
+}
+
+export function filterApps(apps, category, query = '') {
+  const q = query.trim().toLowerCase()
+  return apps.filter((a) =>
+    (category === CATEGORY_ALL || (category === CATEGORY_INSTALLED ? a.installed : a.category === category)) &&
+    (!q || a.name.toLowerCase().includes(q) || a.summary.toLowerCase().includes(q)))
+}
+
+/** Vérifie le formulaire d'installation comme le fera le serveur, pour afficher l'erreur au bon champ. */
+export function validateInstall(app, ports, folder) {
+  const errors = {}
+  const seen = new Set()
+  for (const p of app.ports) {
+    const v = Number(ports[p.container])
+    if (!Number.isInteger(v) || v < 1024 || v > 65535) errors[p.container] = 'Entre 1024 et 65535'
+    else if (seen.has(v)) errors[p.container] = 'Déjà choisi pour un autre port'
+    seen.add(v)
+  }
+  if (!/^[a-z0-9][a-z0-9_-]{0,40}$/.test(folder)) errors.folder = 'Minuscules, chiffres, - et _ (41 caractères au plus)'
+  return errors
+}
+
+export function stateOf(app) {
+  if (app.job?.state === 'installing') return { label: app.job.step ?? 'Installation…', tone: '' }
+  if (app.job?.state === 'error') return { label: "L'installation a échoué", tone: 'bad' }
+  if (!app.installed) return null
+  return app.installed.state === 'running' ? { label: 'En marche', tone: 'ok' } : { label: 'Arrêtée', tone: '' }
+}

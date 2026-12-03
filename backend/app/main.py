@@ -17,6 +17,7 @@ from .monitor import SystemMonitor
 from .claude import ClaudeSessions
 from .claude_api import make_router as claude_router
 from .permissions import PermissionBroker
+from .store import AppStore, load_catalog, make_router as store_router
 
 DESTRUCTIVE = ("stop", "restart")
 
@@ -66,6 +67,9 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
     claude = claude or ClaudeSessions(settings.claude_home)
     broker = broker or PermissionBroker()
+    apps = AppStore(docker, load_catalog(settings.store_catalog), settings.store_data_root, settings.store_bind_ip)
+    app.state.store = apps
+    app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh))
     app.include_router(claude_router(claude, broker, tmux, audit, actor_of, settings.read_only,
                                      settings.hook_token, settings.hook_wait))
 

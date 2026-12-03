@@ -9,6 +9,7 @@ class ServicesStore {
   readOnly = $state(false)
   pending = $state({}) // nom → action en cours
   toasts = $state([])
+  history = $state([]) // dernières notifications, pour le centre de notifications du panneau
   #es = null
 
   apply(snap) {
@@ -41,6 +42,7 @@ class ServicesStore {
   toast(text, tone = 'ok') {
     const id = crypto.randomUUID()
     this.toasts = [...this.toasts, { id, text, tone }]
+    this.history = [{ id, text, tone, at: new Date() }, ...this.history].slice(0, 20)
     setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), tone === 'ok' ? 4000 : 8000)
   }
 

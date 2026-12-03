@@ -1,10 +1,11 @@
 """Faux docker-socket-proxy pour développer sans Docker : python dev/fake_docker.py"""
 import asyncio
+import json
 import random
 import struct
 from datetime import datetime, timezone
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import Response, StreamingResponse
 
 app = FastAPI()
@@ -22,7 +23,34 @@ STATE = {c[0]: c[2] for c in C}
 
 def key(cid: str) -> str:
     """Docker accepte le nom ou l'identifiant."""
-    return next(c[0] for c in C if cid == c[1] or cid[0] == c[0] and len(cid) > 12)
+    return next(c[0] for c in C if cid == c[1] or cid[0] == c[0] and len(cid) >= 12)
+
+
+@app.post("/images/create")
+async def pull(fromImage: str, tag: str = "latest"):
+    async def gen():
+        for step in ("Pulling from " + fromImage, "Pulling fs layer", "Downloading", "Extracting", "Download complete"):
+            yield json.dumps({"status": step}) + "\n"
+            await asyncio.sleep(0.7)
+    return StreamingResponse(gen(), media_type="application/json")
+
+
+@app.post("/containers/create")
+async def create(name: str, request: Request):
+    body = await request.json()
+    cid = next(x for x in "ghijklmnopqrstuvwxyz" if x not in STATE)
+    ports = [int(v[0]["HostPort"]) for v in body["HostConfig"]["PortBindings"].values()]
+    C.append((cid, name, "created", body["Labels"], ports, None, 0))
+    STATE[cid] = "created"
+    return {"Id": cid * 64}
+
+
+@app.delete("/containers/{cid}")
+def delete(cid: str):
+    k = key(cid)
+    C[:] = [c for c in C if c[0] != k]
+    STATE.pop(k, None)
+    return Response(status_code=204)
 
 
 @app.post("/containers/{cid}/{action}")

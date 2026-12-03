@@ -8,6 +8,8 @@ Chaque action est dans une liste blanche et inscrite au journal d'audit.
 - [x] **Phase 3** : moniteur serveur (CPU, RAM, GPU via nvidia-smi, températures hwmon, disques, historique ~4 min).
 - [x] **Phase 4** : explorateur du dossier partagé (aperçu images et texte, téléchargement, envoi) et terminal web relié aux sessions tmux.
 - [x] **Phase 5** : sessions Claude Code en direct (transcripts en lecture seule, fichiers lus/modifiés, commandes, tests), envoi de messages via tmux, mode affiché et demandes de permission (Autoriser / Refuser) via un hook `PermissionRequest`.
+- [x] **Interface bureau** : fenêtres façon KDE Plasma, panneau (aperçus au survol, menu clic droit, épingler et réordonner, état et notifications, calendrier, afficher le bureau), lanceur, version téléphone.
+- [x] **Centre d'apps** : catalogue relu (`backend/app/catalog.json`), installation et désinstallation (données conservées), apps installées dans le lanceur.
 - [ ] Phase 6 : revue Forgejo (branches `claude/*`, diff, état des tests, Fusionner / Rejeter / Commenter).
 - [ ] Phase 7 : centre de notifications (demandes de Claude, alertes Docker, Tailscale, sauvegardes).
 
@@ -52,3 +54,12 @@ Non vérifié sur une vraie installation (testé seulement avec des fausses donn
 - ce que fait Claude Code quand le hook échoue ou dépasse son délai (la doc ne le précise pas ; on suppose qu'il affiche sa demande habituelle) ;
 - « Changer de mode » envoie Maj+Tab ; le raccourci et l'ordre des modes dépendent de la version ;
 - le format des transcripts n'est pas une interface documentée : il peut changer.
+
+## Centre d'apps
+
+- N'installe que les apps de `backend/app/catalog.json`. Pour en ajouter une : y ajouter un modèle (image, ports, dossiers, variables), le relire, commiter. Le catalogue est vérifié au démarrage.
+- L'utilisateur choisit seulement les ports (1024 à 65535, libres) et le nom du dossier de données, rangé sous `STORE_DATA_ROOT`.
+- Conteneurs créés sans mode privilégié, avec `no-new-privileges`, ports publiés sur `STORE_BIND_IP` uniquement, étiquette `homelab-ui.store`. La désinstallation ne touche qu'aux conteneurs portant cette étiquette.
+- Conséquence assumée : docker-socket-proxy laisse passer les écritures sur /containers et /images (POST=1, IMAGES=1). La liste blanche de homelab-ui reste la barrière.
+
+Non vérifié sur une vraie installation (testé avec un faux Docker) : le téléchargement des images (noms et étiquettes du catalogue), la création réelle des conteneurs, le comportement de chaque app au premier lancement.

@@ -18,6 +18,7 @@
   import Claude from './apps/Claude.svelte'
   import Logs from './apps/Logs.svelte'
   import Preview from './apps/Preview.svelte'
+  import Store from './apps/Store.svelte'
 
   let ask = $state(null)
   const doConfirm = () => { const { service, action } = ask; ask = null; store.run(service.name, action, true) }
@@ -40,6 +41,7 @@
   {:else if win.app === 'terminal'}<Terminal />
   {:else if win.app === 'claude'}<Claude />
   {:else if win.app === 'logs'}<Logs name={win.props.name} />
+  {:else if win.app === 'store'}<Store />
   {:else if win.app === 'apercu'}<Preview path={win.props.path} entry={win.props.entry} />
   {/if}
 {/snippet}

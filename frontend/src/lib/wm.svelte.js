@@ -1,11 +1,14 @@
-import { APPS, clampRect, place, PANEL_H, taskAction, topWindow } from './wm.js'
+import { APPS, LAUNCHABLE, clampRect, place, PANEL_H, taskAction, topWindow } from './wm.js'
 
 const KEY = 'homelab.windows.v1'
+const PINS = 'homelab.pinned.v1'
 
 class WindowManager {
   windows = $state([]) // { id, app, props, x, y, w, h, z, min, max }
   vw = $state(innerWidth)
   vh = $state(innerHeight)
+  pinned = $state(LAUNCHABLE)
+  #peek = null // fenêtres cachées par « Afficher le bureau »
   #z = 1
 
   constructor() {
@@ -14,6 +17,10 @@ class WindowManager {
       this.windows = saved.filter((w) => APPS[w.app]).map((w) => ({ ...w, ...clampRect(w, this.vw, this.vh) }))
       this.#z = Math.max(1, ...this.windows.map((w) => w.z)) + 1
     } catch { this.windows = [] }
+    try {
+      const p = JSON.parse(localStorage.getItem(PINS) ?? 'null')
+      if (Array.isArray(p)) this.pinned = p.filter((k) => LAUNCHABLE.includes(k))
+    } catch { /* garder l'ordre par défaut */ }
     addEventListener('resize', () => {
       this.vw = innerWidth
       this.vh = innerHeight
@@ -80,6 +87,33 @@ class WindowManager {
     else if (act === 'minimize') this.minimize(app)
     else this.focus(app)
   }
+
+  togglePin(app) {
+    this.pinned = this.pinned.includes(app) ? this.pinned.filter((k) => k !== app) : [...this.pinned, app]
+    localStorage.setItem(PINS, JSON.stringify(this.pinned))
+  }
+
+  movePin(app, to) {
+    const list = this.pinned.filter((k) => k !== app)
+    list.splice(Math.max(0, Math.min(to, list.length)), 0, app)
+    this.pinned = list
+    localStorage.setItem(PINS, JSON.stringify(this.pinned))
+  }
+
+  /** « Afficher le bureau » : réduit tout, puis restaure les mêmes fenêtres au clic suivant. */
+  toggleDesktop() {
+    const shown = this.windows.filter((w) => !w.min)
+    if (shown.length) {
+      this.#peek = shown.map((w) => w.id)
+      for (const w of shown) w.min = true
+    } else if (this.#peek) {
+      for (const w of this.windows) if (this.#peek.includes(w.id)) w.min = false
+      this.#peek = null
+    }
+    this.save()
+  }
+
+  get desktopShown() { return this.windows.length > 0 && this.windows.every((w) => w.min) }
 
   home() {
     for (const w of this.windows) w.min = true
