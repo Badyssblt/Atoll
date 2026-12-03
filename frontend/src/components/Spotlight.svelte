@@ -1,6 +1,7 @@
 <script>
   import AppIcon from './AppIcon.svelte'
   import Icon from './Icon.svelte'
+  import CatalogIcon from './CatalogIcon.svelte'
   import { APPS, filterApps } from '../lib/wm.js'
   import { wm } from '../lib/wm.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
@@ -23,7 +24,7 @@
       out.push({ kind: 'svc', key: 's' + s.name, label: s.name, sub: `Service · ${s.state === 'running' ? 'en marche' : 'arrêté'} · ouvrir les journaux`,
                  run: () => wm.open('logs', { name: s.name, title: `Journaux : ${s.name}` }, 'logs:' + s.name) })
     for (const a of appStore.installed.filter((a) => appUrl(a) && a.name.toLowerCase().includes(q)))
-      out.push({ kind: 'web', key: 'w' + a.id, label: a.name, sub: 'App installée · nouvel onglet', run: () => window.open(appUrl(a), '_blank', 'noopener'), tint: a.tint, icon: a.icon })
+      out.push({ kind: 'web', key: 'w' + a.id, label: a.name, sub: 'App installée · nouvel onglet', run: () => window.open(appUrl(a), '_blank', 'noopener'), app: a })
     return out
   })
   const go = (r) => { shell.spotlight = false; r.run() }
@@ -49,7 +50,7 @@
           <button class:sel={i === sel} onclick={() => go(r)} onpointerenter={() => (sel = i)}>
             {#if r.kind === 'app'}<AppIcon app={r.key} size={28} />
             {:else if r.kind === 'svc'}<span class="tile" style:background="#5d656d"><Icon name="layers" size={15} color="#fff" /></span>
-            {:else}<span class="tile" style:background={r.tint}><Icon name={r.icon} size={15} color="#fff" /></span>{/if}
+            {:else}<CatalogIcon app={r.app} size={28} />{/if}
             <span class="t"><b>{r.label}</b><small>{r.sub}</small></span>
           </button>
         </li>

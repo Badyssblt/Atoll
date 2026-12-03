@@ -1,5 +1,6 @@
 <script>
   import Icon from '../components/Icon.svelte'
+  import CatalogIcon from '../components/CatalogIcon.svelte'
   import { appStore as s } from '../lib/apps.svelte.js'
   import { store } from '../lib/store.svelte.js'
   import { appUrl, categories, filterApps, stateOf, validateInstall, CATEGORY_ALL } from '../lib/apps.js'
@@ -53,9 +54,7 @@
 </script>
 
 {#snippet tile(a, size)}
-  <span class="tile" style:background={a.tint} style:width="{size}px" style:height="{size}px" style:border-radius="{Math.round(size / 5)}px">
-    <Icon name={a.icon} size={Math.round(size * 0.55)} color="#fff" />
-  </span>
+  <CatalogIcon app={a} {size} />
 {/snippet}
 
 <div class="app">

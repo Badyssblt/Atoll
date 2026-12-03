@@ -119,9 +119,8 @@
   .it { position: relative; flex: none; width: 52px; height: 52px; padding: 0; border: 0; background: transparent; cursor: default;
         transform: scale(var(--s)); transform-origin: 50% 100%; transition: transform .09s ease-out; }
   .it.mini { width: 46px; height: 46px; }
-  .it :global(.ai) { box-shadow: 0 2px 5px rgba(0,0,0,.28); border-radius: 23% !important; }
   .it.drop { box-shadow: -3px 0 0 var(--accent); }
-  .it:active :global(.ai) { filter: brightness(.82); }
+  .it:active :global(.ai) { filter: brightness(.8); }
   .it:focus-visible { outline-offset: 2px; }
   .sep { align-self: stretch; width: 1px; margin: 4px 3px; background: rgba(0,0,0,.2); }
   .run { position: absolute; left: 50%; bottom: -5px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: rgba(0,0,0,.65); }

@@ -1,6 +1,7 @@
 <script>
   import AppIcon from './AppIcon.svelte'
   import Icon from './Icon.svelte'
+  import CatalogIcon from './CatalogIcon.svelte'
   import { APPS, filterApps } from '../lib/wm.js'
   import { wm } from '../lib/wm.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
@@ -31,7 +32,7 @@
     {/each}
     {#each web as a (a.id)}
       <li><a href={appUrl(a)} target="_blank" rel="noopener" onclick={() => (shell.launchpad = false)} title="S'ouvre dans un nouvel onglet">
-        <span class="tile" style:background={a.tint}><Icon name={a.icon} size={44} color="#fff" /></span><span>{a.name}</span></a></li>
+        <CatalogIcon app={a} size={84} /><span>{a.name}</span></a></li>
     {/each}
   </ul>
   {#if !list.length && !web.length}<p class="none">Aucune application ne correspond à « {query} ».</p>{/if}
@@ -53,7 +54,5 @@
   .grid button, .grid a { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; border: 0; background: transparent;
                           color: #fff; text-decoration: none; cursor: default; }
   .grid span:last-child { font-size: 13px; text-shadow: 0 1px 3px rgba(0,0,0,.5); text-align: center; }
-  .tile { width: 84px; height: 84px; border-radius: 23%; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
-  .grid :global(.ai) { box-shadow: 0 3px 8px rgba(0,0,0,.3); border-radius: 23% !important; }
   .none { color: rgba(255,255,255,.8); }
 </style>
