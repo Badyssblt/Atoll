@@ -93,3 +93,26 @@ describe('archives et nouveaux fichiers', () => {
   })
   it('url de téléchargement zip', () => expect(zipUrl('a b/é')).toBe('/api/files/download-zip?path=a%20b%2F%C3%A9'))
 })
+
+import { shareUrl, shareState, downloadsText, trashDaysLeft, SHARE_DURATIONS } from './files.js'
+describe('corbeille et partage', () => {
+  it('construit l’adresse du lien', () => {
+    expect(shareUrl('https://atoll.ts.net/', 'abc')).toBe('https://atoll.ts.net/s/abc')
+  })
+  it('décrit l’état d’un lien', () => {
+    const now = 1000000
+    expect(shareState({ expired: true }, now).label).toBe('Expiré')
+    expect(shareState({ exhausted: true }, now).label).toBe('Limite atteinte')
+    expect(shareState({ expires_at: now + 600 }, now).label).toBe('Expire dans moins d’1 h')
+    expect(shareState({ expires_at: now + 5 * 3600 }, now).label).toBe('Expire dans 5 h')
+    expect(shareState({ expires_at: now + 5 * 86400 }, now).label).toBe('Expire dans 5 jours')
+    expect(shareState({ expires_at: null }, now).tone).toBe('warn')
+  })
+  it('compte les téléchargements et les jours restants', () => {
+    expect(downloadsText({ downloads: 3, max_dl: 10 })).toBe('3 / 10')
+    expect(downloadsText({ downloads: 3, max_dl: null })).toBe('3')
+    expect(trashDaysLeft({ deleted_at: 0 }, 30, 10 * 86400)).toBe(20)
+    expect(trashDaysLeft({ deleted_at: 0 }, 30, 99 * 86400)).toBe(0)
+    expect(SHARE_DURATIONS.at(-1).hours).toBeNull()
+  })
+})

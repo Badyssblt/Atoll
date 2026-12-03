@@ -3,7 +3,7 @@
   import Icon from '../components/Icon.svelte'
   import { store } from '../lib/store.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
-  import { crumbs, join, contentUrl, entryKind, extOf, formatDate, uploadFile, postJson, sortEntries, freeName, isZip, zipUrl, SORTS, KIND_LABEL } from '../lib/files.js'
+  import { crumbs, join, contentUrl, entryKind, extOf, formatDate, uploadFile, postJson, sortEntries, freeName, isZip, zipUrl, SORTS, KIND_LABEL, SHARE_DURATIONS, shareUrl, shareState, downloadsText, trashDaysLeft } from '../lib/files.js'
   import { session } from '../lib/auth.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
   import { formatSize } from '../lib/format.js'
@@ -39,6 +39,32 @@
   let renameValue = $state('')
   const touch = matchMedia('(pointer: coarse)').matches
 
+  // Vues spéciales : corbeille et liens partagés (remplacent la liste du dossier tant qu'on n'ouvre pas un dossier).
+  let special = $state(null)    // 'trash' | 'shares' | null
+  let trash = $state(null)      // { items, days, total }
+  let links = $state(null)      // liste des liens de partage
+  let tsel = $state(null)       // id de l'élément de la corbeille ou jeton du lien sélectionné
+  async function openSpecial(kind) {
+    special = kind
+    tsel = null
+    menu = null
+    query = ''
+    await loadSpecial()
+  }
+  async function loadSpecial() {
+    try {
+      const r = await fetch(special === 'trash' ? '/api/trash' : '/api/shares')
+      if (!r.ok) throw new Error(r.status === 403 ? 'Réservé à l’administrateur.' : 'Lecture impossible.')
+      const j = await r.json()
+      if (special === 'trash') trash = j
+      else links = j.items
+      error = null
+    } catch (e) { error = errText(e) }
+  }
+  const trashSel = $derived(trash?.items.find((i) => i.id === tsel) ?? null)
+  const linkSel = $derived(links?.find((l) => l.token === tsel) ?? null)
+  const canShare = $derived(!session.enabled || !!session.admin)
+
   // Arbre de la barre latérale : sous-dossiers chargés à la demande, mémorisés par chemin.
   let kids = $state({})     // chemin → contenu du dossier (dossiers puis fichiers)
   let expanded = $state({}) // chemin → déplié ?
@@ -67,6 +93,7 @@
       const r = await fetch(`/api/files?path=${encodeURIComponent(p)}`)
       if (!r.ok) throw new Error(r.status === 404 ? 'Ce dossier n’existe plus.' : (await r.json().catch(() => ({}))).detail ?? 'Accès refusé à ce dossier.')
       const next = await r.json()
+      special = null
       if (remember && data && next.path !== path) back = [...back.slice(-30), path]
       if (next.path !== path) query = ''
       data = next
@@ -143,7 +170,7 @@
   // ---- Clavier ----
   const cols = () => (view === 'icons' ? Math.max(1, getComputedStyle(viewEl.querySelector('.grid')).gridTemplateColumns.split(' ').length) : 1)
   function keys(ev) {
-    if (renaming) return
+    if (renaming || special) return
     const mod = ev.ctrlKey || ev.metaKey
     const i = entries.findIndex((e) => e.name === sel)
     const move = (d) => {
@@ -164,7 +191,8 @@
     else if (mod && ev.key.toLowerCase() === 'd' && selection.length && canEdit) { ev.preventDefault(); duplicate(selection, path) }
     else if (ev.key === 'Enter' && selected && picked.length === 1) canEdit ? startRename(selected.name) : open(selected)
     else if (ev.key === 'F2' && selected && canEdit) startRename(selected.name)
-    else if ((ev.key === 'Delete' || (mod && ev.key === 'Backspace')) && selection.length && canEdit) askDelete(selection[0], path, selection)
+    else if (ev.key === 'Delete' && ev.shiftKey && selection.length && canEdit) askDelete(selection[0], path, selection)
+    else if ((ev.key === 'Delete' || (mod && ev.key === 'Backspace')) && selection.length && canEdit) toTrash(selection, path)
     else if (ev.key === 'Backspace' && data?.parent != null) load(data.parent)
     else if (ev.key === ' ' && selected && !selected.dir) { ev.preventDefault(); open(selected) }
     else if (ev.key === 'Escape') { sel = null; menu = null }
@@ -388,6 +416,70 @@
   }
   const focusOnMount = (node) => { node.focus() }
 
+  // ---- Corbeille : suppression récupérable ----
+  async function toTrash(list, parent) {
+    if (!list.length) return
+    menu = null
+    let ok = 0
+    for (const e of list) {
+      try {
+        await postJson('/api/files/trash', { path: join(parent, e.name) })
+        ok++
+      } catch (err) {
+        store.toast(`${e.name} : ${errText(err)}`, 'err')
+      }
+    }
+    if (ok) store.toast(ok === 1 ? `« ${list[0].name} » placé dans la corbeille` : `${ok} éléments placés dans la corbeille`)
+    const gone = list.some((en) => { const f = join(parent, en.name); return path === f || path.startsWith(f + '/') })
+    await load(gone ? parent : path, false)
+    touched(parent)
+  }
+  async function restoreItem(item) {
+    try {
+      const r = await postJson(`/api/trash/${item.id}/restore`, {})
+      store.toast(`« ${item.name} » restauré dans /${r.path.split('/').slice(0, -1).join('/')}`)
+      tsel = null
+      kids = {}
+      await loadSpecial()
+    } catch (err) { store.toast(`Restauration impossible : ${errText(err)}`, 'err') }
+  }
+
+  // ---- Liens de partage ----
+  let sdlg = $state()
+  let share = $state(null) // { path, name, dir, hours, password, maxdl, link, error, busy }
+  function askShare(e, parent) {
+    menu = null
+    share = { path: join(parent, e.name), name: e.name, dir: e.dir, hours: 168, password: '', maxdl: '', link: null, error: '', busy: false, copied: false }
+    sdlg.showModal()
+  }
+  const closeShare = () => { sdlg.close(); share = null }
+  async function createShare(ev) {
+    ev.preventDefault()
+    if (share.link) return closeShare()
+    const body = { path: share.path, hours: share.hours }
+    if (share.password) body.password = share.password
+    if (share.maxdl !== '' && share.maxdl !== null) body.max_downloads = Number(share.maxdl)
+    share.busy = true
+    share.error = ''
+    try {
+      const j = await postJson('/api/shares', body)
+      share.link = shareUrl(location.origin, j.token)
+      if (special === 'shares') loadSpecial()
+    } catch (err) { share.error = errText(err) } finally { share.busy = false }
+  }
+  async function copyText(text, what = 'Lien copié') {
+    try { await navigator.clipboard.writeText(text); store.toast(what) } catch { store.toast('Copie impossible dans ce navigateur', 'err') }
+  }
+  async function revoke(l) {
+    try {
+      const r = await fetch(`/api/shares/${l.token}`, { method: 'DELETE' })
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? 'Révocation refusée.')
+      store.toast('Lien révoqué')
+      tsel = null
+      await loadSpecial()
+    } catch (err) { store.toast(errText(err), 'err') }
+  }
+
   // ---- Supprimer / informations (boîte de dialogue) ----
   let dlg = $state()
   let action = $state(null) // { kind: 'delete' | 'info', entry, recursive? }
@@ -406,6 +498,17 @@
     if (action.kind === 'info') return closeDlg()
     busy = true
     formError = ''
+    if (action.kind === 'purge' || action.kind === 'empty') {
+      try {
+        if (action.kind === 'purge') await postJson(`/api/trash/${action.entry.id}/purge`, { confirm: true })
+        else await postJson('/api/trash/empty', { confirm: true })
+        store.toast(action.kind === 'purge' ? `« ${action.entry.name} » supprimé définitivement` : 'Corbeille vidée')
+        closeDlg()
+        tsel = null
+        await loadSpecial()
+      } catch (err) { formError = errText(err) } finally { busy = false }
+      return
+    }
     const list = [...action.entries], parent = action.parent
     let done = 0
     try {
@@ -432,6 +535,7 @@
   function context(ev, entry, parent = path, full = entry ? join(path, entry.name) : path) {
     ev.preventDefault()
     ev.stopPropagation()
+    if (special && parent === path) return // pas de menu de dossier dans la corbeille ni dans les liens
     if (renaming) commitRename()
     let multi = null
     if (parent === path) {
@@ -536,6 +640,11 @@
           {@render node(p.path, { name: p.name, dir: true }, 0, null)}
         {/each}
       </div>
+      {#if data?.writable && canShare}
+        <h3>Autres</h3>
+        <button class="spec" class:on={special === 'trash'} onclick={() => openSpecial('trash')}><Icon name="trash" size={14} /> Corbeille{#if trash?.items.length} <span class="cnt">{trash.items.length}</span>{/if}</button>
+        <button class="spec" class:on={special === 'shares'} onclick={() => openSpecial('shares')}><Icon name="link" size={14} /> Liens partagés</button>
+      {/if}
       {#if session.enabled && !session.admin}
         <p class="note">Session invitée.<br><button class="link" onclick={() => (shell.login = true)}>Se connecter</button> pour parcourir tout le disque.</p>
       {/if}
@@ -545,7 +654,56 @@
     <div class="view" bind:this={viewEl} tabindex="0" onkeydown={keys} role="grid" aria-label="Contenu du dossier"
          onclick={() => { sel = null; menu = null }}
          oncontextmenu={(e) => context(e, null)}>
-      {#if !data && !error}
+      {#if special === 'trash'}
+        <div class="sbar">
+          <b>Corbeille</b><span class="mut">{trash ? `${trash.items.length} élément${trash.items.length > 1 ? 's' : ''} · ${formatSize(trash.total)} · purge automatique après ${trash.days} jours` : ''}</span><span class="grow"></span>
+          <button class="btn" disabled={!trashSel} onclick={() => restoreItem(trashSel)}>Restaurer</button>
+          <button class="btn" disabled={!trashSel} onclick={() => { action = { kind: 'purge', entry: trashSel, entries: [trashSel], parent: '' }; formError = ''; dlg.showModal() }}>Supprimer définitivement…</button>
+          <button class="btn" disabled={!trash?.items.length} onclick={() => { action = { kind: 'empty', entry: {}, entries: [], parent: '' }; formError = ''; dlg.showModal() }}>Vider…</button>
+        </div>
+        {#if !trash}<p class="hint">Lecture de la corbeille…</p>
+        {:else if !trash.items.length}<p class="hint">La corbeille est vide.</p>
+        {:else}
+          <table class="res">
+            <thead><tr><th>Nom</th><th class="loc">Emplacement d’origine</th><th class="num">Taille</th><th class="date">Supprimé</th><th class="num">Reste</th></tr></thead>
+            <tbody>
+              {#each trash.items as it (it.id)}
+                <tr class:sel={tsel === it.id} aria-selected={tsel === it.id} onclick={(ev) => { ev.stopPropagation(); tsel = it.id }} ondblclick={() => restoreItem(it)}>
+                  <td class="name"><span class="ic {it.dir ? 'dir' : 'file'}"><Icon name={it.dir ? 'folder' : 'file'} size={16} /></span>{it.name}</td>
+                  <td class="loc" title={'/' + it.parent}>{'/' + it.parent}</td>
+                  <td class="num">{formatSize(it.size)}</td>
+                  <td class="date">{formatDate(it.deleted_at * 1000)}</td>
+                  <td class="num">{trashDaysLeft(it, trash.days)} j</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      {:else if special === 'shares'}
+        <div class="sbar">
+          <b>Liens partagés</b><span class="mut">Toute personne ayant le lien (et le mot de passe, s’il y en a un) peut télécharger.</span><span class="grow"></span>
+          <button class="btn" disabled={!linkSel} onclick={() => copyText(shareUrl(location.origin, linkSel.token))}>Copier le lien</button>
+          <button class="btn danger" disabled={!linkSel} onclick={() => revoke(linkSel)}>Révoquer</button>
+        </div>
+        {#if !links}<p class="hint">Lecture des liens…</p>
+        {:else if !links.length}<p class="hint">Aucun lien. Clic droit sur un fichier ou un dossier → « Partager par lien… ».</p>
+        {:else}
+          <table class="res">
+            <thead><tr><th>Élément</th><th>État</th><th class="num">Téléchargements</th><th class="date">Créé</th></tr></thead>
+            <tbody>
+              {#each links as l (l.token)}
+                {@const st = shareState(l)}
+                <tr class:sel={tsel === l.token} aria-selected={tsel === l.token} onclick={(ev) => { ev.stopPropagation(); tsel = l.token }}>
+                  <td class="name"><span class="ic {l.dir ? 'dir' : 'file'}"><Icon name={l.dir ? 'folder' : 'file'} size={16} /></span>{l.name}<small class="sm">/{l.path}</small></td>
+                  <td><span class="pill {st.tone}">{st.label}</span>{#if l.protected} <span class="pill">Mot de passe</span>{/if}</td>
+                  <td class="num">{downloadsText(l)}</td>
+                  <td class="date">{formatDate(l.created_at * 1000)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      {:else if !data && !error}
         <p class="hint">Lecture du dossier…</p>
       {:else if query.trim()}
         {#if searching && !found}
@@ -683,7 +841,8 @@
         <button role="menuitem" onclick={pick((m) => setClip('copy', m.multi, m.parent))}>Copier</button>
         <button role="menuitem" disabled={!rw} onclick={pick((m) => setClip('cut', m.multi, m.parent))}>Couper</button>
         <hr>
-        <button role="menuitem" disabled={!rw} onclick={() => ask('delete', en, par, many)}>Supprimer {many.length} éléments…</button>
+        <button role="menuitem" disabled={!rw} onclick={pick((m) => toTrash(m.multi, m.parent))}>Placer {many.length} éléments dans la corbeille</button>
+        <button role="menuitem" disabled={!rw} onclick={() => ask('delete', en, par, many)}>Supprimer définitivement…</button>
       {:else if en}
         {@const rw = par !== null && canIn(par)}
         <button role="menuitem" onclick={pick((m) => openAt(m.entry, m.full))}>Ouvrir</button>
@@ -703,8 +862,10 @@
         <button role="menuitem" disabled={par === null} onclick={pick((m) => setClip('copy', [m.entry], m.parent))}>Copier</button>
         <button role="menuitem" disabled={!rw} onclick={pick((m) => setClip('cut', [m.entry], m.parent))}>Couper</button>
         <hr>
-        <button role="menuitem" disabled={!rw} onclick={() => askDelete(en, par)}>Supprimer…</button>
+        <button role="menuitem" disabled={!rw} onclick={pick((m) => toTrash([m.entry], m.parent))}>Placer dans la corbeille</button>
+        <button role="menuitem" disabled={!rw} onclick={() => askDelete(en, par)}>Supprimer définitivement…</button>
         <hr>
+        <button role="menuitem" disabled={par === null || !canShare} onclick={pick((m) => askShare(m.entry, m.parent))}>Partager par lien…</button>
         <button role="menuitem" disabled={par === null} onclick={() => ask('info', en, par)}>Lire les informations</button>
         <button role="menuitem" onclick={pick((m) => copyPath(m.full))}>Copier le chemin</button>
         {#if par !== null && (par !== path || query.trim())}<button role="menuitem" onclick={pick((m) => reveal(m.entry, m.parent))}>Afficher dans le dossier</button>{/if}
@@ -731,13 +892,40 @@
     </div>
   {/if}
 
+  <dialog bind:this={sdlg} oncancel={() => (share = null)} aria-labelledby="sh-title" class="sharedlg">
+    {#if share}
+      <form onsubmit={createShare}>
+        <h2 id="sh-title">Partager « {share.name} »</h2>
+        {#if share.link}
+          <p class="sub">Lien créé. Il fonctionne pour toute personne qui peut joindre ce serveur{share.password ? ', avec le mot de passe choisi' : ''}.</p>
+          <input class="field" readonly value={share.link} aria-label="Lien de partage" onfocus={(e) => e.currentTarget.select()}>
+          <div class="row"><button type="button" class="btn" onclick={() => copyText(share.link)}>Copier le lien</button><button class="btn primary">Terminé</button></div>
+        {:else}
+          <p class="sub">{share.dir ? 'Le dossier sera téléchargé en .zip.' : 'Le fichier sera téléchargeable.'} Chaque lien est révocable et inscrit au journal d'audit.</p>
+          <label>Valable
+            <select class="field" bind:value={share.hours}>{#each SHARE_DURATIONS as d}<option value={d.hours}>{d.label}</option>{/each}</select></label>
+          <label>Mot de passe (facultatif)
+            <input class="field" type="password" bind:value={share.password} autocomplete="new-password" maxlength="200"></label>
+          <label>Limite de téléchargements (facultatif)
+            <input class="field" type="number" min="1" max="100000" bind:value={share.maxdl} placeholder="Illimité"></label>
+          {#if share.error}<p class="err" role="alert">{share.error}</p>{/if}
+          <div class="row"><button type="button" class="btn" onclick={closeShare}>Annuler</button><button class="btn primary" disabled={share.busy}>Créer le lien</button></div>
+        {/if}
+      </form>
+    {/if}
+  </dialog>
+
   <dialog bind:this={dlg} oncancel={() => (action = null)} aria-labelledby="fa-title">
     {#if action}
       <form onsubmit={run}>
         {#if action.kind === 'delete'}
           <svg width="52" height="52" viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="4" width="48" height="48" rx="12" fill="#ff453a"/><path d="M19 21h18M24 21v-3h8v3M21 21l1 17h12l1-17" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <h2 id="fa-title">{action.entries.length > 1 ? `Supprimer ${action.entries.length} éléments ?` : `Supprimer « ${action.entry.name} » ?`}</h2>
-          <p class="sub">{#if action.recursive}Un dossier n'est pas vide : tout son contenu sera supprimé.{:else}{action.entries.length > 1 ? 'Les éléments seront supprimés' : 'L\'élément sera supprimé'} définitivement : il n'y a pas de corbeille.{/if} L'action est inscrite au journal d'audit.</p>
+          <p class="sub">{#if action.recursive}Un dossier n'est pas vide : tout son contenu sera supprimé.{:else}{action.entries.length > 1 ? 'Les éléments seront supprimés' : 'L\'élément sera supprimé'} définitivement, sans passer par la corbeille.{/if} L'action est inscrite au journal d'audit.</p>
+        {:else if action.kind === 'purge' || action.kind === 'empty'}
+          <svg width="52" height="52" viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="4" width="48" height="48" rx="12" fill="#ff453a"/><path d="M19 21h18M24 21v-3h8v3M21 21l1 17h12l1-17" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <h2 id="fa-title">{action.kind === 'purge' ? `Supprimer « ${action.entry.name} » définitivement ?` : 'Vider la corbeille ?'}</h2>
+          <p class="sub">{action.kind === 'purge' ? 'L\'élément' : `Les ${trash?.items.length ?? 0} éléments`} sera{action.kind === 'purge' ? '' : 'ont'} supprimé{action.kind === 'purge' ? '' : 's'} sans retour possible. L'action est inscrite au journal d'audit.</p>
         {:else}
           <h2 id="fa-title">{action.entry.name}</h2>
           <dl class="info">
@@ -749,9 +937,9 @@
         {/if}
         {#if formError}<p class="err" role="alert">{formError}</p>{/if}
         <div class="row">
-          {#if action.kind === 'delete'}<button type="button" class="btn" onclick={closeDlg}>Annuler</button>{/if}
-          <button class="btn" class:primary={action.kind === 'info'} class:danger={action.kind === 'delete'} disabled={busy}>
-            {action.kind === 'info' ? 'OK' : action.recursive ? 'Tout supprimer' : 'Supprimer'}
+          {#if action.kind !== 'info'}<button type="button" class="btn" onclick={closeDlg}>Annuler</button>{/if}
+          <button class="btn" class:primary={action.kind === 'info'} class:danger={action.kind !== 'info'} disabled={busy}>
+            {action.kind === 'info' ? 'OK' : action.kind === 'empty' ? 'Vider' : action.recursive ? 'Tout supprimer' : 'Supprimer'}
           </button>
         </div>
       </form>
@@ -866,5 +1054,15 @@
   .err { color: var(--bad); }
   .drop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent);
           background: rgba(47,125,225,.12); color: #1d5fae; font-weight: 600; pointer-events: none; z-index: 50; }
+  .spec { display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: transparent; padding: 4px 8px; border-radius: 6px; cursor: default; font: inherit; text-align: left; color: inherit; }
+  .spec:hover { background: rgba(0,0,0,.05); } .spec.on { background: rgba(0,0,0,.1); }
+  .cnt { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .sbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
+  .sbar .btn { height: 24px; } .sbar .mut { color: var(--muted); font-size: 12px; }
+  .sm { display: block; font-size: 11px; color: var(--muted); } tr.sel .sm { color: #fff; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: #eceef1; color: var(--text); }
+  .pill.ok { background: #dff3e5; color: #17683a; } .pill.warn { background: #fdf0d3; color: #8a5a00; }
+  dialog.sharedlg { width: min(360px, calc(100vw - 24px)); } dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  dialog .field { height: 28px; }
   @media (max-width: 767px) { .places { display: none; } th.date, td.date { display: none; } td { height: 44px; } .search .field { width: 100px; } }
 </style>

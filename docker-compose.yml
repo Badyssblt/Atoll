@@ -44,6 +44,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       FILES_HOST_ROOT: /host/root
       FILES_SHARE_PATH: ${SHARE_HOST_PATH:-}   # chemin du dossier partagé SUR L'HÔTE (raccourci dans Fichiers)
+      # TRASH_DAYS: "30"      # jours de conservation dans la corbeille (TRASH_DIR : par défaut à côté de la base)
       FILES_HOST_WRITE: "0"    # "1" : créer, renommer, supprimer sur le disque (retirer aussi « :ro » du volume /host/root)
       FILES_DENY: ""           # chemins en plus à cacher, séparés par des virgules (ex. /srv/secrets)
       TMUX_SOCKET: /tmux/default   # vide : terminal désactivé

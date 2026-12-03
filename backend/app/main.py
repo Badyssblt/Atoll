@@ -1,6 +1,10 @@
+import asyncio
 import json
 import os
+import tempfile
+import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -12,7 +16,10 @@ from .collector import Collector
 from .config import Settings
 from .terminal import Tmux, make_router as terminal_router
 from .auth import Auth, make_router as auth_router
-from .files import FileStore, make_router as files_router
+from .files import FileStore, make_router as files_router, make_scope
+from .trash import Trash, make_router as trash_router
+from .shares import Shares, make_router as shares_router
+from .backup import Backups, make_router as backups_router
 from .docker_client import ACTIONS, DockerClient, DockerUnavailable
 from .live import merged
 from .monitor import SystemMonitor
@@ -46,24 +53,47 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     collector = Collector(docker, settings.poll_interval, settings.max_concurrency, settings.protected)
     audit = Audit(settings.db_path)
     auth = Auth(settings.db_path, settings.admin_user, settings.admin_password)
+    trash_dir = settings.trash_dir or (str(Path(tempfile.gettempdir()) / f"atoll-trash-{os.getpid()}") if settings.db_path == ":memory:"
+                                       else str(Path(settings.db_path).parent / "trash"))
+    trash = Trash(settings.db_path, trash_dir, settings.trash_days)
+    shares = Shares(settings.db_path)
     monitor = monitor or SystemMonitor(settings.host_proc, settings.host_sys, settings.disks,
                                        interval=settings.monitor_interval, nvidia_smi=settings.nvidia_smi)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        async def housekeeping():  # tâches de fond : sauvegardes planifiées, purge de la corbeille et des liens expirés
+            last_purge = 0.0
+            while True:
+                await backups.tick()
+                if time.monotonic() - last_purge > 3600:
+                    last_purge = time.monotonic()
+                    await asyncio.to_thread(trash.purge_old)
+                    await asyncio.to_thread(shares.purge_expired)
+                await asyncio.sleep(30)
+        chores = None
         if poll:
             collector.start()
             monitor.start()
+            chores = asyncio.create_task(housekeeping())
         yield
+        if chores:
+            chores.cancel()
+        await backups.wait_idle(5)  # laisse finir une sauvegarde en cours avant de fermer les bases
         await collector.stop()
         await monitor.stop()
         audit.close()
         auth.close()
+        trash.close()
+        shares.close()
+        backups.close()
 
     app = FastAPI(title="Atoll", lifespan=lifespan)
     app.state.collector = collector
     app.state.audit = audit
     app.state.monitor = monitor
+    app.state.trash = trash
+    app.state.shares = shares
     upload_max = settings.max_upload_mb * 1024**2
     # Invité : le dossier partagé, en lecture seule dès que la connexion existe (sinon comportement d'origine).
     guest_files = FileStore(settings.files_root, settings.files_writable and not settings.read_only and not auth.enabled,
@@ -74,7 +104,14 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     else:
         admin_files = FileStore(settings.files_root, settings.files_writable and not settings.read_only, upload_max)
     app.include_router(auth_router(auth, audit, actor_of))
-    app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of))
+    scope = make_scope(guest_files, admin_files, auth, actor_of)
+    backups = Backups(settings.db_path, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})}, audit)
+    app.state.backups = backups
+    app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of, trash=trash))
+    app.include_router(trash_router(trash, scope, audit, settings.read_only))
+    app.include_router(backups_router(backups, scope, auth, audit, settings.read_only))
+    app.include_router(shares_router(shares, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})},
+                                     scope, auth, audit, settings.read_only))
     tmux = tmux or Tmux(settings.tmux_socket, settings.tmux_bin)
     app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
     claude = claude or ClaudeSessions(settings.claude_home)

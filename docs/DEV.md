@@ -13,8 +13,8 @@ npm --prefix frontend install
 ## Tests
 
 ```powershell
-.venv/Scripts/python -m pytest -q backend     # 191 passés, 3 ignorés
-npm --prefix frontend test                    # 47 tests
+.venv/Scripts/python -m pytest -q backend     # 221 passés, 3 ignorés
+npm --prefix frontend test                    # 56 tests
 npm --prefix frontend run build               # affiche « JS au démarrage » (limite 300 Ko)
 ```
 

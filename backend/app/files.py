@@ -224,10 +224,14 @@ class DeleteBody(BaseModel):
     confirm: bool = False
 
 
-def _zip_paths(store: "FileStore", items: list[Path], out_path: Path) -> int:
+def _zip_paths(store: "FileStore", items: list[Path], out_path: Path, exclude: tuple[Path, ...] = (),
+               max_bytes: int | None = None, max_files: int | None = None) -> int:
     """Écrit un zip des éléments (dossiers parcourus en entier). Secrets, zones protégées et liens symboliques sont
     écartés ; refuse au-delà de ZIP_MAX_BYTES / ZIP_MAX_FILES. Renvoie le nombre de fichiers archivés."""
+    max_bytes = ZIP_MAX_BYTES if max_bytes is None else max_bytes  # lus à l'appel (limites modifiables dans les tests)
+    max_files = ZIP_MAX_FILES if max_files is None else max_files
     total = count = 0
+    skip = lambda q: any(q == x or x in q.parents for x in exclude)  # noqa: E731 — ex. le dossier de destination d'une sauvegarde
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
         def add(fp: Path, arc: str):
             nonlocal total, count
@@ -235,13 +239,13 @@ def _zip_paths(store: "FileStore", items: list[Path], out_path: Path) -> int:
                 size = fp.stat().st_size
                 total += size
                 count += 1
-                if total > ZIP_MAX_BYTES or count > ZIP_MAX_FILES:
+                if total > max_bytes or count > max_files:
                     raise HTTPException(413, "Archive trop volumineuse")
                 z.write(fp, arc)
             except (PermissionError, FileNotFoundError):
                 count -= 1  # illisible : on passe
         for it in items:
-            if it.is_symlink():
+            if it.is_symlink() or skip(it):
                 continue
             if it.is_file():
                 add(it, it.name)
@@ -249,25 +253,28 @@ def _zip_paths(store: "FileStore", items: list[Path], out_path: Path) -> int:
                 z.writestr(zipfile.ZipInfo(it.name + "/"), "")
                 for dp, dns, fns in os.walk(it):
                     here = Path(dp)
-                    dns[:] = [d for d in dns if not (here / d).is_symlink() and not store.hidden(here / d)]
+                    dns[:] = [d for d in dns if not (here / d).is_symlink() and not store.hidden(here / d) and not skip(here / d)]
                     rel = here.relative_to(it.parent).as_posix()
                     if here != it and not dns and not fns:
                         z.writestr(zipfile.ZipInfo(rel + "/"), "")
                     for f in fns:
                         fp = here / f
-                        if fp.is_symlink() or store.hidden(fp) or not fp.is_file():
+                        if fp.is_symlink() or store.hidden(fp) or skip(fp) or not fp.is_file():
                             continue
                         add(fp, fp.relative_to(it.parent).as_posix())
     return count
 
 
-def _extract_zip(store: "FileStore", archive: Path, dest: Path) -> tuple[int, int]:
+def _extract_zip(store: "FileStore", archive: Path, dest: Path, max_bytes: int | None = None,
+                 max_files: int | None = None) -> tuple[int, int]:
     """Extrait `archive` dans `dest` (créé ici). Protégé contre les chemins évadés (« ../ », absolus), les liens
     symboliques, les secrets et les bombes (taille réelle comptée à l'écriture). Renvoie (fichiers, ignorés)."""
+    max_bytes = ZIP_MAX_BYTES if max_bytes is None else max_bytes
+    max_files = ZIP_MAX_FILES if max_files is None else max_files
     count = skipped = total = 0
     with zipfile.ZipFile(archive) as z:
         infos = z.infolist()
-        if len(infos) > ZIP_MAX_FILES or sum(i.file_size for i in infos) > ZIP_MAX_BYTES:
+        if len(infos) > max_files or sum(i.file_size for i in infos) > max_bytes:
             raise HTTPException(413, "Archive trop volumineuse")
         dest.mkdir()
         try:
@@ -291,7 +298,7 @@ def _extract_zip(store: "FileStore", archive: Path, dest: Path) -> tuple[int, in
                 with z.open(i) as src, open(target, "wb") as out:
                     while chunk := src.read(1 << 20):
                         total += len(chunk)
-                        if total > ZIP_MAX_BYTES:
+                        if total > max_bytes:
                             raise HTTPException(413, "Archive trop volumineuse")
                         out.write(chunk)
                 count += 1
@@ -301,13 +308,28 @@ def _extract_zip(store: "FileStore", archive: Path, dest: Path) -> tuple[int, in
     return count, skipped
 
 
-def make_router(guest: FileStore, admin: FileStore, auth: Auth, audit: Audit, actor_of) -> APIRouter:
-    r = APIRouter(prefix="/api/files")
-
-    def scope(request: Request) -> tuple[FileStore, str]:
-        """(portée, nom de l'acteur) selon la session ; sans session valide : invité."""
+def make_scope(guest: "FileStore", admin: "FileStore", auth: Auth, actor_of):
+    """Renvoie `scope(request) -> (portée, acteur)` : l'administrateur voit le disque de l'hôte, sinon invité."""
+    def scope(request: Request) -> tuple["FileStore", str]:
         s = auth.who(request.cookies.get(COOKIE))
         return (admin, s[0]) if s and s[1] == "admin" else (guest, actor_of(request))
+    return scope
+
+
+def make_admin_scope(scope, auth: Auth):
+    """Comme `scope`, mais refuse tout ce qui n'est pas l'administrateur (ou tout le monde si la connexion est désactivée)."""
+    def admin_scope(request: Request) -> tuple["FileStore", str]:
+        if auth.enabled:
+            s = auth.who(request.cookies.get(COOKIE))
+            if not (s and s[1] == "admin"):
+                raise HTTPException(403, "Réservé à l'administrateur")
+        return scope(request)
+    return admin_scope
+
+
+def make_router(guest: FileStore, admin: FileStore, auth: Auth, audit: Audit, actor_of, trash=None) -> APIRouter:
+    r = APIRouter(prefix="/api/files")
+    scope = make_scope(guest, admin, auth, actor_of)
 
     @r.get("")
     def listing(request: Request, path: str = ""):
@@ -616,6 +638,26 @@ def make_router(guest: FileStore, admin: FileStore, auth: Auth, audit: Audit, ac
         results, truncated = await asyncio.to_thread(work)
         results.sort(key=lambda x: (not x["dir"], x["name"].casefold()))
         return {"results": results, "truncated": truncated}
+
+    @r.post("/trash")
+    async def trash_item(body: PathBody, request: Request):
+        """Place un élément dans la corbeille (récupérable pendant TRASH_DAYS jours), au lieu de le supprimer."""
+        if trash is None:
+            raise HTTPException(404, "Corbeille désactivée")
+        store, who = scope(request)
+        p = entry(store, body.path)
+        target = store.rel(p)
+        if msg := writable_dir(store, p.parent):
+            await refuse(who, "trash", target, msg)
+        if not deep_enough(store, p):
+            await refuse(who, "trash", target, "Cet élément ne peut pas être supprimé")
+        try:
+            item = await asyncio.to_thread(trash.put, store, p, who)
+        except OSError as e:
+            await audit.record(who, "trash", target, "failed", str(e)[:200])
+            raise HTTPException(*_os_error(e)) from e
+        await audit.record(who, "trash", target, "ok", item["id"])
+        return {"id": item["id"], "name": p.name}
 
     @r.post("/delete")
     async def delete(body: DeleteBody, request: Request):

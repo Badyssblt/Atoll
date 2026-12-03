@@ -31,16 +31,16 @@ Joignable uniquement par Tailscale.
 ## Commandes utiles (depuis la racine du dépôt)
 
 ```powershell
-.venv/Scripts/python -m pytest -q backend        # 191 passés, 3 ignorés (liens symboliques sous Windows)
-npm --prefix frontend test                       # 47 tests (Vitest)
-npm --prefix frontend run build                  # build + contrôle du poids (≈ 159 Ko au démarrage)
+.venv/Scripts/python -m pytest -q backend        # 221 passés, 3 ignorés (liens symboliques sous Windows)
+npm --prefix frontend test                       # 56 tests (Vitest)
+npm --prefix frontend run build                  # build + contrôle du poids (≈ 223 Ko au démarrage)
 ```
 
 Serveurs de développement (faux Docker + faux hôte, connexion `admin` / `dev`) : voir [docs/DEV.md](docs/DEV.md).
 
 ## Carte rapide
 
-- `backend/app/` : un module par domaine (`services`, `monitor`, `files`, `terminal`, `claude`, `permissions`, `store`, `auth`, `live`, `audit`).
+- `backend/app/` : un module par domaine (`services`, `monitor`, `files`, `trash`, `shares`, `backup`, `terminal`, `claude`, `permissions`, `store`, `auth`, `live`, `audit`).
   `main.py::create_app(...)` assemble tout. `catalog.json` = catalogue du centre d'apps.
 - `backend/tests/` : un `test_*.py` par module, avec de faux Docker (respx) ; `conftest.py` fournit les fixtures.
 - `frontend/src/apps/*.svelte` : une app de bureau par fichier. `components/` : chrome (barre de menus, Dock, fenêtres…).

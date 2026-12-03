@@ -25,6 +25,9 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 | `services.py` | Liste des conteneurs, démarrage/arrêt/redémarrage (confirmation pour stop/restart), logs en flux. |
 | `monitor.py`, `collector.py` | Métriques système (CPU, mémoire, disques, températures, GPU nvidia-smi) lues dans /proc et /sys de l'hôte. |
 | `files.py` | Explorateur de fichiers, deux portées (invité / admin), refus et protections. |
+| `trash.py` | Corbeille : éléments déplacés dans `TRASH_DIR/<id>/`, index SQLite, restauration sans écrasement, purge automatique. |
+| `shares.py` | Liens de partage publics (`/s/{jeton}`), mot de passe scrypt, expiration, limite, verrouillage ; pages HTML et téléchargements. |
+| `backup.py` | Sauvegardes planifiées (archives .zip), historique, rétention, restauration ; planification en fonctions pures (`latest_slot`, `next_slot`, `is_due`). |
 | `terminal.py` | Attache WebSocket aux sessions tmux existantes (pas de shell libre). |
 | `claude.py`, `claude_api.py` | Sessions Claude Code : transcripts sous `CLAUDE_HOME`, envoi de texte par `tmux send-keys -l`, changement de mode par Maj+Tab (BTab). |
 | `permissions.py` | File des demandes de permission du hook (long-polling, jeton `HOOK_TOKEN`). |
@@ -39,11 +42,21 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 - `auth/*` (login, logout, état de la session)
 - `services` (+ `/stream`), `services/{nom}/{start|stop|restart}`, `services/{nom}/logs`
 - `system` (+ `/stream`)
-- `files` (GET), `files/content`, `files/text`, `files/upload` (PUT), `files/mkdir`, `files/rename`, `files/move`, `files/copy`, `files/newfile`, `files/compress`, `files/extract`, `files/delete` (POST), `files/search`, `files/download-zip` (GET) (POST)
+- `files` (GET), `files/content`, `files/text`, `files/upload` (PUT), `files/mkdir`, `files/rename`, `files/move`, `files/copy`, `files/newfile`, `files/compress`, `files/extract`, `files/delete` (POST), `files/search`, `files/download-zip` (GET) (POST), `files/trash` (POST)
+- `trash` (GET), `trash/{id}/restore`, `trash/{id}/purge`, `trash/empty` (POST, confirmation pour purge et vidage)
+- `shares` (GET, POST), `shares/{jeton}` (DELETE) ; **hors `/api`, publics** : `GET /s/{jeton}`, `GET|POST /s/{jeton}/download`
+- `backups` (GET, POST), `backups/{id}` (PUT, DELETE avec confirmation), `backups/{id}/run` (202), `backups/{id}/runs`, `backups/runs/{id}/restore`, `backups/runs/{id}` (DELETE avec confirmation)
 - `store` (GET), `store/{id}/install` (202, asynchrone), `store/{id}/uninstall` (confirmation requise)
 - `claude/*`, `hook/permission` (en-tête `x-hook-token`)
 - `live` : **le** flux SSE, événements nommés `services`, `system`, `permissions`.
   Les anciens flux par fonctionnalité existent encore (utilisés par les tests).
+
+### Sauvegardes, corbeille, partage
+
+- Chaque module a sa table SQLite dans la base d'Atoll. La boucle `housekeeping()` de `main.py` (toutes les 30 s) lance les sauvegardes dues ; chaque heure elle purge la corbeille et les liens expirés depuis longtemps. À l'arrêt, les sauvegardes en cours ont 5 s pour finir.
+- Sauvegardes : portée `host` (admin) ou `share`. L'interface interroge `GET /api/backups` (1,5 s pendant une exécution, sinon 5 s) : `/api/live` n'est pas lié à la session et divulguerait les noms aux invités.
+- Corbeille : une par portée ; elle n'existe que pour une portée inscriptible. L'interface la montre comme une vue de Fichiers (avec « Liens partagés »).
+- Liens de partage : seul `/s/*` est public ; il n'ouvre que ce qui a été partagé et vérifie que la cible existe toujours dans la portée.
 
 ### Fichiers : deux portées
 

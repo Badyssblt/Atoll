@@ -84,3 +84,33 @@ export function freeName(names, base, ext = '') {
 
 export const isZip = (e) => !e.dir && extOf(e.name) === 'zip'
 export const zipUrl = (path) => `/api/files/download-zip?path=${encodeURIComponent(path)}`
+
+// ---- Corbeille et liens de partage ----
+
+/** Durées proposées pour un lien (heures ; null = sans expiration). */
+export const SHARE_DURATIONS = [
+  { hours: 1, label: '1 heure' },
+  { hours: 24, label: '24 heures' },
+  { hours: 168, label: '7 jours' },
+  { hours: 720, label: '30 jours' },
+  { hours: null, label: 'Sans expiration' },
+]
+
+export const shareUrl = (origin, token) => `${origin.replace(/\/$/, '')}/s/${token}`
+
+/** État lisible d'un lien : { label, tone } (tone : ok | warn | off). `now` en secondes, injectable. */
+export function shareState(s, now = Date.now() / 1000) {
+  if (s.expired || (s.expires_at && s.expires_at < now)) return { label: 'Expiré', tone: 'off' }
+  if (s.exhausted) return { label: 'Limite atteinte', tone: 'off' }
+  if (s.expires_at) {
+    const h = (s.expires_at - now) / 3600
+    return { label: h < 1 ? 'Expire dans moins d’1 h' : h < 48 ? `Expire dans ${Math.round(h)} h` : `Expire dans ${Math.round(h / 24)} jours`, tone: 'ok' }
+  }
+  return { label: 'Sans expiration', tone: 'warn' }
+}
+
+/** Téléchargements : « 3 / 10 » ou « 3 ». */
+export const downloadsText = (s) => (s.max_dl != null ? `${s.downloads} / ${s.max_dl}` : String(s.downloads ?? 0))
+
+/** Jours restants avant la purge automatique d'un élément de la corbeille (0 minimum). */
+export const trashDaysLeft = (item, days, now = Date.now() / 1000) => Math.max(0, Math.ceil(days - (now - item.deleted_at) / 86400))

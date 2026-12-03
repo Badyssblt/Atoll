@@ -26,6 +26,8 @@ class Settings:
     files_host_write: bool = False  # écriture sur le disque de l'hôte (le volume doit aussi être monté en écriture)
     files_share_path: str = ""  # chemin du dossier partagé SUR L'HÔTE (raccourci des Fichiers)
     files_deny: tuple[str, ...] = ()  # chemins en plus à cacher (ex. /data de l'app, /srv/secrets)
+    trash_dir: str = ""  # corbeille ; vide : à côté de la base de données
+    trash_days: int = 30  # purge automatique des éléments de la corbeille plus anciens
     tmux_socket: str = ""  # vide : terminal désactivé
     tmux_bin: str = "tmux"
     claude_home: str = ""  # dossier ~/.claude monté en lecture seule ; vide : page Claude désactivée
@@ -54,6 +56,8 @@ class Settings:
             disk_paths=os.getenv("DISK_PATHS", cls.disk_paths),
             files_root=os.getenv("FILES_ROOT", cls.files_root),
             files_writable=os.getenv("FILES_WRITABLE", "1") == "1",
+            trash_dir=os.getenv("TRASH_DIR", cls.trash_dir),
+            trash_days=int(os.getenv("TRASH_DAYS", cls.trash_days)),
             tmux_socket=os.getenv("TMUX_SOCKET", cls.tmux_socket),
             tmux_bin=os.getenv("TMUX_BIN", cls.tmux_bin),
             claude_home=os.getenv("CLAUDE_HOME", cls.claude_home),

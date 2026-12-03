@@ -39,6 +39,12 @@ et les actions destructives demandent une confirmation.
   La recherche et le zip d'un dossier respectent la portée (les secrets n'apparaissent pas).
 - Envoi : ne remplace jamais un fichier (`a.png` devient `a (1).png`). Aperçus : images raster et texte ; SVG et HTML en téléchargement seulement.
 
+## Corbeille, liens de partage, sauvegardes
+
+- **Corbeille** : réservée à l'administrateur ; mêmes interdits que la suppression (secrets, zones protégées, profondeur < 3). Rien n'est écrasé à la restauration. Purger un élément ou vider la corbeille demande `confirm`. Tout est inscrit à l'audit (`trash`, `restore`, `purge`, `trash-empty`).
+- **Liens de partage** : seule surface publique ajoutée (`/s/{jeton}`, atteignable par quiconque joint le serveur via Tailscale). Jeton aléatoire de 192 bits, création et révocation réservées à l'admin, mot de passe stocké en scrypt, blocage après 5 échecs en 10 min par (jeton, adresse), page avec `Content-Security-Policy` stricte, jamais d'aperçu HTML/SVG (téléchargement forcé), un dossier est servi en .zip sans secrets ni liens symboliques. Un lien dont la cible disparaît ou sort de la portée répond 404. Audit : `share`, `unshare`, `share-download` (acteur `public:<adresse>`).
+- **Sauvegardes** : réservées à l'admin ; sources et destination passent par `resolve` (secrets et zones protégées refusés, destination inscriptible). Les archives écartent secrets et liens symboliques et **ne contiennent pas** leur dossier de destination. La restauration crée toujours un nouveau dossier. Supprimer une tâche ou une archive demande `confirm`. Audit : `backup-create`, `backup`, `backup-restore`, `backup-purge`, `backup-delete`.
+
 ## Terminal et Claude Code
 
 - Attache seulement aux sessions tmux déjà existantes ; aucun shell libre. `READ_ONLY=1` : lecture seule.
