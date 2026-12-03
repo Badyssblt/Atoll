@@ -4,6 +4,7 @@ Un commit = une entrée, la plus récente en haut. Branche `claude-dev`. À comp
 
 | Commit | Changement |
 |---|---|
+| (arbre) | Fichiers : la barre latérale est une arborescence (flèches pour déplier, sous-dossiers chargés à la demande, dépliée jusqu'au dossier courant, mise à jour après création/renommage/suppression/déplacement, dossiers cibles de glisser-déposer). |
 | (animations) | Fenêtres animées façon macOS : zoom + fondu à l'ouverture et à la fermeture, repli vers l'icône du Dock à la réduction (et retour inverse), transition de taille pour agrandir/restaurer. Désactivées avec `prefers-reduced-motion`. |
 | (déplacer) | Fichiers : déplacement par glisser-déposer (élément → dossier, barre latérale, fil d'Ariane). Route `POST /api/files/move` (mêmes protections que rename, jamais d'écrasement, audit) + 3 tests. |
 | (fichiers) | Fichiers façon Finder : vue par icônes (miniatures d'images) ou liste, tri, recherche dans le dossier, menu clic droit (fichier / fond), nouveau dossier et renommage sur place, raccourcis (Entrée, Suppr, Ctrl+Maj+N, Ctrl+F, Ctrl+1/2). Tests de tri/recherche. |

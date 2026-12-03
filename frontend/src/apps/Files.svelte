@@ -29,6 +29,23 @@
   let renameValue = $state('')
   const touch = matchMedia('(pointer: coarse)').matches
 
+  // Arbre de la barre latérale : sous-dossiers chargés à la demande, mémorisés par chemin.
+  let kids = $state({})     // chemin → noms des sous-dossiers
+  let expanded = $state({}) // chemin → déplié ?
+  const dirNames = (entries) => entries.filter((e) => e.dir).map((e) => e.name)
+  async function loadKids(p) {
+    if (kids[p]) return
+    try {
+      const r = await fetch(`/api/files?path=${encodeURIComponent(p)}`)
+      if (r.ok) kids[p] = dirNames((await r.json()).entries)
+    } catch { /* l'arbre reste replié, la liste principale signale déjà l'erreur */ }
+  }
+  async function toggle(p) {
+    if (expanded[p]) { expanded[p] = false; return }
+    expanded[p] = true
+    await loadKids(p)
+  }
+  const prefixes = (p) => ['', ...(p ? p.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')) : [])]
   const setView = (v) => { view = v; localStorage.setItem(VIEW_KEY, v) }
   const sortBy = (k) => { if (sortKey === k) asc = !asc; else { sortKey = k; asc = true } }
 
@@ -41,6 +58,8 @@
       if (next.path !== path) query = ''
       data = next
       path = next.path
+      kids[next.path] = dirNames(next.entries) // garde l'arbre à jour (création, renommage, suppression, déplacement)
+      for (const a of prefixes(next.path).slice(0, -1)) { expanded[a] = true; loadKids(a) } // déplie jusqu'au dossier courant
       sel = null
       renaming = null
       menu = null
@@ -277,6 +296,25 @@
   const ext = (name) => extOf(name).slice(0, 4).toUpperCase()
 </script>
 
+{#snippet node(p, name, depth)}
+  {@const open = !!expanded[p]}
+  {@const list = kids[p]}
+  <div class="tn" class:on={path === p} role="treeitem" aria-selected={path === p} aria-expanded={list?.length === 0 ? undefined : open}
+       style:padding-left="{depth * 14}px" use:dropzone={p}>
+    <button class="chev" class:open class:none={list?.length === 0} tabindex="-1" aria-label="{open ? 'Replier' : 'Déplier'} {name}" onclick={() => toggle(p)}>
+      <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="m2 1 3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button class="tl" onclick={() => load(p)} title={name}><Icon name="folder" size={15} /><span>{name}</span></button>
+  </div>
+  {#if open && list?.length}
+    <div role="group">
+      {#each list as k (k)}
+        {@render node(p ? `${p}/${k}` : k, k, depth + 1)}
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="app" bind:this={root} role="region" aria-label="Fichiers" {ondrop} {ondragover} ondragleave={() => (dragging = false)} onkeydown={winKeys}>
   <div class="toolbar">
@@ -314,9 +352,11 @@
   <div class="split">
     <nav class="places" aria-label="Raccourcis">
       <h3>Emplacements</h3>
-      {#each data?.places ?? [] as p (p.path)}
-        <button class:on={p.path === '' ? path === '' : path === p.path || path.startsWith(p.path + '/')} use:dropzone={p.path} onclick={() => load(p.path)}><Icon name="folder" size={15} />{p.name}</button>
-      {/each}
+      <div role="tree" aria-label="Arborescence">
+        {#each data?.places ?? [] as p (p.path)}
+          {@render node(p.path, p.name, 0)}
+        {/each}
+      </div>
       {#if session.enabled && !session.admin}
         <p class="note">Session invitée.<br><button class="link" onclick={() => (shell.login = true)}>Se connecter</button> pour parcourir tout le disque.</p>
       {/if}
@@ -501,13 +541,18 @@
   .crumbs button:hover { background: var(--accent-soft); }
   .crumbs .cur { font-weight: 600; }
   .split { flex: 1; min-height: 0; display: flex; }
-  .places { width: 180px; flex: none; padding: 8px 6px; background: var(--side-solid); border-right: .5px solid var(--frame); overflow-y: auto; }
+  .places { width: 210px; flex: none; padding: 8px 6px; background: var(--side-solid); border-right: .5px solid var(--frame); overflow: auto; }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
-  .places button { width: 100%; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 1px solid transparent;
-                   border-radius: 6px; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; cursor: default; }
-  .places button :global(svg) { flex: none; color: #3d8fd9; }
-  .places button:hover { background: rgba(0,0,0,.05); }
-  .places button.on { background: rgba(0,0,0,.1); border-color: transparent; }
+  .tn { display: flex; align-items: center; min-width: max-content; border-radius: 6px; }
+  .tn:hover { background: rgba(0,0,0,.05); }
+  .tn.on { background: rgba(0,0,0,.1); }
+  .tn button { display: flex; align-items: center; border: 0; background: transparent; cursor: default; color: inherit; font: inherit; padding: 0; }
+  .chev { flex: none; width: 16px; height: 26px; justify-content: center; color: var(--muted); border-radius: 4px; }
+  .chev svg { transition: transform .12s; } .chev.open svg { transform: rotate(90deg); }
+  .chev.none { visibility: hidden; }
+  .chev:hover { color: var(--text); }
+  .tl { flex: 1; gap: 7px; height: 26px; padding-right: 8px; text-align: left; white-space: nowrap; }
+  .tl :global(svg) { flex: none; color: #3d8fd9; }
   .view:focus-visible { outline-offset: -2px; }
 
   /* Vue par icônes */
@@ -546,7 +591,7 @@
   /* Cible de dépôt (déplacement) */
   :global(.item.dz) { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
   :global(tr.dz td) { background: var(--accent-soft) !important; color: var(--text) !important; }
-  :global(.places button.dz), :global(.crumbs button.dz) { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
+  :global(.tn.dz), :global(.crumbs button.dz) { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); }
   .item[draggable='true'] { -webkit-user-drag: element; }
 
   /* Menu contextuel */
