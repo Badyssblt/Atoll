@@ -1,0 +1,120 @@
+<script>
+  import { store } from './lib/store.svelte.js'
+  import { filterServices, groupsOf, byGroup, formatMemory } from './lib/format.js'
+  import Wallpaper from './components/Wallpaper.svelte'
+  import Taskbar from './components/Taskbar.svelte'
+  import Sidebar from './components/Sidebar.svelte'
+  import Stat from './components/Stat.svelte'
+  import ServiceRow from './components/ServiceRow.svelte'
+  import Icon from './components/Icon.svelte'
+
+  let group = $state('Tous')
+  let query = $state('')
+
+  $effect(() => { store.start(); return () => store.stop() })
+
+  const groups = $derived(groupsOf(store.services))
+  const shown = $derived(filterServices(store.services, { group, query }))
+  const t = $derived(store.totals)
+  const watch = $derived(t?.watch ?? [])
+  const stopped = $derived(t?.stopped ?? 0)
+  const subtitle = $derived(
+    t ? `${t.running} en marche${stopped ? ` · ${stopped} arrêté${stopped > 1 ? 's' : ''}` : ''}` : '',
+  )
+</script>
+
+<Wallpaper />
+<div class="desk">
+  <main class="window" aria-label="Services">
+    <Sidebar bind:query totals={t} />
+    <div class="body">
+      <header class="titlebar">
+        <div class="tabs" role="tablist" aria-label="Groupes">
+          {#each groups as g}
+            <button role="tab" aria-selected={g === group} class:on={g === group} onclick={() => (group = g)}>{g}</button>
+          {/each}
+        </div>
+        <span class="live" class:off={!store.live} title={store.live ? 'En direct' : 'Connexion perdue'}></span>
+      </header>
+
+      <div class="content">
+        <div class="head">
+          <h1>Services</h1>
+          <p>{subtitle}</p>
+        </div>
+
+        {#if store.error}
+          <div class="banner" role="alert">
+            {store.error === 'docker_unreachable' ? 'Docker est injoignable (docker-socket-proxy ne répond pas).' : "L'API ne répond pas."}
+            {#if store.services.length}Les données affichées datent de la dernière mise à jour réussie.{/if}
+          </div>
+        {/if}
+
+        {#if t}
+          <div class="stats">
+            <Stat label="En marche" value={t.running} unit="sur {t.total}" tone="ok" />
+            <Stat label="À surveiller" value={watch.length} unit={watch.join(', ')} tone={watch.length ? 'warn' : ''} />
+            <Stat label="Mémoire des services" value={formatMemory(t.memory_used)}
+                  unit={t.memory_total ? `sur ${formatMemory(t.memory_total)}` : ''} />
+          </div>
+        {/if}
+
+        {#if !store.loaded}
+          <p class="empty">Chargement…</p>
+        {:else if !shown.length}
+          <p class="empty">{store.services.length ? 'Aucun service ne correspond.' : 'Aucun conteneur.'}</p>
+        {:else}
+          {#each byGroup(shown) as [name, list] (name)}
+            <h2>{name}</h2>
+            <ul class="card">
+              {#each list as s (s.id)}<ServiceRow service={s} />{/each}
+            </ul>
+          {/each}
+        {/if}
+      </div>
+    </div>
+  </main>
+
+  <nav class="bottom" aria-label="Navigation">
+    <span class="on"><Icon name="layers" size={19} />Services</span>
+    <span><Icon name="chat" size={19} />Claude</span>
+    <span><Icon name="bell" size={19} />Alertes</span>
+    <span><Icon name="search" size={19} />Chercher</span>
+  </nav>
+</div>
+<Taskbar live={store.live} />
+
+<style>
+  .desk { height: 100vh; padding: 22px 24px 86px; display: flex; justify-content: center; }
+  .window { width: 100%; max-width: 1100px; display: flex; background: var(--surface); border-radius: var(--radius);
+            overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.09), 0 2px 4px rgba(0,0,0,.06), 0 18px 40px rgba(16,40,80,.24); }
+  .body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .titlebar { height: 52px; flex: none; display: flex; align-items: center; justify-content: center; position: relative;
+              background: var(--bar); border-bottom: 1px solid var(--line); padding: 0 12px; }
+  .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(0,0,0,.06); max-width: 100%; overflow-x: auto; }
+  .tabs button { height: 32px; padding: 0 16px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); white-space: nowrap; }
+  .tabs button.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .live { position: absolute; right: 18px; width: 9px; height: 9px; border-radius: 50%; background: #33d17a; }
+  .live.off { background: #c01c28; }
+  .content { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -.2px; }
+  .head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  h2 { margin: 2px 0 -6px 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .stats { display: flex; gap: 12px; }
+  .card { list-style: none; margin: 0; padding: 0; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
+  .banner { background: rgba(255,120,0,.12); color: #8a3300; padding: 10px 14px; border-radius: 10px; }
+  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
+  .bottom { display: none; }
+
+  @media (max-width: 767px) {
+    .desk { padding: 0; display: block; }
+    .window { max-width: none; height: calc(100vh - 72px); border-radius: 0; box-shadow: none; }
+    .titlebar { justify-content: flex-start; }
+    .content { padding: 14px; }
+    .stats { flex-direction: column; gap: 8px; }
+    .bottom { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 72px; justify-content: space-around;
+              align-items: center; background: var(--bar); border-top: 1px solid var(--line); }
+    .bottom span { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); min-width: 56px; min-height: 44px; }
+    .bottom .on { color: var(--accent); font-weight: 600; }
+  }
+</style>

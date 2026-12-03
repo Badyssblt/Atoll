@@ -1,0 +1,51 @@
+<script>
+  import Icon from './Icon.svelte'
+  let { live } = $props()
+  const apps = [
+    ['layers', '#3584e4', true], ['folder', '#4a9fe6'], ['terminal', '#2b2d33'],
+    ['chat', '#e66100'], ['git', '#9141ac'],
+  ]
+  let now = $state(new Date())
+  $effect(() => { const t = setInterval(() => (now = new Date()), 20000); return () => clearInterval(t) })
+  const hhmm = $derived(now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }))
+  const date = $derived(now.toLocaleDateString('fr-FR'))
+</script>
+
+<nav class="bar" aria-label="Barre des tâches">
+  <span class="launcher" aria-hidden="true">
+    <svg width="24" height="24" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.6" fill="#2f7de1"/><circle cx="18" cy="6" r="2.6" fill="#e66100"/><circle cx="6" cy="18" r="2.6" fill="#2ec27e"/><circle cx="18" cy="18" r="2.6" fill="#9141ac"/><circle cx="12" cy="12" r="2.2" fill="#1d2126"/></svg>
+  </span>
+  <span class="sep"></span>
+  {#each apps as [icon, tint, active]}
+    <span class="app" class:active aria-hidden="true">
+      <span class="tile" style:background={tint}><Icon name={icon} size={17} color="#fff" /></span>
+      {#if active}<i></i>{/if}
+    </span>
+  {/each}
+  <span class="grow"></span>
+  <span class="live" title={live ? 'Données en direct' : 'Connexion perdue'}>
+    <span class="dot pulse" class:off={!live}></span>{live ? 'En direct' : 'Hors ligne'}
+  </span>
+  <span class="clock"><b>{hhmm}</b><small>{date}</small></span>
+</nav>
+
+<style>
+  .bar { position: fixed; left: 10px; right: 10px; bottom: 10px; height: 56px; padding: 0 6px;
+         display: flex; align-items: center; gap: 4px; border-radius: 14px; background: #f6f8fb;
+         box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(16,40,80,.22); }
+  .launcher { width: 48px; height: 46px; display: flex; align-items: center; justify-content: center; }
+  .sep { width: 1px; height: 26px; background: rgba(0,0,0,.1); margin: 0 6px; }
+  .app { position: relative; width: 48px; height: 46px; border-radius: 9px; display: flex;
+         align-items: center; justify-content: center; }
+  .app.active { background: rgba(0,0,0,.07); }
+  .tile { width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center;
+          justify-content: center; box-shadow: inset 0 -2px 0 rgba(0,0,0,.12); }
+  i { position: absolute; bottom: 2px; left: 14px; width: 20px; height: 3px; border-radius: 2px; background: var(--accent); }
+  .grow { flex: 1; }
+  .live { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding-right: 14px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #33d17a; }
+  .dot.off { background: #c01c28; animation: none; }
+  .clock { display: flex; flex-direction: column; text-align: center; line-height: 1.2; padding: 0 10px; }
+  .clock b { font-size: 14px; } .clock small { font-size: 11.5px; color: var(--muted); }
+  @media (max-width: 767px) { .bar { display: none; } }
+</style>

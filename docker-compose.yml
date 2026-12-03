@@ -1,0 +1,30 @@
+services:
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1   # lecture des conteneurs (GET uniquement)
+      POST: 0         # aucune écriture
+      IMAGES: 0
+      NETWORKS: 0
+      VOLUMES: 0
+      EXEC: 0
+      INFO: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [internal]
+
+  homelab-ui:
+    build: .
+    restart: unless-stopped
+    depends_on: [docker-socket-proxy]
+    environment:
+      DOCKER_PROXY_URL: http://docker-socket-proxy:2375
+    ports:
+      # Remplacer par l'IP Tailscale du serveur (tailscale ip -4)
+      - "${TAILSCALE_IP:-127.0.0.1}:8080:8000"
+    mem_limit: 200m
+    networks: [internal]
+
+networks:
+  internal: {}
