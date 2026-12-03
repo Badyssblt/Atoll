@@ -6,6 +6,26 @@
   const app = $derived(APPS[win.app])
   const active = $derived(wm.focused?.id === win.id)
   const label = $derived(title || app.title)
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  let el = $state()
+
+  // Ouverture / fermeture : léger zoom + fondu, comme macOS.
+  const pop = (node, { duration = 200, from = 0.9 }) => ({
+    duration: reduced ? 0 : duration,
+    css: (t) => { const e = 1 - (1 - t) ** 3; return `transform: scale(${from + (1 - from) * e}); opacity: ${Math.min(1, t * 1.6)}` },
+  })
+
+  // Réduction : la fenêtre se replie vers son icône dans le Dock. On calcule le trajet quand elle est réduite
+  // (l'onglet « dans le Dock » existe alors) ; les décalages utilisent les mesures de mise en page, insensibles au transform.
+  $effect(() => {
+    if (!win.min || !el) return
+    const t = document.querySelector(`.dock [data-win="${CSS.escape(win.id)}"]`) ?? document.querySelector(`.dock [data-win="${CSS.escape(win.app)}"]`)
+    const r = t?.getBoundingClientRect()
+    const tx = r ? r.left + r.width / 2 : innerWidth / 2
+    const ty = r ? r.top + r.height / 2 : innerHeight
+    el.style.setProperty('--dx', `${tx - (el.offsetLeft + el.offsetWidth / 2)}px`)
+    el.style.setProperty('--dy', `${ty - (el.offsetTop + el.offsetHeight / 2)}px`)
+  })
 
   // Déplacement et redimensionnement à la souris ou au doigt (pointer events).
   let drag = null
@@ -33,7 +53,7 @@
   }
   function end(e) {
     if (!drag) return
-    if (drag.mode === 'move' && e.clientY <= MENU_H + 2) win.max = true // contre la barre de menus : agrandir
+    if (drag.mode === 'move' && e.clientY <= MENU_H + 2) { wm.animate(win); win.max = true } // contre la barre de menus : agrandir
     drag = null
     wm.save()
   }
@@ -44,7 +64,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="win" class:active class:max={win.max} class:min={win.min} role="dialog" aria-label={label} tabindex="-1"
+<div class="win" bind:this={el} in:pop|global out:pop|global={{ duration: 160, from: 0.94 }} class:active class:max={win.max} class:min={win.min} class:anim={win.anim} role="dialog" aria-label={label} tabindex="-1"
      style:left="{win.x}px" style:top="{win.y}px" style:width="{win.w}px" style:height="{win.h}px" style:z-index={win.z}
      style:--th="{TITLE_H}px" style:--mh="{MENU_H}px" style:--dh="{DOCK_H}px"
      onpointerdown={() => !active && wm.focus(win.id)} onkeydown={keys}>
@@ -80,7 +100,12 @@
          box-shadow: 0 0 0 .5px rgba(0,0,0,.3), inset 0 .5px 0 rgba(255,255,255,.7), 0 8px 24px rgba(0,0,0,.16); }
   .win.active { box-shadow: 0 0 0 .5px rgba(0,0,0,.35), inset 0 .5px 0 rgba(255,255,255,.7), 0 22px 60px rgba(0,0,0,.35), 0 4px 12px rgba(0,0,0,.12); }
   .win.max { left: 0 !important; top: var(--mh) !important; width: 100% !important; height: calc(100% - var(--mh) - var(--dh)) !important; border-radius: 10px; }
-  .win.min { display: none; }
+  .win { transition: transform .4s cubic-bezier(.3,.7,.2,1), opacity .3s ease-out, box-shadow .2s, visibility 0s; will-change: transform; }
+  .win.anim { transition: left .3s cubic-bezier(.32,.72,0,1), top .3s cubic-bezier(.32,.72,0,1), width .3s cubic-bezier(.32,.72,0,1), height .3s cubic-bezier(.32,.72,0,1),
+                          transform .4s cubic-bezier(.3,.7,.2,1), opacity .3s ease-out, box-shadow .2s; }
+  .win.min { transform: translate(var(--dx, 0px), var(--dy, 40vh)) scale(.08); opacity: 0; visibility: hidden; pointer-events: none;
+             transition: transform .42s cubic-bezier(.5,0,.75,0), opacity .34s ease-in .08s, visibility 0s .42s; }
+  @media (prefers-reduced-motion: reduce) { .win, .win.anim, .win.min { transition: none; } .win.min { transform: none; } }
   .title { position: relative; flex: none; height: var(--th); display: flex; align-items: center; padding: 0 12px; user-select: none; touch-action: none; }
   .lights { display: flex; gap: 8px; z-index: 1; }
   .l { width: 12px; height: 12px; padding: 0; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: default;

@@ -69,9 +69,15 @@ class WindowManager {
     if (win) { win.min = true; this.save() }
   }
 
+  /** Active brièvement l'animation de taille/position (agrandir, restaurer) : jamais pendant un glissement. */
+  animate(win) {
+    win.anim = true
+    setTimeout(() => { win.anim = false }, 340)
+  }
+
   toggleMax(id) {
     const win = this.get(id)
-    if (win) { win.max = !win.max; this.focus(id) }
+    if (win) { this.animate(win); win.max = !win.max; this.focus(id) }
   }
 
   setRect(id, rect) {

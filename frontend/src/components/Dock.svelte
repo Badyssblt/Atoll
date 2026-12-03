@@ -60,7 +60,7 @@
 
     {#each [...pinned, ...extra] as t (t.id)}
       {@const w = wm.get(t.id)}
-      <button class="it" class:drop={dragged && t.pinned && dragged !== t.app} data-i style:--s="1"
+      <button class="it" data-win={t.id} class:drop={dragged && t.pinned && dragged !== t.app} data-i style:--s="1"
               draggable={t.pinned} ondragstart={() => (dragged = t.pinned ? t.app : null)} ondragover={(e) => t.pinned && e.preventDefault()}
               ondrop={(e) => drop(e, t)} ondragend={() => (dragged = null)}
               onclick={() => click(t)} oncontextmenu={(e) => ctx(e, t)} onauxclick={(e) => e.button === 1 && w && wm.close(t.id)}
@@ -76,7 +76,7 @@
     {#if parked.length}
       <span class="sep"></span>
       {#each parked as t (t.id)}
-        <button class="it mini" data-i style:--s="1" onclick={() => click(t)} oncontextmenu={(e) => ctx(e, t)}
+        <button class="it mini" data-win={t.id} data-i style:--s="1" onclick={() => click(t)} oncontextmenu={(e) => ctx(e, t)}
                 onpointerenter={() => (tip = 'p' + t.id)} onpointerleave={() => (tip = null)} aria-label="{titleOf(t)}, dans le Dock">
           <AppIcon app={t.app} size={BASE - 6} />
           {#if tip === 'p' + t.id}<span class="tip">{titleOf(t)}</span>{/if}
