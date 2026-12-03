@@ -9,35 +9,32 @@
   const verb = $derived(ask ? VERBS[ask.action] : null)
 </script>
 
-<!-- Boîte de message façon KDE : icône à gauche, texte, boutons alignés à droite. -->
+<!-- Alerte façon macOS : icône centrée, titre en gras, boutons en bas, le bouton d'action à droite. -->
 <dialog bind:this={dlg} oncancel={oncancel} aria-labelledby="cd-title">
   {#if ask}
-    <header>{verb.title} le service</header>
     <div class="msg">
-      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4 37 34H3z" fill="#f67400"/><path d="M20 15v9M20 28v1" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>
-      <div>
-        <p id="cd-title"><b>{verb.title} {ask.service.name} ?</b></p>
-        <p>
-          {#if ask.action === 'stop'}Le service sera coupé, ses connexions en cours aussi.
-          {:else}Le service sera coupé quelques secondes puis relancé.{/if}
-          L'action est inscrite au journal d'audit.
-        </p>
-      </div>
+      <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="4" width="48" height="48" rx="12" fill="#ff9f0a"/><path d="M28 16v16M28 38v2" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>
+      <p id="cd-title"><b>{verb.title} « {ask.service.name} » ?</b></p>
+      <p class="sub">
+        {#if ask.action === 'stop'}Le service sera coupé, ses connexions en cours aussi.
+        {:else}Le service sera coupé quelques secondes puis relancé.{/if}
+        L'action est inscrite au journal d'audit.
+      </p>
     </div>
     <footer>
       <button class="btn" onclick={oncancel}>Annuler</button>
-      <button class="btn danger" onclick={onconfirm}>{verb.title}</button>
+      <button class="btn primary" onclick={onconfirm}>{verb.title}</button>
     </footer>
   {/if}
 </dialog>
 
 <style>
-  dialog { border: 0; padding: 0; border-radius: var(--radius); width: min(440px, calc(100vw - 24px)); background: var(--win); color: var(--text);
-           box-shadow: 0 0 0 1px rgba(0,0,0,.28), 0 18px 48px rgba(0,0,0,.35); }
-  dialog::backdrop { background: rgba(0,0,0,.3); }
-  header { height: 34px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
-  .msg { display: flex; gap: 14px; padding: 8px 18px 4px; }
-  .msg svg { flex: none; }
-  p { margin: 0 0 8px; line-height: 1.45; }
-  footer { display: flex; justify-content: flex-end; gap: 6px; padding: 10px 12px 12px; }
+  dialog { border: 0; padding: 0; border-radius: 14px; width: min(272px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text);
+           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog::backdrop { background: rgba(0,0,0,.18); }
+  .msg { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 20px 20px 6px; gap: 4px; }
+  p { margin: 0; line-height: 1.35; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  footer { display: flex; gap: 8px; padding: 12px 20px 18px; }
+  footer .btn { flex: 1; height: 28px; }
 </style>

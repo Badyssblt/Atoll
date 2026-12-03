@@ -12,19 +12,19 @@
   })
 </script>
 
-<!-- Bulles de notification, en bas à droite comme celles de Plasma. -->
+<!-- Bannières de notification, en haut à droite sous la barre de menus. -->
 <section class="stack" aria-label="Notifications" aria-live="polite">
   {#each store.toasts as t (t.id)}
     <div class="note" class:err={t.tone === 'err'} role="status">
-      <Icon name={t.tone === 'err' ? 'close' : 'layers'} size={14} color={t.tone === 'err' ? '#da4453' : '#2f7de1'} />
+      <Icon name={t.tone === 'err' ? 'close' : 'layers'} size={14} color={t.tone === 'err' ? '#e5484d' : '#2f7de1'} />
       <span>{t.text}</span>
     </div>
   {/each}
-  {#if p.error}<div class="note err" role="status"><Icon name="shield" size={14} color="#da4453" /><span>{p.error}</span></div>{/if}
+  {#if p.error}<div class="note err" role="status"><Icon name="shield" size={14} color="#e5484d" /><span>{p.error}</span></div>{/if}
   {#each p.pending as r (r.id)}
     <article class="ask" role="alert">
       <header>
-        <Icon name="shield" size={15} color="#c25a12" />
+        <Icon name="shield" size={15} color="#e07b00" />
         <b>Claude demande l'autorisation</b>
         <button class="link" onclick={() => wm.open('claude')}>{baseName(r.cwd) || 'session'}</button>
       </header>
@@ -43,10 +43,10 @@
 </section>
 
 <style>
-  .stack { position: fixed; z-index: 850; right: 12px; bottom: 64px; width: 380px; max-width: calc(100vw - 16px);
+  .stack { position: fixed; z-index: 850; right: 10px; top: 34px; width: 360px; max-width: calc(100vw - 16px);
            display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
   .stack > * { pointer-events: auto; }
-  .note, .ask { background: var(--win); border-radius: var(--radius); box-shadow: 0 0 0 1px rgba(0,0,0,.22), 0 8px 24px rgba(0,0,0,.25); }
+  .note, .ask { background: rgba(250,250,250,.97); border-radius: 16px; box-shadow: 0 0 0 .5px rgba(0,0,0,.2), 0 8px 28px rgba(0,0,0,.25); }
   .note { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
   .note.err { box-shadow: 0 0 0 1px var(--bad), 0 8px 24px rgba(0,0,0,.25); }
   .ask { padding: 10px 12px 12px; }
@@ -59,5 +59,5 @@
          padding: 2px 6px; border-radius: 3px; overflow-wrap: anywhere; max-height: 100px; overflow-y: auto; }
   .detail { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
   footer { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
-  @media (max-width: 767px) { .stack { right: 8px; left: 8px; width: auto; bottom: 64px; } }
+  @media (max-width: 767px) { .stack { right: 8px; left: 8px; width: auto; top: 40px; } }
 </style>

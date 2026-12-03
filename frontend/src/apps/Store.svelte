@@ -153,7 +153,6 @@
 
 <dialog bind:this={dlg} aria-labelledby="un-title">
   {#if sel}
-    <header>Désinstaller</header>
     <div class="msg">
       <p id="un-title"><b>Désinstaller {sel.name} ?</b></p>
       <p>Le conteneur est arrêté puis supprimé. Les données restent dans <span class="mono">{s.dataRoot}</span> : une réinstallation avec le même dossier les retrouve.</p>
@@ -166,16 +165,16 @@
   .grow { flex: 1; }
   .toolbar .field { width: 220px; }
   .split { flex: 1; min-height: 0; display: flex; }
-  .places { width: 160px; flex: none; padding: 8px 6px; background: var(--win); border-right: 1px solid var(--line); overflow-y: auto; }
+  .places { width: 160px; flex: none; padding: 8px 6px; background: var(--side-solid); border-right: .5px solid var(--frame); overflow-y: auto; }
   .places button { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 8px;
                    border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: default; }
   .places button:hover { background: rgba(0,0,0,.05); }
-  .places button.on { background: var(--accent-soft); border-color: var(--accent-line); }
+  .places button.on { background: rgba(0,0,0,.1); border-color: transparent; }
   .places small { color: var(--muted); }
   .list { flex: 1; min-width: 260px; list-style: none; margin: 0; padding: 0; border-right: 1px solid var(--line); }
-  .list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-bottom: 1px solid #eceef0;
+  .list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-bottom: .5px solid var(--line);
                  background: transparent; text-align: left; cursor: default; }
-  .list button:hover { background: rgba(47,125,225,.06); }
+  .list button:hover { background: rgba(0,0,0,.04); }
   .list button.on { background: var(--accent); color: #fff; }
   .list button.on small, .list button.on .state { color: #fff; }
   .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -193,21 +192,21 @@
   label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
   label .field { width: 100%; }
   .field[aria-invalid=true] { border-color: var(--bad); }
-  .err { color: #b8283a; }
+  .err { color: #d1343b; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 8px; }
   caption { text-align: left; color: var(--muted); padding-bottom: 4px; }
   td { padding: 4px 0; border-top: 1px solid #eceef0; vertical-align: top; } td:first-child { padding-right: 10px; white-space: nowrap; }
-  .mono { font-family: 'JetBrains Mono', 'Hack', ui-monospace, monospace; font-size: 11.5px; overflow-wrap: anywhere; }
+  .mono { font-family: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 11.5px; overflow-wrap: anywhere; }
   .progress { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
   .spin { width: 14px; height: 14px; border: 2px solid var(--accent-soft); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-  dialog { border: 0; padding: 0; border-radius: var(--radius); width: min(440px, calc(100vw - 24px)); background: var(--win); color: var(--text);
-           box-shadow: 0 0 0 1px rgba(0,0,0,.28), 0 18px 48px rgba(0,0,0,.35); }
-  dialog::backdrop { background: rgba(0,0,0,.3); }
-  dialog header { height: 34px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
-  dialog .msg { padding: 4px 18px; } dialog p { margin: 0 0 8px; line-height: 1.45; }
-  dialog footer { display: flex; justify-content: flex-end; gap: 6px; padding: 10px 12px 12px; }
+  dialog { border: 0; padding: 0; border-radius: 14px; width: min(300px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text);
+           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog::backdrop { background: rgba(0,0,0,.18); }
+  dialog .msg { padding: 20px 20px 4px; text-align: center; } dialog p { margin: 0 0 8px; line-height: 1.4; font-size: 12px; color: var(--muted); }
+  dialog p b { color: var(--text); font-size: 13px; }
+  dialog footer { display: flex; gap: 8px; padding: 8px 20px 18px; } dialog footer .btn { flex: 1; }
   @media (max-width: 900px) { .detail { width: 300px; } }
   @media (max-width: 767px) {
     .places { display: none; }

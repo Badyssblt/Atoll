@@ -171,20 +171,21 @@
   .crumbs button:hover { background: var(--accent-soft); }
   .crumbs .cur { font-weight: 600; }
   .split { flex: 1; min-height: 0; display: flex; }
-  .places { width: 180px; flex: none; padding: 8px 6px; background: var(--win); border-right: 1px solid var(--line); overflow-y: auto; }
+  .places { width: 180px; flex: none; padding: 8px 6px; background: var(--side-solid); border-right: .5px solid var(--frame); overflow-y: auto; }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .places button { width: 100%; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 1px solid transparent;
-                   border-radius: 4px; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; cursor: default; }
+                   border-radius: 6px; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; cursor: default; }
   .places button :global(svg) { flex: none; color: #3d8fd9; }
   .places button:hover { background: rgba(0,0,0,.05); }
-  .places button.on { background: var(--accent-soft); border-color: var(--accent-line); }
+  .places button.on { background: rgba(0,0,0,.1); border-color: transparent; }
   .view:focus-visible { outline-offset: -2px; }
-  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  th { position: sticky; top: 0; height: 26px; padding: 0 8px; background: var(--win); border-bottom: 1px solid var(--line); border-right: 1px solid var(--line);
+  table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+  th { position: sticky; top: 0; height: 26px; padding: 0 8px; background: #fff; border-bottom: .5px solid var(--frame); box-shadow: inset -.5px 0 0 var(--line);
        text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); }
   th.num { width: 100px; } th.date { width: 130px; }
   td { height: 30px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
-  tbody tr:hover td { background: rgba(47,125,225,.06); }
+  tbody tr:nth-child(even) td { background: var(--zebra); }
+  tr.sel td:first-child { border-radius: 6px 0 0 6px; } tr.sel td:last-child { border-radius: 0 6px 6px 0; }
   tr.sel td { background: var(--accent) !important; color: #fff; }
   tr.sel .ic { color: #fff !important; }
   .name { display: flex; align-items: center; gap: 8px; }

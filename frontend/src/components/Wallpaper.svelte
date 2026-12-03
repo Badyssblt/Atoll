@@ -1,18 +1,19 @@
-<!-- Seul endroit où les dégradés sont autorisés. -->
-<svg class="wp" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<!-- Fond d'écran : seul endroit où les dégradés sont autorisés. Collines au crépuscule, dessin original. -->
+<svg class="wp" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfd9f2"/><stop offset=".55" stop-color="#d9e8f6"/><stop offset="1" stop-color="#9cc2ea"/></linearGradient>
-    <linearGradient id="cor" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9686a"/><stop offset=".6" stop-color="#f4a28c"/><stop offset="1" stop-color="#f7d2c0"/></linearGradient>
-    <linearGradient id="blu" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82d6"/><stop offset=".5" stop-color="#5fa0e6"/><stop offset="1" stop-color="#2f6fc4"/></linearGradient>
-    <linearGradient id="pal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity=".1"/></linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3a78"/><stop offset=".45" stop-color="#6d6fb8"/><stop offset=".75" stop-color="#d99bb0"/><stop offset="1" stop-color="#f3c7a6"/>
+    </linearGradient>
+    <linearGradient id="h1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a7cc4"/><stop offset="1" stop-color="#5a5aa0"/></linearGradient>
+    <linearGradient id="h2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f5aa5"/><stop offset="1" stop-color="#323d82"/></linearGradient>
+    <linearGradient id="h3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c3473"/><stop offset="1" stop-color="#1a1f4f"/></linearGradient>
+    <radialGradient id="sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe9c7"/><stop offset="1" stop-color="#ffe9c7" stop-opacity="0"/></radialGradient>
   </defs>
-  <rect width="1440" height="900" fill="url(#sky)"/>
-  <path d="M-40 520C220 430 420 520 640 640S1040 900 1480 760V960H-40z" fill="url(#cor)"/>
-  <path d="M-40 600C260 520 470 640 700 760S1100 940 1480 880V960H-40z" fill="#d85a62" opacity=".55"/>
-  <path d="M1480 60C1250 120 1120 260 1080 430S1000 760 760 960H1480z" fill="url(#blu)"/>
-  <path d="M1480 180C1300 230 1210 360 1190 520S1130 820 980 960H1480z" fill="#2a64b4" opacity=".55"/>
-  <path d="M1100 0C1060 200 1020 380 900 560S600 820 380 960" stroke="url(#pal)" stroke-width="46" fill="none"/>
-  <path d="M1260 0C1220 170 1180 330 1100 470" stroke="#fff" stroke-opacity=".35" stroke-width="18" fill="none"/>
+  <rect width="1600" height="1000" fill="url(#sky)"/>
+  <circle cx="1080" cy="640" r="260" fill="url(#sun)" opacity=".7"/>
+  <path d="M0 640C180 560 360 590 520 640S860 700 1040 610 1400 520 1600 590V1000H0z" fill="url(#h1)"/>
+  <path d="M0 760C220 680 420 700 640 760S1020 840 1240 760 1480 690 1600 720V1000H0z" fill="url(#h2)"/>
+  <path d="M0 880C260 820 520 830 760 880S1220 960 1600 860V1000H0z" fill="url(#h3)"/>
 </svg>
 
 <style>.wp { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }</style>

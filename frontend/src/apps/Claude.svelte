@@ -185,12 +185,12 @@
 
 <style>
   .split { flex: 1; min-height: 0; display: flex; }
-  .list { width: 290px; flex: none; overflow-y: auto; padding: 8px 6px; background: var(--win); border-right: 1px solid var(--line); }
+  .list { width: 290px; flex: none; overflow-y: auto; padding: 8px 6px; background: var(--side-solid); border-right: .5px solid var(--frame); }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .item { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 7px 8px; margin-bottom: 2px; border: 1px solid transparent;
-          border-radius: 4px; background: transparent; text-align: left; cursor: default; }
+          border-radius: 6px; background: transparent; text-align: left; cursor: default; }
   .item:hover { background: rgba(0,0,0,.05); }
-  .item.on { background: var(--accent-soft); border-color: var(--accent-line); }
+  .item.on { background: rgba(0,0,0,.1); border-color: transparent; }
   .row1 { display: flex; gap: 8px; align-items: baseline; }
   .row1 b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   time, .br, .prev { color: var(--muted); font-size: 12px; }
@@ -212,10 +212,10 @@
   .msg p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
   .op { display: flex; gap: 8px; align-items: baseline; min-width: 0; padding-left: 12px; border-left: 2px solid var(--line); font-size: 12.5px; }
   .op span { flex: none; width: 64px; color: var(--muted); }
-  .op code { font-family: 'JetBrains Mono', 'Hack', ui-monospace, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .op code { font-family: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .op.edit, .op.write { border-left-color: var(--warn); } .op.edit span, .op.write span { color: #a34d00; }
   .op.test { border-left-color: var(--accent); }
-  .op.fail { border-left-color: var(--bad); } .op.fail span, .op.fail code { color: #b8283a; }
+  .op.fail { border-left-color: var(--bad); } .op.fail span, .op.fail code { color: #d1343b; }
   .send { flex: none; display: flex; gap: 6px; align-items: stretch; padding: 8px; background: var(--win); border-top: 1px solid var(--line); }
   textarea.field { flex: 1; height: auto; padding: 6px 8px; resize: none; }
   .send .btn { height: auto; }

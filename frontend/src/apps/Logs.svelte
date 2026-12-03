@@ -45,5 +45,5 @@
   .log { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; background: #fcfcfc; font-size: 12px; line-height: 1.5; }
   .log div { white-space: pre-wrap; word-break: break-all; }
   .nowrap div { white-space: pre; word-break: normal; }
-  .t { color: #8b9298; } .err { color: #b8283a; }
+  .t { color: #8b9298; } .err { color: #d1343b; }
 </style>

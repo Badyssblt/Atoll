@@ -5,8 +5,11 @@
   import { wm } from './lib/wm.svelte.js'
   import { APPS, LAUNCHABLE } from './lib/wm.js'
   import Wallpaper from './components/Wallpaper.svelte'
-  import Desktop from './components/Desktop.svelte'
-  import Panel from './components/Panel.svelte'
+  import MenuBar from './components/MenuBar.svelte'
+  import Dock from './components/Dock.svelte'
+  import Launchpad from './components/Launchpad.svelte'
+  import Spotlight from './components/Spotlight.svelte'
+  import { shell } from './lib/ui.svelte.js'
   import Window from './components/Window.svelte'
   import AppIcon from './components/AppIcon.svelte'
   import Notifications from './components/Notifications.svelte'
@@ -49,27 +52,31 @@
 <Wallpaper />
 
 {#if !wm.mobile}
-  <Desktop />
+  <MenuBar />
   <main class="windows" aria-label="Fenêtres">
     {#each wm.windows as win (win.id)}
       <Window {win} title={win.props?.title}>{@render body(win)}</Window>
     {/each}
   </main>
-  <Panel />
+  <Dock />
+  {#if shell.launchpad}<Launchpad />{/if}
+  {#if shell.spotlight}<Spotlight />{/if}
 {:else}
-  <!-- Téléphone : une app à la fois, en plein écran, comme Plasma Mobile. -->
+  <!-- Téléphone : une app à la fois en plein écran, façon iOS. -->
   <header class="mstatus">
     <b>{clock.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</b>
     <span class="grow"></span>
     {#if permissions.pending.length}<span class="asks">{permissions.pending.length} demande{permissions.pending.length > 1 ? 's' : ''}</span>{/if}
-    <span class="state" class:ok={store.live} class:bad={!store.live}>{store.live ? 'En ligne' : 'Hors ligne'}</span>
+    <span class="dot" class:bad={!store.live} title={store.live ? 'En ligne' : 'Hors ligne'}></span>
   </header>
   {#if top}
     <main class="mapp" aria-label={top.props?.title ?? APPS[top.app].title}>
       <header class="mtitle">
-        <AppIcon app={top.app} size={22} />
+        <button class="back" onclick={() => wm.close(top.id)} aria-label="Fermer et revenir à l'accueil">
+          <svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true"><path d="M10 2 2 10l8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Accueil
+        </button>
         <b>{top.props?.title ?? APPS[top.app].title}</b>
-        <button class="tool" onclick={() => wm.close(top.id)} aria-label="Fermer l'application">Fermer</button>
+        <span class="balance"></span>
       </header>
       <div class="mbody">{@render body(top)}</div>
     </main>
@@ -77,21 +84,29 @@
     <main class="home" aria-label="Accueil">
       <ul>
         {#each LAUNCHABLE as k (k)}
-          <li><button onclick={() => wm.open(k)}><AppIcon app={k} size={56} /><span>{APPS[k].short ?? APPS[k].title}</span></button></li>
+          <li><button onclick={() => wm.open(k)}><AppIcon app={k} size={60} /><span>{APPS[k].short ?? APPS[k].title}</span></button></li>
         {/each}
       </ul>
+      {#if wm.windows.length}
+        <section class="recent" aria-label="Apps ouvertes">
+          <h2>Ouvertes</h2>
+          <ul>
+            {#each wm.windows as w (w.id)}
+              <li><button onclick={() => wm.focus(w.id)}><AppIcon app={w.app} size={44} /><span>{w.props?.title ?? APPS[w.app].short ?? APPS[w.app].title}</span></button></li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
     </main>
   {/if}
-  <nav class="mnav" aria-label="Navigation">
-    <button onclick={() => wm.home()} aria-label="Accueil">
-      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-    </button>
-    <span class="open">
-      {#each wm.windows as w (w.id)}
-        <button class:on={top?.id === w.id} onclick={() => wm.focus(w.id)} aria-label={w.props?.title ?? APPS[w.app].title}><AppIcon app={w.app} size={26} /></button>
+  {#if !top}
+    <nav class="mdock" aria-label="Dock">
+      {#each LAUNCHABLE.slice(0, 4) as k (k)}
+        <button onclick={() => wm.open(k)} aria-label={APPS[k].title}><AppIcon app={k} size={56} /></button>
       {/each}
-    </span>
-  </nav>
+    </nav>
+  {/if}
+  <button class="indicator" onclick={() => wm.home()} aria-label="Accueil"></button>
 {/if}
 
 <Notifications />
@@ -101,21 +116,29 @@
   .windows { position: fixed; inset: 0; pointer-events: none; }
   .windows > :global(*) { pointer-events: auto; }
   .grow { flex: 1; }
-  .mstatus { position: fixed; top: 0; left: 0; right: 0; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 12px;
-             background: rgba(35,38,41,.92); color: #fff; font-size: 12.5px; z-index: 10; }
-  .asks { color: #ffb36b; font-weight: 600; }
-  .home { position: fixed; top: 28px; left: 0; right: 0; bottom: 56px; overflow-y: auto; padding: 24px 12px; }
-  .home ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 4px; }
-  .home button { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: transparent; padding: 4px; }
-  .home span { color: #fff; font-size: 12px; text-align: center; text-shadow: 0 0 3px rgba(0,0,0,.85), 0 1px 2px rgba(0,0,0,.9); }
-  .mapp { position: fixed; top: 28px; left: 0; right: 0; bottom: 56px; display: flex; flex-direction: column; background: var(--win); }
-  .mtitle { flex: none; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); }
-  .mtitle b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mbody { flex: 1; min-height: 0; }
-  .mnav { position: fixed; left: 0; right: 0; bottom: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
-          background: var(--win); border-top: 1px solid var(--line); }
-  .mnav button { height: 44px; min-width: 44px; border: 1px solid transparent; border-radius: 6px; background: transparent; display: flex;
-                 align-items: center; justify-content: center; color: var(--text); }
-  .mnav .open { display: flex; gap: 4px; overflow-x: auto; }
-  .mnav .on { background: var(--accent-soft); border-color: var(--accent-line); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot.bad { background: var(--bad); }
+  .mstatus { position: fixed; top: 0; left: 0; right: 0; height: 34px; display: flex; align-items: center; gap: 10px; padding: 6px 22px 0;
+             font-size: 15px; z-index: 10; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .asks { font-weight: 600; background: #ff9f0a; color: #1d1d1f; padding: 0 8px; border-radius: 9px; font-size: 12px; text-shadow: none; }
+  .home { position: fixed; top: 44px; left: 0; right: 0; bottom: 120px; overflow-y: auto; padding: 24px 14px; }
+  .home ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px 4px; }
+  .home button { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; }
+  .home span { color: #fff; font-size: 11.5px; text-align: center; text-shadow: 0 1px 3px rgba(0,0,0,.55); }
+  .home :global(.ai) { box-shadow: 0 2px 6px rgba(0,0,0,.3); border-radius: 23% !important; }
+  .recent { margin-top: 36px; padding: 12px; border-radius: 22px; background: rgba(255,255,255,.22); }
+  .recent h2 { margin: 0 0 12px 4px; font-size: 13px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .mapp { position: fixed; top: 34px; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--win); border-radius: 18px 18px 0 0;
+          box-shadow: 0 -4px 24px rgba(0,0,0,.3); overflow: hidden; }
+  .mtitle { flex: none; height: 48px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 6px; background: var(--chrome); border-bottom: .5px solid var(--frame); }
+  .mtitle b { max-width: 55vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+  .back { justify-self: start; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--accent); font-size: 17px; }
+  .mbody { flex: 1; min-height: 0; padding-bottom: 22px; }
+  .mdock { position: fixed; left: 10px; right: 10px; bottom: 22px; height: 84px; display: flex; justify-content: space-around; align-items: center; padding: 0 8px;
+           border-radius: 30px; background: rgba(255,255,255,.35); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.5); z-index: 5; }
+  @supports (backdrop-filter: blur(1px)) { .mdock { backdrop-filter: blur(24px) saturate(1.6); } }
+  .mdock button { border: 0; background: transparent; padding: 0; }
+  .mdock :global(.ai) { box-shadow: 0 2px 6px rgba(0,0,0,.25); border-radius: 23% !important; }
+  .indicator { position: fixed; z-index: 20; left: 50%; bottom: 6px; width: 134px; height: 5px; margin-left: -67px; padding: 0; border: 0; border-radius: 3px; background: rgba(0,0,0,.75); }
+  .indicator::after { content: ''; position: absolute; inset: -14px -10px; }
 </style>

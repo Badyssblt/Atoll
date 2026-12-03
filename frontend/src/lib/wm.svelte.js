@@ -1,4 +1,4 @@
-import { APPS, LAUNCHABLE, clampRect, place, PANEL_H, taskAction, topWindow } from './wm.js'
+import { APPS, LAUNCHABLE, clampRect, place, topWindow } from './wm.js'
 
 const KEY = 'homelab.windows.v1'
 const PINS = 'homelab.pinned.v1'
@@ -79,13 +79,10 @@ class WindowManager {
     if (win) Object.assign(win, clampRect({ ...win, ...rect }, this.vw, this.vh))
   }
 
-  /** Clic sur une app dans le panneau ou sur le bureau. */
-  activate(app, fromPanel = true) {
-    const win = this.get(app)
-    const act = fromPanel ? taskAction(win, this.focused?.id) : win ? 'focus' : 'open'
-    if (act === 'open') this.open(app)
-    else if (act === 'minimize') this.minimize(app)
-    else this.focus(app)
+  /** Clic dans le Dock : comme macOS, ouvre l'app ou la ramène (jamais de réduction). */
+  activate(app) {
+    if (this.get(app)) this.focus(app)
+    else this.open(app)
   }
 
   togglePin(app) {
@@ -120,7 +117,6 @@ class WindowManager {
     this.save()
   }
 
-  get workArea() { return { w: this.vw, h: this.vh - PANEL_H } }
 }
 
 export const wm = new WindowManager()
