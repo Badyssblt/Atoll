@@ -21,6 +21,9 @@ class Settings:
     max_upload_mb: int = 500
     tmux_socket: str = ""  # vide : terminal désactivé
     tmux_bin: str = "tmux"
+    claude_home: str = ""  # dossier ~/.claude monté en lecture seule ; vide : page Claude désactivée
+    hook_token: str = ""  # jeton du hook de permission ; vide : demandes de permission désactivées
+    hook_wait: float = 540.0
 
     @property
     def disks(self) -> list[tuple[str, str]]:
@@ -43,6 +46,9 @@ class Settings:
             files_writable=os.getenv("FILES_WRITABLE", "1") == "1",
             tmux_socket=os.getenv("TMUX_SOCKET", cls.tmux_socket),
             tmux_bin=os.getenv("TMUX_BIN", cls.tmux_bin),
+            claude_home=os.getenv("CLAUDE_HOME", cls.claude_home),
+            hook_token=os.getenv("HOOK_TOKEN", cls.hook_token),
+            hook_wait=float(os.getenv("HOOK_WAIT", cls.hook_wait)),
             max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", cls.max_upload_mb)),
             nvidia_smi=os.getenv("NVIDIA_SMI", cls.nvidia_smi),
             monitor_interval=float(os.getenv("MONITOR_INTERVAL", cls.monitor_interval)),

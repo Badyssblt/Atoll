@@ -14,6 +14,9 @@ from .terminal import Tmux, make_router as terminal_router
 from .files import FileStore, make_router as files_router
 from .docker_client import ACTIONS, DockerClient, DockerUnavailable
 from .monitor import SystemMonitor
+from .claude import ClaudeSessions
+from .claude_api import make_router as claude_router
+from .permissions import PermissionBroker
 
 DESTRUCTIVE = ("stop", "restart")
 
@@ -33,7 +36,8 @@ def sse(data: dict, event: str | None = None) -> str:
 
 
 def create_app(settings: Settings | None = None, docker: DockerClient | None = None, poll: bool = True,
-               monitor: SystemMonitor | None = None, tmux: Tmux | None = None) -> FastAPI:
+               monitor: SystemMonitor | None = None, tmux: Tmux | None = None,
+               claude: ClaudeSessions | None = None, broker: PermissionBroker | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     docker = docker or DockerClient(settings.docker_url)
     collector = Collector(docker, settings.poll_interval, settings.max_concurrency, settings.protected)
@@ -60,6 +64,10 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.include_router(files_router(store, audit, actor_of))
     tmux = tmux or Tmux(settings.tmux_socket, settings.tmux_bin)
     app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
+    claude = claude or ClaudeSessions(settings.claude_home)
+    broker = broker or PermissionBroker()
+    app.include_router(claude_router(claude, broker, tmux, audit, actor_of, settings.read_only,
+                                     settings.hook_token, settings.hook_wait))
 
     @app.get("/api/health")
     async def health():

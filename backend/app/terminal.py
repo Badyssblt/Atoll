@@ -122,6 +122,27 @@ class Tmux:
             cmd.append("-r")
         return self.spawn(cmd, cols, rows)
 
+    async def panes(self) -> list[dict]:
+        if not self.configured:
+            return []
+        from .claude import parse_panes
+        out = await self.runner((self.binary, "-S", self.socket, "list-panes", "-a", "-F",
+                                 "#{pane_id}	#{session_name}	#{pane_current_path}	#{pane_current_command}"))
+        return parse_panes(out) if out else []
+
+    async def send_text(self, pane: str, text: str) -> bool:
+        """Écrit du texte (littéral, jamais interprété comme une touche) puis Entrée dans un terminal listé."""
+        if pane not in {p["pane"] for p in await self.panes()}:
+            return False
+        base = (self.binary, "-S", self.socket)
+        ok = await self.runner((*base, "send-keys", "-t", pane, "-l", "--", text)) is not None
+        return ok and await self.runner((*base, "send-keys", "-t", pane, "Enter")) is not None
+
+    async def send_key(self, pane: str, key: str) -> bool:
+        if key not in ("BTab",) or pane not in {p["pane"] for p in await self.panes()}:
+            return False
+        return await self.runner((self.binary, "-S", self.socket, "send-keys", "-t", pane, key)) is not None
+
 
 def origin_ok(ws: WebSocket) -> bool:
     """Refuse les WebSocket lancés depuis une autre origine (détournement par une page tierce)."""
