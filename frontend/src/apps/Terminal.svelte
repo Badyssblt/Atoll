@@ -60,6 +60,20 @@
     ro.observe(host)
   }
 
+  let createError = $state('')
+  let creating = $state(false)
+  async function create() {
+    creating = true
+    createError = ''
+    try {
+      const r = await fetch('/api/terminal/sessions', { method: 'POST' })
+      const body = await r.json().catch(() => ({}))
+      if (!r.ok) { createError = body.detail || 'Création impossible'; return }
+      await refresh()
+      connect(body.name)
+    } catch { createError = 'Le serveur Atoll ne répond pas.' } finally { creating = false }
+  }
+
   const STATUS = { connecting: 'Connexion…', open: 'Connecté', closed: 'Déconnecté', refused: 'Session indisponible' }
 </script>
 
@@ -69,7 +83,11 @@
   {:else if info && !info.configured}
     <p class="hint">Terminal désactivé. Monte le socket tmux de l'hôte dans le conteneur et définis <code>TMUX_SOCKET</code> (voir le README).</p>
   {:else if info && !info.sessions.length}
-    <p class="hint">Aucune session tmux sur le serveur. Lance-en une avec <code>tmux new -s nom</code>, puis rouvre cette fenêtre.</p>
+    <div class="hint">
+      <p>Aucune session tmux sur le serveur. Lance-en une avec <code>tmux new -d -s main</code> sur l'hôte (une seule fois), puis ouvre un nouveau shell ici.</p>
+      {#if !info.read_only}<button class="btn" disabled={creating} onclick={create}><Icon name="terminal" size={14} />Nouveau shell</button>{/if}
+      {#if createError}<p class="err">{createError}</p>{/if}
+    </div>
   {:else if info}
     <div class="tabs" role="tablist" aria-label="Sessions tmux">
       {#each info.sessions as s}
@@ -78,6 +96,10 @@
           <Icon name="terminal" size={13} />{s.name}
         </button>
       {/each}
+      {#if !info.read_only}
+        <button class="tool" disabled={creating} onclick={create} title="Ouvrir un nouveau shell" aria-label="Nouveau shell">+</button>
+      {/if}
+      {#if createError}<span class="err">{createError}</span>{/if}
       <span class="grow"></span>
       {#if current && status !== 'open' && status !== 'connecting'}
         <button class="tool" onclick={() => connect(current)}><Icon name="restart" size={14} />Se reconnecter</button>
@@ -101,6 +123,7 @@
 
 <style>
   .grow { flex: 1; }
+  .err { color: var(--bad, #d33); align-self: center; padding: 0 8px; }
   .tabs { flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 0 6px; background: var(--win); border-bottom: 1px solid var(--line); overflow-x: auto; }
   .tabs [role=tab] { flex: none; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; border: 1px solid transparent;
                      border-bottom: 0; border-radius: 4px 4px 0 0; background: transparent; margin-bottom: -1px; cursor: default; color: var(--muted); }

@@ -32,12 +32,15 @@ class Settings:
     trash_days: int = 30  # purge automatique des éléments de la corbeille plus anciens
     tmux_socket: str = ""  # vide : terminal désactivé
     tmux_bin: str = "tmux"
+    ctl_dir: str = ""  # boîte aux lettres vers l'hôte (redémarrer / éteindre) ; vide : boutons masqués
     claude_home: str = ""  # dossier ~/.claude monté en lecture seule ; vide : page Claude désactivée
     hook_token: str = ""  # jeton du hook de permission ; vide : demandes de permission désactivées
     hook_wait: float = 540.0
     store_data_root: str = ""  # chemin SUR L'HÔTE des données des apps installées ; vide : installation désactivée
     store_bind_ip: str = ""    # IP où publier les ports des apps (l'IP Tailscale) ; vide : installation désactivée
     store_catalog: str = str(Path(__file__).with_name("catalog.json"))
+    ntfy_url: str = ""  # adresse du sujet ntfy (ex. https://ntfy.sh/mon-sujet) ; vide : pas d'alertes
+    disk_alert_percent: float = 90.0
 
     @property
     def disks(self) -> list[tuple[str, str]]:
@@ -62,12 +65,15 @@ class Settings:
             trash_days=int(os.getenv("TRASH_DAYS", cls.trash_days)),
             tmux_socket=os.getenv("TMUX_SOCKET", cls.tmux_socket),
             tmux_bin=os.getenv("TMUX_BIN", cls.tmux_bin),
+            ctl_dir=os.getenv("CTL_DIR", cls.ctl_dir),
             claude_home=os.getenv("CLAUDE_HOME", cls.claude_home),
             hook_token=os.getenv("HOOK_TOKEN", cls.hook_token),
             hook_wait=float(os.getenv("HOOK_WAIT", cls.hook_wait)),
             store_data_root=os.getenv("STORE_DATA_ROOT", cls.store_data_root),
             store_bind_ip=os.getenv("STORE_BIND_IP", cls.store_bind_ip),
             store_catalog=os.getenv("STORE_CATALOG", cls.store_catalog),
+            ntfy_url=os.getenv("NTFY_URL", cls.ntfy_url),
+            disk_alert_percent=float(os.getenv("DISK_ALERT_PERCENT", cls.disk_alert_percent)),
             max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", cls.max_upload_mb)),
             admin_user=os.getenv("ADMIN_USER", cls.admin_user),
             admin_password=os.getenv("ADMIN_PASSWORD", cls.admin_password),

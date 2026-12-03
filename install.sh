@@ -142,8 +142,70 @@ run mkdir -p "$SHARE/apps"
 run chown "$RUN_USER" "$SHARE" "$SHARE/apps"
 # Le socket tmux est dans /tmp, vidé à chaque redémarrage : on le recrée au démarrage, avant Docker, pour qu'il appartienne bien à l'utilisateur.
 if [ "$DRY" = 0 ]; then
-  printf 'd /tmp/tmux-%s 0700 %s - -\n' "$APP_UID" "$RUN_USER" > /etc/tmpfiles.d/atoll.conf
-  systemd-tmpfiles --create /etc/tmpfiles.d/atoll.conf 2>/dev/null || install -d -m 700 -o "$RUN_USER" "/tmp/tmux-$APP_UID"
+  # /run/atoll : boîte aux lettres d'Atoll vers l'hôte (voir atoll-power plus bas), accessible à cet utilisateur seul.
+  printf 'd /tmp/tmux-%s 0700 %s - -\nd /run/atoll 0700 %s - -\n' "$APP_UID" "$RUN_USER" "$RUN_USER" > /etc/tmpfiles.d/atoll.conf
+  systemd-tmpfiles --create /etc/tmpfiles.d/atoll.conf 2>/dev/null || install -d -m 700 -o "$RUN_USER" "/tmp/tmux-$APP_UID" /run/atoll
+fi
+# Serveur tmux de l'hôte : le terminal d'Atoll ouvre ses shells dedans. Il doit tourner en permanence (sinon « Nouveau shell » refuse
+# de démarrer un tmux dans le conteneur). `-A` : ne fait rien de plus si la session « main » existe déjà.
+if [ "$DRY" = 0 ]; then
+  if ! command -v tmux >/dev/null; then
+    say "Installation de tmux…"
+    apt-get install -y tmux >/dev/null 2>&1 || warn "tmux n'a pas pu être installé : installe-le à la main (apt install tmux)."
+  fi
+  if command -v tmux >/dev/null && [ -d /run/systemd/system ]; then
+    cat > /etc/systemd/system/atoll-tmux.service <<UNIT
+[Unit]
+Description=Serveur tmux pour le terminal d'Atoll
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=forking
+User=$RUN_USER
+ExecStart=$(command -v tmux) new-session -Ad -s main
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    systemctl daemon-reload && systemctl enable --now atoll-tmux.service >/dev/null 2>&1 \
+      || warn "Le service atoll-tmux n'a pas démarré : lance « tmux new -d -s main » à la main (voir journalctl -u atoll-tmux)."
+  fi
+  if [ -d /run/systemd/system ]; then
+    # Redémarrer / éteindre depuis Réglages : Atoll n'a aucun droit sur l'hôte, il dépose seulement « reboot » ou « poweroff »
+    # dans /run/atoll/power ; ce service (root) ne comprend que ces deux mots, supprime le fichier puis agit.
+    install -d /usr/local/sbin
+    cat > /usr/local/sbin/atoll-power <<'POWER'
+#!/bin/sh
+f=/run/atoll/power
+a="$(head -c 16 "$f" 2>/dev/null)"
+rm -f "$f"
+case "$a" in
+  reboot) exec systemctl reboot ;;
+  poweroff) exec systemctl poweroff ;;
+esac
+POWER
+    chmod 755 /usr/local/sbin/atoll-power
+    cat > /etc/systemd/system/atoll-power.path <<'UNIT'
+[Unit]
+Description=Demande de redémarrage ou d'arrêt venant d'Atoll
+
+[Path]
+PathExists=/run/atoll/power
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    cat > /etc/systemd/system/atoll-power.service <<'UNIT'
+[Unit]
+Description=Redémarrer ou éteindre le serveur à la demande d'Atoll
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/atoll-power
+UNIT
+    systemctl daemon-reload && systemctl enable --now atoll-power.path >/dev/null 2>&1 \
+      || warn "Le service atoll-power n'a pas démarré : « Redémarrer / Éteindre » restera indisponible dans Réglages."
+  fi
 fi
 CLAUDE_DIR="$RUN_HOME/.claude"
 run mkdir -p "$CLAUDE_DIR"; run chown "$RUN_USER" "$CLAUDE_DIR"

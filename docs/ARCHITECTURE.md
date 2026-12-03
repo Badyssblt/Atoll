@@ -28,7 +28,7 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 | `trash.py` | Corbeille : éléments déplacés dans `TRASH_DIR/<id>/`, index SQLite, restauration sans écrasement, purge automatique. |
 | `shares.py` | Liens de partage publics (`/s/{jeton}`), mot de passe scrypt, expiration, limite, verrouillage ; pages HTML et téléchargements. |
 | `backup.py` | Sauvegardes planifiées (archives .zip), historique, rétention, restauration ; planification en fonctions pures (`latest_slot`, `next_slot`, `is_due`). |
-| `terminal.py` | Attache WebSocket aux sessions tmux existantes (pas de shell libre). |
+| `terminal.py` | Attache WebSocket aux sessions tmux de l'hôte ; `POST /api/terminal/sessions` crée un nouveau shell (session tmux, serveur tmux de l'hôte requis). |
 | `claude.py`, `claude_api.py` | Sessions Claude Code : transcripts sous `CLAUDE_HOME`, envoi de texte par `tmux send-keys -l`, changement de mode par Maj+Tab (BTab). |
 | `permissions.py` | File des demandes de permission du hook (long-polling, jeton `HOOK_TOKEN`). |
 | `store.py` + `catalog.json` | Centre d'apps : installation/désinstallation de conteneurs étiquetés. |

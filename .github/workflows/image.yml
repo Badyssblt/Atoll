@@ -73,5 +73,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             IMAGE_REF=${{ steps.v.outputs.image }}:${{ steps.v.outputs.ver }}
+            ATOLL_VERSION=${{ steps.v.outputs.ver }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

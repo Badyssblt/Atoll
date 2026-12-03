@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { appUrl, categories, filterApps, stateOf, validateInstall } from './apps.js'
+import { appUrl, categories, embeddable, filterApps, stateOf, validateInstall } from './apps.js'
 
 const kuma = { id: 'k', name: 'Uptime Kuma', category: 'Surveillance', summary: 'Surveille tes sites', installed: { state: 'running' }, web_port: 3001,
                ports: [{ container: 3001 }] }
@@ -28,4 +28,10 @@ it('état affiché', () => {
   expect(stateOf(kuma).tone).toBe('ok')
   expect(stateOf(jelly)).toBeNull()
   expect(stateOf({ ...jelly, job: { state: 'installing', step: 'Création du conteneur' } }).label).toBe('Création du conteneur')
+})
+
+it('une app http ne peut pas être encadrée par Atoll en https (contenu mixte)', () => {
+  expect(embeddable('http://homelab:3001/', 'http:')).toBe(true)
+  expect(embeddable('http://homelab:3001/', 'https:')).toBe(false)
+  expect(embeddable('https://homelab:3001/', 'https:')).toBe(true)
 })

@@ -38,11 +38,18 @@ class FakePty:
         self.q.put_nowait(b"")
 
 
-def build(read_only=False, listing=LISTING, socket="/tmux/default", max_clients=4):
+created = []
+
+
+def build(read_only=False, listing=LISTING, socket="/tmux/default", max_clients=4, fail_create=False):
+    created.clear()
     spawned = []
 
     async def runner(cmd):
-        assert cmd[:3] == ("tmux", "-S", "/tmux/default") and cmd[3] == "list-sessions"
+        assert cmd[:3] == ("tmux", "-S", "/tmux/default") and cmd[3] in ("list-sessions", "new-session")
+        if cmd[3] == "new-session":
+            created.append(cmd)
+            return "" if not fail_create else None
         return listing
 
     def spawn(cmd, cols, rows):
@@ -169,3 +176,52 @@ def test_too_many_clients():
         finally:
             for w in wss:
                 w.__exit__(None, None, None)
+
+
+def test_create_session_default_name_and_audit():
+    app, _ = build()
+    with TestClient(app) as c:
+        r = c.post("/api/terminal/sessions")
+        assert r.status_code == 200 and r.json() == {"name": "shell-1"}
+        # commande exacte : socket, détaché, nom validé, pas de shell construit à la main
+        assert created == [("tmux", "-S", "/tmux/default", "new-session", "-d", "-s", "shell-1")]
+        assert wait_for(lambda: any(e["action"] == "terminal-create" for e in c.get("/api/audit").json()["entries"]))
+
+
+def test_create_session_named():
+    app, _ = build()
+    with TestClient(app) as c:
+        assert c.post("/api/terminal/sessions", json={"name": "build_2"}).json() == {"name": "build_2"}
+        assert created[0][-1] == "build_2"
+
+
+@pytest.mark.parametrize("name", ["", "a b", "x;rm -rf /", "../x", "a" * 33, "é", "-t foo", "claude-1", "minecraft"])
+def test_create_session_refuses_bad_or_duplicate_names(name):
+    app, _ = build()
+    with TestClient(app) as c:
+        assert c.post("/api/terminal/sessions", json={"name": name}).status_code == 400
+    assert created == []
+
+
+def test_create_session_needs_a_running_host_server():
+    app, _ = build(listing="")  # aucun serveur : new-session démarrerait un tmux DANS le conteneur
+    with TestClient(app) as c:
+        r = c.post("/api/terminal/sessions")
+        assert r.status_code == 400 and "tmux new" in r.json()["detail"]
+    assert created == []
+
+
+def test_create_session_read_only_and_disabled():
+    app, _ = build(read_only=True)
+    with TestClient(app) as c:
+        assert c.post("/api/terminal/sessions").status_code == 403
+    assert created == []
+    app, _ = build(socket="")
+    with TestClient(app) as c:
+        assert c.post("/api/terminal/sessions").status_code == 400
+
+
+def test_create_session_tmux_failure():
+    app, _ = build(fail_create=True)
+    with TestClient(app) as c:
+        assert c.post("/api/terminal/sessions").status_code == 400

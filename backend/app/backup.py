@@ -183,6 +183,11 @@ class Backups:
     def runs(self, jid: str, limit: int = 30) -> list[dict]:
         return [self._run(r) for r in self._q(f"SELECT {self.RUN_COLS} FROM backup_runs WHERE job_id = ? ORDER BY started DESC LIMIT ?", (jid, limit))]
 
+    def failed_runs(self, since: float) -> list[tuple[str, str]]:
+        """(nom de la tâche, erreur) des sauvegardes échouées depuis `since` (horodatage Unix)."""
+        return self._q("SELECT j.name, COALESCE(r.error, '') FROM backup_runs r JOIN backup_jobs j ON j.id = r.job_id "
+                       "WHERE r.status = 'failed' AND r.finished > ? ORDER BY r.finished", (since,))
+
     def get_run(self, rid: str, scope: str) -> tuple[dict, dict]:
         rows = self._q(f"SELECT {self.RUN_COLS} FROM backup_runs WHERE id = ?", (rid,))
         if not rows:

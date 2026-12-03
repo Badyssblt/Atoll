@@ -22,8 +22,9 @@ d'une sauvegarde échouée (recoupe les alertes ci-dessous), modification d'un l
 
 - [ ] **Utilisateurs et droits** : plusieurs comptes, groupes, droits par dossier (lecture / écriture), journal d'audit par utilisateur.
       Aujourd'hui : un seul compte admin + session invitée.
-- [ ] **Alertes et santé** : disque presque plein, température haute, conteneur tombé, sauvegarde échouée → notifications (ntfy / centre de
-      notifications, recoupe la phase 7). Santé des disques (SMART), état RAID / ZFS si présent.
+- [x] **Alertes** (version minimale) : disque presque plein, conteneur arrêté ou en erreur, sauvegarde échouée → une notification ntfy
+      (`NTFY_URL` dans `.env`, seuil `DISK_ALERT_PERCENT`). *(pas d'écran de réglage ; un conteneur arrêté exprès alerte aussi)*
+- [ ] **Santé** : température haute, santé des disques (SMART), état RAID / ZFS si présent ; centre de notifications (recoupe la phase 7).
 - [ ] **Planificateur de tâches** : cron avec interface, scripts avec journal, mise à jour des conteneurs avec retour en arrière.
 - [ ] **Centre de journaux unifié** : audit, Docker, système et connexions au même endroit, avec filtres.
 

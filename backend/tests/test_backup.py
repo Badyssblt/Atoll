@@ -132,6 +132,9 @@ def test_failed_run_when_source_disappears(adm, host):
     run = run_and_wait(adm, jid)
     assert run["status"] == "failed" and "source" in run["error"].lower()
     assert names(host) == []
+    failed = adm.app.state.backups.failed_runs(0)
+    assert [n for n, _ in failed] == ["Mes projets"] and "source" in failed[0][1].lower()
+    assert adm.app.state.backups.failed_runs(time.time() + 60) == []  # seulement les échecs récents
 
 
 def test_concurrent_run_refused(adm):

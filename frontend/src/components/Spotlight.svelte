@@ -6,7 +6,7 @@
   import { wm } from '../lib/wm.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
   import { store } from '../lib/store.svelte.js'
-  import { appStore } from '../lib/apps.svelte.js'
+  import { appStore, openApp } from '../lib/apps.svelte.js'
   import { appUrl } from '../lib/apps.js'
 
   let query = $state('')
@@ -24,7 +24,7 @@
       out.push({ kind: 'svc', key: 's' + s.name, label: s.name, sub: `Service · ${s.state === 'running' ? 'en marche' : 'arrêté'} · ouvrir les journaux`,
                  run: () => wm.open('logs', { name: s.name, title: `Journaux : ${s.name}` }, 'logs:' + s.name) })
     for (const a of appStore.installed.filter((a) => appUrl(a) && a.name.toLowerCase().includes(q)))
-      out.push({ kind: 'web', key: 'w' + a.id, label: a.name, sub: 'App installée · nouvel onglet', run: () => window.open(appUrl(a), '_blank', 'noopener'), app: a })
+      out.push({ kind: 'web', key: 'w' + a.id, label: a.name, sub: 'App installée', run: () => openApp(a), app: a })
     return out
   })
   const go = (r) => { shell.spotlight = false; r.run() }

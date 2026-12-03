@@ -1,6 +1,9 @@
 // Centre d'apps : fonctions pures.
 export const appUrl = (app, host = location.hostname) => (app.web_port ? `http://${host}:${app.web_port}/` : null)
 
+/** Atoll en https ne peut pas encadrer une app en http (contenu mixte bloqué par le navigateur). */
+export const embeddable = (url, protocol = location.protocol) => !(protocol === 'https:' && url.startsWith('http:'))
+
 export const CATEGORY_ALL = 'Toutes'
 export const CATEGORY_INSTALLED = 'Installées'
 

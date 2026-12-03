@@ -9,7 +9,8 @@ RUN npm run build
 # --- Backend + front servi par FastAPI ---
 FROM python:3.12-slim
 WORKDIR /srv
-ENV PYTHONUNBUFFERED=1 STATIC_DIR=/srv/static
+ARG ATOLL_VERSION=dev
+ENV PYTHONUNBUFFERED=1 STATIC_DIR=/srv/static ATOLL_VERSION=$ATOLL_VERSION
 COPY backend/requirements.txt ./
 # tmux : terminal ; tzdata : fuseau horaire choisi dans l'interface (horaires des sauvegardes).
 RUN pip install --no-cache-dir -r requirements.txt \

@@ -1,3 +1,13 @@
+import { wm } from './wm.svelte.js'
+import { appUrl, embeddable } from './apps.js'
+
+/** Ouvre une app installée dans une fenêtre d'Atoll (nouvel onglet si le navigateur ne permet pas de l'encadrer). */
+export function openApp(a) {
+  const url = appUrl(a)
+  if (embeddable(url)) wm.open('webapp', { url, title: a.name }, `webapp:${a.id}`)
+  else window.open(url, '_blank', 'noopener')
+}
+
 class StoreState {
   apps = $state([])
   enabled = $state(false)

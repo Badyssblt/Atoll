@@ -1,0 +1,78 @@
+import asyncio
+from types import SimpleNamespace
+
+from app.alerts import Alerts
+
+
+def disk(percent, error=False):
+    return {"label": "Système", "path": "/", "error": error, "percent": percent}
+
+
+def svc(name, status="running"):
+    return {"name": name, "status": status}
+
+
+def build(ok=True):
+    sent, failed = [], []
+    monitor = SimpleNamespace(snapshot={"disks": [disk(50)]})
+    collector = SimpleNamespace(snapshot={"services": [svc("jellyfin")]})
+    backups = SimpleNamespace(failed_runs=lambda since: list(failed))
+
+    async def send(text):
+        sent.append(text)
+        return ok
+
+    a = Alerts("http://ntfy/x", 90, monitor, collector, backups, send=send)
+    return a, monitor, collector, sent, failed
+
+
+def tick(a):
+    asyncio.run(a.tick())
+
+
+def test_quiet_when_all_is_fine():
+    a, _, _, sent, _ = build()
+    tick(a)
+    assert sent == []
+
+
+def test_disk_alert_once_then_again_after_recovery():
+    a, monitor, _, sent, _ = build()
+    monitor.snapshot = {"disks": [disk(93.5)]}
+    tick(a)
+    tick(a)
+    assert sent == ["Disque Système plein à 93.5 %"]  # pas de répétition
+    monitor.snapshot = {"disks": [disk(40)]}
+    tick(a)
+    monitor.snapshot = {"disks": [disk(95)]}
+    tick(a)
+    assert len(sent) == 2  # revenu après résolution : renvoyé
+
+
+def test_unreadable_disk_is_not_an_alert():
+    a, monitor, _, sent, _ = build()
+    monitor.snapshot = {"disks": [disk(None, error=True)]}
+    tick(a)
+    assert sent == []
+
+
+def test_stopped_and_unhealthy_containers():
+    a, _, collector, sent, _ = build()
+    collector.snapshot = {"services": [svc("jellyfin", "stopped"), svc("forgejo", "warning"), svc("ok")]}
+    tick(a)
+    assert sent == ["Conteneur jellyfin : arrêté\nConteneur forgejo : en erreur"]
+
+
+def test_failed_backup_reported_with_error():
+    a, _, _, sent, failed = build()
+    failed.append(("Mes projets", "source introuvable"))
+    tick(a)
+    assert sent == ["Sauvegarde « Mes projets » échouée : source introuvable"]
+
+
+def test_send_failure_is_retried():
+    a, monitor, _, sent, _ = build(ok=False)
+    monitor.snapshot = {"disks": [disk(99)]}
+    tick(a)
+    tick(a)
+    assert len(sent) == 2  # l'envoi a échoué : l'alerte reste « nouvelle »

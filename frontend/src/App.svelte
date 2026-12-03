@@ -23,6 +23,7 @@
   import Claude from './apps/Claude.svelte'
   import Logs from './apps/Logs.svelte'
   import Preview from './apps/Preview.svelte'
+  import WebApp from './apps/WebApp.svelte'
   import Store from './apps/Store.svelte'
   import Backups from './apps/Backups.svelte'
   import Settings from './apps/Settings.svelte'
@@ -52,6 +53,7 @@
   {:else if win.app === 'store'}<Store />
   {:else if win.app === 'sauvegardes'}<Backups />
   {:else if win.app === 'reglages'}<Settings />
+  {:else if win.app === 'webapp'}<WebApp url={win.props.url} />
   {:else if win.app === 'apercu'}<Preview path={win.props.path} entry={win.props.entry} />
   {/if}
 {/snippet}

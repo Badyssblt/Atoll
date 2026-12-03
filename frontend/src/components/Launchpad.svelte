@@ -7,6 +7,7 @@
   import { shell } from '../lib/ui.svelte.js'
   import { appStore } from '../lib/apps.svelte.js'
   import { appUrl } from '../lib/apps.js'
+  import { openApp } from '../lib/apps.svelte.js'
 
   let query = $state('')
   let input = $state()
@@ -31,8 +32,8 @@
       <li><button onclick={() => launch(k)}><AppIcon app={k} size={84} /><span>{APPS[k].short ?? APPS[k].title}</span></button></li>
     {/each}
     {#each web as a (a.id)}
-      <li><a href={appUrl(a)} target="_blank" rel="noopener" onclick={() => (shell.launchpad = false)} title="S'ouvre dans un nouvel onglet">
-        <CatalogIcon app={a} size={84} /><span>{a.name}</span></a></li>
+      <li><button onclick={() => { shell.launchpad = false; openApp(a) }}>
+        <CatalogIcon app={a} size={84} /><span>{a.name}</span></button></li>
     {/each}
   </ul>
   {#if !list.length && !web.length}<p class="none">Aucune application ne correspond à « {query} ».</p>{/if}

@@ -6,15 +6,18 @@ tmux de l'hôte (socket monté dans le conteneur). Les commandes sont fixes, san
 import asyncio
 import json
 import os
+import re
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
 
 from .audit import Audit
 from .monitor import run_command
 
 LIST_FORMAT = "#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_created}"
 MAX_CLIENTS = 4
+NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
 class TmuxError(Exception):
@@ -122,6 +125,31 @@ class Tmux:
             cmd.append("-r")
         return self.spawn(cmd, cols, rows)
 
+    async def create(self, name: str | None = None) -> str:
+        """Crée une session tmux (un shell) dans le serveur tmux de l'hôte et renvoie son nom.
+
+        Le serveur tmux doit déjà tourner sur l'hôte : sinon `new-session` en démarrerait un DANS le conteneur
+        (shell du conteneur, pas de l'hôte), ce qu'on refuse.
+        """
+        if not self.configured:
+            raise TmuxError("Terminal désactivé")
+        existing = {s["name"] for s in await self.sessions()}
+        if not existing:
+            raise TmuxError("Aucun serveur tmux sur l'hôte : lance « tmux new -d -s main » une fois sur le serveur")
+        if name is None:
+            n = 1
+            while f"shell-{n}" in existing:
+                n += 1
+            name = f"shell-{n}"
+        if not NAME_RE.fullmatch(name):
+            raise TmuxError("Nom invalide (lettres, chiffres, - et _, 32 caractères au plus)")
+        if name in existing:
+            raise TmuxError("Une session porte déjà ce nom")
+        out = await self.runner((self.binary, "-S", self.socket, "new-session", "-d", "-s", name))
+        if out is None:
+            raise TmuxError("tmux a refusé de créer la session")
+        return name
+
     async def panes(self) -> list[dict]:
         if not self.configured:
             return []
@@ -157,6 +185,23 @@ def make_router(tmux: Tmux, audit: Audit, actor_of, read_only: bool, max_clients
     @r.get("/sessions")
     async def sessions():
         return {"configured": tmux.configured, "read_only": read_only, "sessions": await tmux.sessions()}
+
+    class NewSession(BaseModel):
+        name: str | None = None
+
+    @r.post("/sessions")
+    async def create_session(request: Request, body: NewSession | None = None):
+        """Ouvre un nouveau shell (session tmux) sur l'hôte, avec les droits de `APP_UID`. Journalisé."""
+        if read_only:
+            raise HTTPException(403, "Lecture seule")
+        who = actor_of(request)
+        try:
+            name = await tmux.create(body.name if body else None)
+        except TmuxError as e:
+            await audit.record(who, "terminal-create", (body.name if body else None) or "", "refusé", str(e))
+            raise HTTPException(400, str(e))
+        await audit.record(who, "terminal-create", name, "ok")
+        return {"name": name}
 
     @r.websocket("/{name}/ws")
     async def attach(ws: WebSocket, name: str, cols: int = 80, rows: int = 24):

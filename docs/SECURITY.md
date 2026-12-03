@@ -53,10 +53,14 @@ et les actions destructives demandent une confirmation.
 - **Image** : publique, sans secret (les secrets sont dans le `.env` 600 de chaque machine). Le conteneur démarre en root uniquement le temps de `chown /data`, puis `setpriv` passe à l'UID de l'hôte. Le workflow n'utilise que le `GITHUB_TOKEN` du dépôt (droit `packages: write`).
 - **Installateur** : exécuté en root ; installe Docker et Tailscale depuis leurs scripts officiels, écrit `.env` en 600, n'ouvre aucun port hors Tailscale (écoute sur `127.0.0.1` derrière `tailscale serve`, ou sur l'IP Tailscale).
 
+## Redémarrer / éteindre
+
+- `POST /api/system/power` : administrateur seulement (si la connexion existe), `confirm: true`, mode lecture seule refusé, journalisé avant l'envoi. Atoll ne reçoit aucun droit : il écrit `reboot` ou `poweroff` dans `/run/atoll/power` (dossier 0700 de `APP_UID`). Le service root `atoll-power` de l'hôte ne reconnaît que ces deux mots. Quiconque peut écrire dans ce dossier (l'utilisateur `APP_UID` de l'hôte, et Atoll) peut donc redémarrer ou éteindre le serveur, rien de plus.
+
 ## Terminal et Claude Code
 
-- Attache seulement aux sessions tmux déjà existantes ; aucun shell libre. `READ_ONLY=1` : lecture seule.
-- Écrire dans tmux = agir avec les droits de `APP_UID` sur l'hôte. Attache et détache sont journalisées ; la saisie ne l'est pas.
+- Attache seulement aux sessions tmux listées par le serveur tmux de l'hôte. `POST /api/terminal/sessions` ouvre un nouveau shell (`tmux new-session -d -s NOM`, nom limité à `[A-Za-z0-9_-]{1,32}`, jamais de commande libre) ; il refuse si aucun serveur tmux ne tourne sur l'hôte, pour ne jamais lancer de shell *dans le conteneur*. `READ_ONLY=1` : ni création ni saisie.
+- Écrire dans tmux ou créer un shell = agir avec les droits de `APP_UID` sur l'hôte, pour quiconque atteint l'app par Tailscale (voir « Surfaces encore ouvertes »). Création, attache et détache sont journalisées ; la saisie ne l'est pas.
 - Hook de permission : jeton `HOOK_TOKEN` (en-tête `x-hook-token`). Le script ne décide jamais « allow » ou « deny » en cas de doute.
 
 ## Surfaces encore ouvertes (à savoir)

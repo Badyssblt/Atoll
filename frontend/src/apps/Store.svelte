@@ -1,7 +1,7 @@
 <script>
   import Icon from '../components/Icon.svelte'
   import CatalogIcon from '../components/CatalogIcon.svelte'
-  import { appStore as s } from '../lib/apps.svelte.js'
+  import { appStore as s, openApp } from '../lib/apps.svelte.js'
   import { store } from '../lib/store.svelte.js'
   import { appUrl, categories, filterApps, stateOf, validateInstall, CATEGORY_ALL } from '../lib/apps.js'
 
@@ -105,7 +105,7 @@
 
         {#if sel.installed}
           <div class="actions">
-            {#if appUrl(sel)}<a class="btn primary" href={appUrl(sel)} target="_blank" rel="noopener">Ouvrir {sel.name}</a>{/if}
+            {#if appUrl(sel)}<button class="btn primary" onclick={() => openApp(sel)}>Ouvrir {sel.name}</button>{/if}
             <button class="btn" disabled={!s.enabled || busy} onclick={() => dlg.showModal()}>Désinstaller…</button>
           </div>
           <dl>
@@ -119,7 +119,11 @@
         {:else}
           {#if sel.job?.state === 'error'}<p class="err" role="alert">L'installation a échoué : {sel.job.error}</p>{/if}
           <form onsubmit={(e) => { e.preventDefault(); install() }}>
-            <h3>Installation</h3>
+            <div class="actions"><button class="btn primary" disabled={!s.enabled || busy}>Installer {sel.name}</button></div>
+            {#if formError}<p class="err" role="alert">{formError}</p>{/if}
+            <p class="muted small">Port {sel.ports.map((p) => ports[p.container]).join(', ')}, données dans <span class="mono">{s.dataRoot || '…'}/{folder}</span>.</p>
+            <details open={touched && Object.keys(errors).length > 0}>
+            <summary>Options</summary>
             {#each sel.ports as p}
               <label>
                 <span>{p.label} <small class="muted">({p.udp ? 'TCP + UDP, ' : ''}port {p.container} dans le conteneur{p.fixed ? ', imposé par l’app' : ''})</small></span>
@@ -142,8 +146,7 @@
               </table>
             {/if}
             <p class="muted small">Image <span class="mono">{sel.image}</span>. Ports publiés uniquement sur l'adresse Tailscale du serveur.</p>
-            {#if formError}<p class="err" role="alert">{formError}</p>{/if}
-            <div class="actions"><button class="btn primary" disabled={!s.enabled || busy}>Installer {sel.name}</button></div>
+            </details>
           </form>
         {/if}
       {/if}
@@ -187,7 +190,7 @@
   .note { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 12px; line-height: 1.5; }
   .muted { color: var(--muted); margin: 2px 0 0; } .small { font-size: 12px; line-height: 1.45; }
   .actions { display: flex; gap: 6px; margin: 12px 0; }
-  a.btn { text-decoration: none; }
+  summary { margin: 10px 0; color: var(--muted); cursor: default; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 8px 0; }
   dt { color: var(--muted); } dd { margin: 0; }
   label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }

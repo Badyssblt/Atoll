@@ -48,6 +48,7 @@ services:
       # TRASH_DAYS: "30"      # jours de conservation dans la corbeille (TRASH_DIR : par défaut à côté de la base)
       FILES_HOST_WRITE: ${FILES_HOST_WRITE:-0}  # valeur initiale ; l'écran Réglages l'emporte. Écrire exige aussi HOST_MOUNT_MODE=rw
       FILES_DENY: ""           # chemins en plus à cacher, séparés par des virgules (ex. /srv/secrets)
+      CTL_DIR: /ctl
       TMUX_SOCKET: /tmux/default   # vide : terminal désactivé
       CLAUDE_HOME: /claude         # vide : page Claude désactivée
       HOOK_TOKEN: ${HOOK_TOKEN:-}    # jeton partagé avec le hook de permission ; vide : demandes de permission refusées
@@ -55,12 +56,15 @@ services:
       # sont visibles dans l'app Fichiers), et IP où publier leurs ports. Vide : installation désactivée.
       STORE_DATA_ROOT: ${STORE_DATA_ROOT:-}
       STORE_BIND_IP: ${TAILSCALE_IP:-}
+      NTFY_URL: ${NTFY_URL:-}                    # alertes (disque plein, conteneur tombé, sauvegarde échouée) vers ce sujet ntfy ; vide : désactivées
+      DISK_ALERT_PERCENT: ${DISK_ALERT_PERCENT:-90}
     ports:
       # L'installateur choisit : 127.0.0.1 derrière `tailscale serve` (HTTPS), sinon l'IP Tailscale du serveur.
       - "${BIND_IP:-${TAILSCALE_IP:-127.0.0.1}}:${ATOLL_PORT:-8080}:8000"
     volumes:
       - homelab-ui-data:/data
       - ${SHARE_DIR:-./share}:/files            # le dossier partagé (jamais plus que ça)
+      - /run/atoll:/ctl                         # boîte aux lettres vers l'hôte : redémarrer / éteindre depuis Réglages (voir install.sh)
       - /tmp/tmux-${APP_UID:-1000}:/tmux        # socket tmux de l'hôte : donne accès aux sessions
       - ${CLAUDE_DIR:-./claude-home}:/claude:ro     # transcripts des sessions Claude Code (lecture seule)
       - /:/host/root:${HOST_MOUNT_MODE:-ro}   # espace disque + explorateur de l'administrateur : lecture seule sauf « atoll reconfigure --disk-write »

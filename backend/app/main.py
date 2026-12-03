@@ -14,9 +14,11 @@ from pydantic import BaseModel
 from .audit import Audit
 from .collector import Collector
 from .config import Settings
+from .alerts import Alerts
+from .system import make_router as system_router
 from .terminal import Tmux, make_router as terminal_router
 from .auth import Auth, make_router as auth_router
-from .files import FileStore, make_router as files_router, make_scope
+from .files import FileStore, make_admin_scope, make_router as files_router, make_scope
 from .trash import Trash, make_router as trash_router
 from .shares import Shares, make_router as shares_router
 from .backup import Backups, make_router as backups_router
@@ -78,6 +80,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
             last_purge = 0.0
             while True:
                 await backups.tick()
+                if alerts:
+                    await alerts.tick()
                 if time.monotonic() - last_purge > 3600:
                     last_purge = time.monotonic()
                     await asyncio.to_thread(trash.purge_old)
@@ -149,12 +153,16 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
                 "hook": {"configured": bool(settings.hook_token), "token": settings.hook_token if logged else None}}
     backups = Backups(settings.db_path, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})}, audit)
     app.state.backups = backups
+    alerts = Alerts(settings.ntfy_url, settings.disk_alert_percent, monitor, collector, backups) if settings.ntfy_url else None
     app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of, trash=trash))
     app.include_router(trash_router(trash, scope, audit, settings.read_only))
     app.include_router(backups_router(backups, scope, auth, audit, settings.read_only))
     app.include_router(shares_router(shares, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})},
                                      scope, auth, audit, settings.read_only))
     tmux = tmux or Tmux(settings.tmux_socket, settings.tmux_bin)
+    admin_scope = make_admin_scope(scope, auth)
+    app.include_router(system_router(settings.files_host_root, ctl_dir=settings.ctl_dir, audit=audit, read_only=settings.read_only,
+                                     guard=lambda request: admin_scope(request)[1]))
     app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
     claude = claude or ClaudeSessions(settings.claude_home)
     broker = broker or PermissionBroker()
