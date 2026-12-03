@@ -1,22 +1,39 @@
+import json
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
+from .audit import Audit
 from .collector import Collector
 from .config import Settings
-from .docker_client import DockerClient
+from .docker_client import ACTIONS, DockerClient, DockerUnavailable
+
+DESTRUCTIVE = ("stop", "restart")
+
+
+class ActionBody(BaseModel):
+    confirm: bool = False
+
+
+def actor_of(request: Request) -> str:
+    # `tailscale serve` ajoute l'identité de l'utilisateur dans cet en-tête.
+    return request.headers.get("tailscale-user-login") or "tailnet"
+
+
+def sse(data: dict, event: str | None = None) -> str:
+    head = f"event: {event}\n" if event else ""
+    return f"{head}data: {json.dumps(data)}\n\n"
 
 
 def create_app(settings: Settings | None = None, docker: DockerClient | None = None, poll: bool = True) -> FastAPI:
     settings = settings or Settings.from_env()
-    collector = Collector(
-        docker or DockerClient(settings.docker_url),
-        settings.poll_interval,
-        settings.max_concurrency,
-    )
+    docker = docker or DockerClient(settings.docker_url)
+    collector = Collector(docker, settings.poll_interval, settings.max_concurrency, settings.protected)
+    audit = Audit(settings.db_path)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -24,13 +41,19 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
             collector.start()
         yield
         await collector.stop()
+        audit.close()
 
     app = FastAPI(title="homelab-ui", lifespan=lifespan)
     app.state.collector = collector
+    app.state.audit = audit
 
     @app.get("/api/health")
     async def health():
         return {"status": "ok"}
+
+    @app.get("/api/config")
+    async def config():
+        return {"read_only": settings.read_only}
 
     @app.get("/api/services")
     async def list_services():
@@ -44,15 +67,62 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     @app.get("/api/services/stream")
     async def stream_services():
         return StreamingResponse(
-            collector.stream(),
-            media_type="text/event-stream",
+            collector.stream(), media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    def find(name: str) -> dict:
+        for s in (collector.snapshot or {}).get("services", []):
+            if s["name"] == name:
+                return s
+        raise HTTPException(404, "Service inconnu")
+
+    @app.post("/api/services/{name}/{action}")
+    async def act(name: str, action: str, request: Request, body: ActionBody | None = None):
+        if action not in ACTIONS:
+            raise HTTPException(404, "Action inconnue")
+        who, target = actor_of(request), name
+        service = find(name)
+        if settings.read_only:
+            await audit.record(who, action, target, "refused", "mode lecture seule")
+            raise HTTPException(403, "Mode lecture seule")
+        if service["protected"] and action in DESTRUCTIVE:
+            await audit.record(who, action, target, "refused", "service protégé")
+            raise HTTPException(403, "Service protégé")
+        if action in DESTRUCTIVE and not (body and body.confirm):
+            raise HTTPException(409, "confirmation_required")
+        try:
+            await docker.act(name, action)
+        except DockerUnavailable as e:
+            await audit.record(who, action, target, "failed", str(e)[:200])
+            raise HTTPException(502, "Docker a refusé ou n'a pas répondu") from e
+        await audit.record(who, action, target, "ok")
+        snap = await collector.refresh()
+        return next((s for s in snap["services"] if s["name"] == name), service)
+
+    @app.get("/api/audit")
+    async def get_audit(limit: int = 50):
+        return {"entries": audit.recent(max(1, min(limit, 500)))}
+
+    @app.get("/api/services/{name}/logs")
+    async def logs(name: str, tail: int = 200):
+        find(name)
+        tail = max(0, min(tail, 1000))
+
+        async def gen():
+            try:
+                async for stream, line in docker.logs(name, tail):
+                    ts, _, text = line.partition(" ")
+                    yield sse({"t": ts, "stream": stream, "line": text})
+            except DockerUnavailable:
+                yield sse({"error": "docker_unreachable"}, event="error")
+
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     if os.path.isdir(settings.static_dir):
         app.mount("/", StaticFiles(directory=settings.static_dir, html=True), name="static")
     return app
-
 
 
 def get_app() -> FastAPI:

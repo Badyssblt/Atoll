@@ -17,8 +17,9 @@ def host_memory() -> int | None:
 class Collector:
     """Prend un instantané des conteneurs à intervalle régulier."""
 
-    def __init__(self, docker: DockerClient, interval: float = 5.0, concurrency: int = 10):
+    def __init__(self, docker: DockerClient, interval: float = 5.0, concurrency: int = 10, protected: tuple = ()):
         self.docker = docker
+        self.protected = protected
         self.interval = interval
         self._sem = asyncio.Semaphore(concurrency)
         self.snapshot: dict | None = None
@@ -32,7 +33,9 @@ class Collector:
                 stats = await self.docker.stats(item["Id"]) if item.get("State") == "running" else None
             except DockerUnavailable:
                 inspect = stats = None
-        return build_service(item, inspect, stats, now)
+        svc = build_service(item, inspect, stats, now)
+        svc["protected"] = svc["protected"] or svc["name"] in self.protected
+        return svc
 
     async def refresh(self) -> dict:
         now = datetime.now(timezone.utc)

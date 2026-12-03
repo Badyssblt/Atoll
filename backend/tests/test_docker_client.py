@@ -6,7 +6,7 @@ from .conftest import BASE
 
 
 @pytest.mark.parametrize("path", [
-    "/containers/abc/start", "/containers/abc/stop", "/images/json", "/exec/abc/start",
+    "/images/json", "/exec/abc/start",
     "/containers/../info", "/volumes", "/containers/abc/json/../../x",
 ])
 async def test_non_whitelisted_paths_refused(path):
@@ -16,7 +16,23 @@ async def test_non_whitelisted_paths_refused(path):
     await c.aclose()
 
 
-async def test_no_write_methods_exposed():
+@pytest.mark.parametrize("method,path", [
+    ("POST", "/containers/abc/kill"), ("POST", "/containers/abc/exec"), ("POST", "/containers/create"),
+    ("DELETE", "/containers/abc"), ("GET", "/containers/abc/start"), ("POST", "/containers/abc/json"),
+    ("POST", "/containers/abc/stop/../kill"), ("POST", "/images/create"),
+])
+def test_dangerous_requests_refused(method, path):
+    with pytest.raises(ForbiddenRequest):
+        DockerClient._check(method, path)
+
+
+@pytest.mark.parametrize("action", ["start", "stop", "restart"])
+def test_whitelisted_actions_pass(action):
+    DockerClient._check("POST", f"/containers/abc/{action}")
+
+
+async def test_act_refuses_unknown_action():
     c = DockerClient(BASE)
-    assert not any(hasattr(c, n) for n in ("post", "start", "stop", "restart", "delete", "kill"))
+    with pytest.raises(ForbiddenRequest):
+        await c.act("abc", "kill")
     await c.aclose()

@@ -36,7 +36,7 @@ def mock_docker():
 
 @pytest.fixture
 def client(mock_docker):
-    app = create_app(Settings(docker_url=BASE, static_dir="/nonexistent"),
+    app = create_app(Settings(docker_url=BASE, static_dir="/nonexistent", db_path=":memory:"),
                      docker=DockerClient(BASE), poll=False)
     with TestClient(app) as c:
         yield c

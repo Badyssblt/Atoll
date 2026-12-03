@@ -73,6 +73,7 @@ def build_service(item: dict, inspect: dict | None, stats: dict | None, now: dat
         "restarts": restarts,
         "started_at": started.isoformat() if started else None,
         "ports": public_ports(item.get("Ports") or []),
+        "protected": labels.get("homelab.protected") == "true",
         "cpu": cpu_percent(stats) if running and stats else None,
         "memory": memory_bytes(stats) if running and stats else None,
     }
