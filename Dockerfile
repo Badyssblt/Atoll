@@ -14,6 +14,8 @@ COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY --from=front /front/dist ./static
+RUN mkdir /data && chown 10001 /data
+VOLUME /data
 USER 10001
 EXPOSE 8000
 # Un seul worker : l'instantané Docker est partagé en mémoire.

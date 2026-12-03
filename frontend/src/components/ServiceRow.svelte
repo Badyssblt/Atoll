@@ -3,7 +3,14 @@
   import { TINTS } from '../lib/icons.js'
   import { STATUS, usage } from '../lib/format.js'
 
-  let { service } = $props()
+  import { store } from '../lib/store.svelte.js'
+  let { service, onask, onlogs } = $props()
+  const busy = $derived(store.pending[service.name])
+  const locked = $derived(store.readOnly || service.protected || !!busy)
+  const lockedWhy = $derived(
+    store.readOnly ? 'Mode lecture seule' : service.protected ? 'Service protégé' : busy ? 'Action en cours…' : '',
+  )
+  const toggle = () => (on ? onask(service, 'stop') : store.run(service.name, 'start'))
   const st = $derived(STATUS[service.status])
   const on = $derived(service.state === 'running')
   const sub = $derived(
@@ -20,11 +27,16 @@
     <div class="name">{service.name}</div>
     <div class="sub">{sub}</div>
   </div>
-  <span class="badge {st.tone}">{st.label}</span>
+  <span class="badge {busy ? 'off' : st.tone}">{busy ? 'En cours…' : st.label}</span>
   <span class="usage mono">{usage(service)}</span>
-  <button class="switch" class:on role="switch" aria-checked={on} disabled
+  <span class="tools">
+    <button class="ico" onclick={() => onlogs(service)} aria-label="Journaux de {service.name}" title="Journaux"><Icon name="logs" size={16} /></button>
+    <button class="ico" onclick={() => onask(service, 'restart')} disabled={locked || !on}
+            aria-label="Redémarrer {service.name}" title={lockedWhy || 'Redémarrer'}><Icon name="restart" size={16} /></button>
+  </span>
+  <button class="switch" class:on role="switch" aria-checked={on} onclick={toggle} disabled={locked}
           aria-label="{service.name} : {on ? 'en marche' : 'arrêté'}"
-          title="Lecture seule : les actions arrivent en phase 2">
+          title={lockedWhy || (on ? 'Arrêter' : 'Démarrer')}>
     <span></span>
   </button>
 </li>
@@ -44,8 +56,14 @@
   .warn { background: rgba(255,120,0,.15); color: #a33b00; }
   .off { background: rgba(0,0,0,.07); color: var(--muted); }
   .usage { width: 118px; text-align: right; font-size: 12px; color: var(--muted); }
+  .tools { display: flex; gap: 2px; flex: none; }
+  .ico { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+         display: flex; align-items: center; justify-content: center; }
+  .ico:hover:not(:disabled) { background: rgba(0,0,0,.07); color: var(--text); }
+  .ico:disabled { opacity: .4; }
   .switch { flex: none; width: 42px; height: 24px; border-radius: 12px; border: 0; padding: 0;
-            background: #d2d5da; position: relative; opacity: .85; }
+            background: #d2d5da; position: relative; }
+  .switch:disabled { opacity: .55; }
   .switch.on { background: var(--accent); }
   .switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
                  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
@@ -53,6 +71,7 @@
   @media (max-width: 767px) {
     .row { flex-wrap: wrap; row-gap: 2px; padding: 10px 14px; min-height: 64px; }
     .usage { order: 5; width: auto; flex-basis: 100%; text-align: left; padding-left: 48px; }
-    .switch { min-height: 24px; }
+    .ico { width: 44px; height: 44px; }
+    .tools { margin-left: auto; order: 4; }
   }
 </style>

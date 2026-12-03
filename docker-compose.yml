@@ -3,8 +3,11 @@ services:
     image: tecnativa/docker-socket-proxy:latest
     restart: unless-stopped
     environment:
-      CONTAINERS: 1   # lecture des conteneurs (GET uniquement)
-      POST: 0         # aucune écriture
+      CONTAINERS: 1          # lecture : liste, inspection, stats, journaux
+      POST: 0                # aucune écriture générale...
+      ALLOW_START: 1         # ...sauf ces trois actions
+      ALLOW_STOP: 1
+      ALLOW_RESTARTS: 1
       IMAGES: 0
       NETWORKS: 0
       VOLUMES: 0
@@ -20,11 +23,18 @@ services:
     depends_on: [docker-socket-proxy]
     environment:
       DOCKER_PROXY_URL: http://docker-socket-proxy:2375
+      DB_PATH: /data/homelab.db
+      READ_ONLY: "0"          # "1" : interdit toute action
     ports:
       # Remplacer par l'IP Tailscale du serveur (tailscale ip -4)
       - "${TAILSCALE_IP:-127.0.0.1}:8080:8000"
+    volumes:
+      - homelab-ui-data:/data
     mem_limit: 200m
     networks: [internal]
+
+volumes:
+  homelab-ui-data: {}
 
 networks:
   internal: {}

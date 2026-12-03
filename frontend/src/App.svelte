@@ -7,9 +7,15 @@
   import Stat from './components/Stat.svelte'
   import ServiceRow from './components/ServiceRow.svelte'
   import Icon from './components/Icon.svelte'
+  import ConfirmDialog from './components/ConfirmDialog.svelte'
+  import LogsPanel from './components/LogsPanel.svelte'
+  import Toasts from './components/Toasts.svelte'
 
   let group = $state('Tous')
   let query = $state('')
+  let ask = $state(null)
+  let logsOf = $state(null)
+  const doConfirm = () => { const { service, action } = ask; ask = null; store.run(service.name, action, true) }
 
   $effect(() => { store.start(); return () => store.stop() })
 
@@ -67,7 +73,7 @@
           {#each byGroup(shown) as [name, list] (name)}
             <h2>{name}</h2>
             <ul class="card">
-              {#each list as s (s.id)}<ServiceRow service={s} />{/each}
+              {#each list as s (s.id)}<ServiceRow service={s} onask={(service, action) => (ask = { service, action })} onlogs={(sv) => (logsOf = sv.name)} />{/each}
             </ul>
           {/each}
         {/if}
@@ -83,6 +89,9 @@
   </nav>
 </div>
 <Taskbar live={store.live} />
+<ConfirmDialog {ask} onconfirm={doConfirm} oncancel={() => (ask = null)} />
+{#if logsOf}<LogsPanel name={logsOf} onclose={() => (logsOf = null)} />{/if}
+<Toasts toasts={store.toasts} />
 
 <style>
   .desk { height: 100vh; padding: 22px 24px 86px; display: flex; justify-content: center; }

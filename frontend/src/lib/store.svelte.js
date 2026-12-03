@@ -1,9 +1,14 @@
+import { runAction, errorMessage, VERBS } from './api.js'
+
 class ServicesStore {
   services = $state([])
   totals = $state(null)
   error = $state(null)
   live = $state(false)
   loaded = $state(false)
+  readOnly = $state(false)
+  pending = $state({}) // nom → action en cours
+  toasts = $state([])
   #es = null
 
   apply(snap) {
@@ -15,7 +20,8 @@ class ServicesStore {
 
   async start() {
     try {
-      const r = await fetch('/api/services')
+      const [r, c] = await Promise.all([fetch('/api/services'), fetch('/api/config')])
+      if (c.ok) this.readOnly = (await c.json()).read_only
       if (r.ok) this.apply(await r.json())
       else this.error = 'docker_unreachable'
     } catch {
@@ -30,6 +36,26 @@ class ServicesStore {
 
   stop() {
     this.#es?.close()
+  }
+
+  toast(text, tone = 'ok') {
+    const id = crypto.randomUUID()
+    this.toasts = [...this.toasts, { id, text, tone }]
+    setTimeout(() => (this.toasts = this.toasts.filter((t) => t.id !== id)), tone === 'ok' ? 4000 : 8000)
+  }
+
+  async run(name, action, confirm = false) {
+    if (this.pending[name]) return
+    this.pending[name] = action
+    try {
+      const svc = await runAction(name, action, confirm)
+      this.services = this.services.map((s) => (s.name === name ? svc : s))
+      this.toast(`${name} ${VERBS[action].done}`)
+    } catch (e) {
+      this.toast(`${name} : ${errorMessage(e)}`, 'err')
+    } finally {
+      delete this.pending[name]
+    }
   }
 }
 
