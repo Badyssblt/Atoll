@@ -6,3 +6,4 @@ node_modules/
 frontend/dist/
 dev/audit.db
 dev/host/
+dev/share/

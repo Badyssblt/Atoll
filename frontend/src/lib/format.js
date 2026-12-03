@@ -91,3 +91,11 @@ export function sparkPath(values, w, h, max = 100) {
   })
   return d
 }
+
+// Taille d'un fichier : octets, Ko, puis Mo/Go/To.
+export function formatSize(bytes) {
+  if (bytes == null) return '—'
+  if (bytes < 1024) return `${nf0.format(bytes)} o`
+  if (bytes < 1024 ** 2) return `${nf0.format(bytes / 1024)} Ko`
+  return formatBytes(bytes)
+}

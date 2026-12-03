@@ -16,6 +16,11 @@ export const ICONS = {
   logs: 'M3.5 2.5h9v11h-9zM6 6h4M6 8.5h4M6 11h2.5',
   close: 'M4.5 4.5l7 7M11.5 4.5l-7 7',
   pulse: 'M1.5 8h3l2-5 3 10 2-5h3',
+  download: 'M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10',
+  upload: 'M8 11V3M4.5 6.5 8 3l3.5 3.5M3 13.5h10',
+  image: 'M2.5 3h11v10h-11zM2.5 11l3.5-3.5 3 3 2-2 2.5 2.5',
+  file: 'M4 2h5l3 3v9H4zM9 2v3h3',
+  chevron: 'm6 4 4 4-4 4',
   terminal: 'M3.8 2.8h8.4a2 2 0 0 1 2 2v6.4a2 2 0 0 1-2 2H3.8a2 2 0 0 1-2-2V4.8a2 2 0 0 1 2-2zM4.5 6.5l2 1.5-2 1.5M8 10h3.5',
 }
 

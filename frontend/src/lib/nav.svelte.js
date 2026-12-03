@@ -1,4 +1,5 @@
-export const PAGES = ['services', 'moniteur']
+export const PAGES = ['services', 'moniteur', 'fichiers', 'terminal']
+export const TITLES = { services: 'Services', moniteur: 'Moniteur', fichiers: 'Fichiers', terminal: 'Terminal' }
 
 const read = () => {
   const p = location.hash.replace(/^#\/?/, '')

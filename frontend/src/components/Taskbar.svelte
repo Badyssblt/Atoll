@@ -1,12 +1,12 @@
 <script>
   import Icon from './Icon.svelte'
-  import { nav } from '../lib/nav.svelte.js'
+  import { nav, TITLES } from '../lib/nav.svelte.js'
   import { system } from '../lib/system.svelte.js'
   import { sparkPath, formatTemp } from '../lib/format.js'
   let { live } = $props()
   const apps = [
-    ['layers', '#3584e4', 'services'], ['pulse', '#26a269', 'moniteur'], ['folder', '#4a9fe6'],
-    ['terminal', '#2b2d33'], ['chat', '#e66100'], ['git', '#9141ac'],
+    ['layers', '#3584e4', 'services'], ['pulse', '#26a269', 'moniteur'], ['folder', '#4a9fe6', 'fichiers'],
+    ['terminal', '#2b2d33', 'terminal'], ['chat', '#e66100'], ['git', '#9141ac'],
   ]
   const temps = $derived((system.data?.history ?? []).map((p) => p.temp))
   const temp = $derived(temps.at(-1) ?? null)
@@ -24,7 +24,7 @@
   {#each apps as [icon, tint, page]}
     {@const active = page && nav.page === page}
     <button class="app" class:active disabled={!page} onclick={() => nav.go(page)}
-            aria-label={page ?? 'Bientôt disponible'} title={page ?? 'Bientôt disponible'}>
+            aria-label={page ? TITLES[page] : 'Bientôt disponible'} title={page ? TITLES[page] : 'Bientôt disponible'}>
       <span class="tile" style:background={tint}><Icon name={icon} size={17} color="#fff" /></span>
       {#if active}<i></i>{/if}
     </button>

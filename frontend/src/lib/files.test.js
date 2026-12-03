@@ -1,0 +1,59 @@
+import { describe, it, expect, vi } from 'vitest'
+import { crumbs, join, contentUrl, entryKind, entryMeta, formatDate, uploadFile } from './files.js'
+
+describe('chemins', () => {
+  it('fil d’Ariane', () => {
+    expect(crumbs('')).toEqual([{ name: 'Partage', path: '' }])
+    expect(crumbs('rendus/2026')).toEqual([
+      { name: 'Partage', path: '' }, { name: 'rendus', path: 'rendus' }, { name: '2026', path: 'rendus/2026' },
+    ])
+  })
+  it('jointure et url encodée', () => {
+    expect(join('', 'a.txt')).toBe('a.txt')
+    expect(join('rendus', 'a b.png')).toBe('rendus/a b.png')
+    expect(contentUrl('rendus/é #1.png')).toBe('/api/files/content?path=rendus%2F%C3%A9%20%231.png')
+    expect(contentUrl('a', true)).toContain('&download=1')
+  })
+})
+
+describe('entrées', () => {
+  it('type et méta', () => {
+    expect(entryKind({ dir: true })).toBe('dir')
+    expect(entryKind({ dir: false, preview: 'image' })).toBe('image')
+    expect(entryKind({ dir: false, preview: null })).toBe('file')
+    expect(entryMeta({ dir: true })).toBe('Dossier')
+    expect(entryMeta({ dir: false, size: 512 * 1024 ** 2 })).toBe('512 Mo')
+    expect(entryMeta({ dir: false, size: 10800 })).toBe('11 Ko')
+  })
+  it('date sans année dans l’année courante', () => {
+    const now = new Date('2026-12-03T10:00:00Z')
+    expect(formatDate('2026-11-20T08:00:00Z', now)).not.toMatch(/2026/)
+    expect(formatDate('2025-11-20T08:00:00Z', now)).toMatch(/2025/)
+  })
+})
+
+function fakeXhr(status, body = '{}') {
+  return class {
+    upload = {}
+    open = vi.fn()
+    send() {
+      this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 })
+      this.status = status
+      this.responseText = body
+      this.onload()
+    }
+  }
+}
+
+describe('envoi', () => {
+  it('succès avec progression', async () => {
+    const prog = vi.fn()
+    const r = await uploadFile('rendus', { name: 'a b.txt' }, prog, fakeXhr(200, '{"name":"a.txt","size":10}'))
+    expect(r).toEqual({ name: 'a.txt', size: 10 })
+    expect(prog).toHaveBeenCalledWith(0.5)
+  })
+  it('erreurs lisibles', async () => {
+    await expect(uploadFile('', { name: 'x' }, () => {}, fakeXhr(413))).rejects.toThrow('trop gros')
+    await expect(uploadFile('', { name: 'x' }, () => {}, fakeXhr(500))).rejects.toThrow('échoué')
+  })
+})

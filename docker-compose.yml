@@ -18,7 +18,10 @@ services:
     networks: [internal]
 
   homelab-ui:
-    build: .
+    build:
+      context: .
+      args:
+        APP_UID: ${APP_UID:-1000}   # UID de l'utilisateur qui lance tmux sur l'hôte (id -u)
     restart: unless-stopped
     depends_on: [docker-socket-proxy]
     environment:
@@ -27,6 +30,10 @@ services:
       READ_ONLY: "0"          # "1" : interdit toute action
       # Moniteur : /proc et /sys du conteneur voient déjà le processeur, la mémoire et les capteurs de l'hôte.
       DISK_PATHS: "/host/root=Système"   # « chemin=Nom,chemin=Nom » ; un chemin par disque à surveiller
+      FILES_ROOT: /files
+      FILES_WRITABLE: "1"      # "0" : explorateur en lecture seule
+      MAX_UPLOAD_MB: "500"
+      TMUX_SOCKET: /tmux/default   # vide : terminal désactivé
       NVIDIA_VISIBLE_DEVICES: all        # GPU : nécessite nvidia-container-toolkit sur l'hôte
       NVIDIA_DRIVER_CAPABILITIES: utility
     ports:
@@ -34,6 +41,8 @@ services:
       - "${TAILSCALE_IP:-127.0.0.1}:8080:8000"
     volumes:
       - homelab-ui-data:/data
+      - ${SHARE_DIR:-./share}:/files            # le dossier partagé (jamais plus que ça)
+      - /tmp/tmux-${APP_UID:-1000}:/tmux        # socket tmux de l'hôte : donne accès aux sessions
       - /:/host/root:ro          # lecture seule : sert uniquement à mesurer l'espace disque
       # - /mnt/jeu:/host/jeu:ro  # autre disque : l'ajouter aussi dans DISK_PATHS
     deploy:

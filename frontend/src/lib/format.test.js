@@ -66,3 +66,14 @@ describe('moniteur', () => {
     expect(sparkPath([5], 10, 10)).toBe('')
   })
 })
+
+import { formatSize } from './format.js'
+describe('taille de fichier', () => {
+  it('octets, Ko, Mo', () => {
+    expect(formatSize(0)).toBe('0 o')
+    expect(formatSize(900).replace(/\s/g, ' ')).toBe('900 o')
+    expect(formatSize(10800)).toBe('11 Ko')
+    expect(formatSize(512 * 1024 ** 2)).toBe('512 Mo')
+    expect(formatSize(null)).toBe('—')
+  })
+})

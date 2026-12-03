@@ -5,8 +5,8 @@
   // [icône, libellé, page (absente : bientôt disponible)]
   const items = [
     ['home', 'Accueil'], ['layers', 'Services', 'services'], ['pulse', 'Moniteur', 'moniteur'],
-    ['box', 'Conteneurs'], ['game', 'Minecraft'], ['git', 'Revue'], ['chat', 'Claude'],
-    ['folder', 'Fichiers'], ['save', 'Sauvegardes'],
+    ['folder', 'Fichiers', 'fichiers'], ['terminal', 'Terminal', 'terminal'],
+    ['box', 'Conteneurs'], ['game', 'Minecraft'], ['git', 'Revue'], ['chat', 'Claude'], ['save', 'Sauvegardes'],
   ]
   let input
   $effect(() => {

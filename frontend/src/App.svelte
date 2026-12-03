@@ -1,7 +1,7 @@
 <script>
   import { store } from './lib/store.svelte.js'
   import { system } from './lib/system.svelte.js'
-  import { nav } from './lib/nav.svelte.js'
+  import { nav, TITLES } from './lib/nav.svelte.js'
   import { filterServices, groupsOf, byGroup, formatMemory } from './lib/format.js'
   import Wallpaper from './components/Wallpaper.svelte'
   import Taskbar from './components/Taskbar.svelte'
@@ -13,6 +13,8 @@
   import LogsPanel from './components/LogsPanel.svelte'
   import Toasts from './components/Toasts.svelte'
   import Monitor from './components/Monitor.svelte'
+  import Files from './components/Files.svelte'
+  import Terminal from './components/Terminal.svelte'
 
   let group = $state('Tous')
   let query = $state('')
@@ -34,7 +36,7 @@
 
 <Wallpaper />
 <div class="desk">
-  <main class="window" aria-label={nav.page === 'moniteur' ? 'Moniteur' : 'Services'}>
+  <main class="window" aria-label={TITLES[nav.page]}>
     <Sidebar bind:query totals={t} />
     <div class="body">
       <header class="titlebar">
@@ -45,7 +47,7 @@
             {/each}
           </div>
         {:else}
-          <span class="ttl">Moniteur</span>
+          <span class="ttl">{TITLES[nav.page]}</span>
         {/if}
         <span class="live" class:off={!(nav.page === 'moniteur' ? system.live : store.live)} title="En direct"></span>
       </header>
@@ -53,6 +55,10 @@
       <div class="content">
         {#if nav.page === 'moniteur'}
           <Monitor />
+        {:else if nav.page === 'fichiers'}
+          <Files />
+        {:else if nav.page === 'terminal'}
+          <Terminal />
         {:else}
         <div class="head">
           <h1>Services</h1>
@@ -95,8 +101,8 @@
   <nav class="bottom" aria-label="Navigation">
     <button class:on={nav.page === 'services'} onclick={() => nav.go('services')}><Icon name="layers" size={19} />Services</button>
     <button class:on={nav.page === 'moniteur'} onclick={() => nav.go('moniteur')}><Icon name="pulse" size={19} />Moniteur</button>
-    <button disabled><Icon name="chat" size={19} />Claude</button>
-    <button disabled><Icon name="bell" size={19} />Alertes</button>
+    <button class:on={nav.page === 'fichiers'} onclick={() => nav.go('fichiers')}><Icon name="folder" size={19} />Fichiers</button>
+    <button class:on={nav.page === 'terminal'} onclick={() => nav.go('terminal')}><Icon name="terminal" size={19} />Terminal</button>
   </nav>
 </div>
 <Taskbar live={store.live} />
