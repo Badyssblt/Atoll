@@ -53,3 +53,31 @@ export async function postJson(url, body) {
   if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Opération refusée par le serveur.')
   return j
 }
+
+export const extOf = (name) => (name.includes('.') && !name.startsWith('.') ? name.split('.').pop().toLowerCase() : '')
+
+export const SORTS = { name: 'Nom', modified: 'Date de modification', size: 'Taille', kind: 'Type' }
+
+/** Tri façon Finder : les dossiers d'abord, puis la clé choisie (nom en départage). */
+export function sortEntries(entries, key = 'name', asc = true) {
+  const cmp = (a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true, sensitivity: 'base' })
+  const by = {
+    name: cmp,
+    modified: (a, b) => new Date(a.modified) - new Date(b.modified) || cmp(a, b),
+    size: (a, b) => (a.size ?? 0) - (b.size ?? 0) || cmp(a, b),
+    kind: (a, b) => extOf(a.name).localeCompare(extOf(b.name)) || cmp(a, b),
+  }[key] ?? cmp
+  return [...entries].sort((a, b) => (b.dir ? 1 : 0) - (a.dir ? 1 : 0) || (asc ? by(a, b) : by(b, a)))
+}
+
+export const filterEntries = (entries, q) => {
+  const s = q.trim().toLocaleLowerCase('fr')
+  return s ? entries.filter((e) => e.name.toLocaleLowerCase('fr').includes(s)) : entries
+}
+
+/** Premier nom libre « base », « base 2 », « base 3 »… */
+export function freeName(names, base) {
+  const taken = new Set(names)
+  if (!taken.has(base)) return base
+  for (let i = 2; ; i++) if (!taken.has(`${base} ${i}`)) return `${base} ${i}`
+}

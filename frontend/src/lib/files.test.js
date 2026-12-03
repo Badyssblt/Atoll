@@ -58,3 +58,24 @@ describe('envoi', () => {
     await expect(uploadFile('', { name: 'x' }, () => {}, fakeXhr(500))).rejects.toThrow('échoué')
   })
 })
+
+import { sortEntries, filterEntries, freeName, extOf } from './files.js'
+describe('tri, recherche, noms libres', () => {
+  const e = [
+    { name: 'b.txt', dir: false, size: 5, modified: '2026-01-02' },
+    { name: 'A.png', dir: false, size: 50, modified: '2026-01-01' },
+    { name: 'zdoc', dir: true, size: 0, modified: '2026-01-03' },
+  ]
+  it('dossiers d’abord, puis nom', () => expect(sortEntries(e).map((x) => x.name)).toEqual(['zdoc', 'A.png', 'b.txt']))
+  it('tri par taille décroissant', () => expect(sortEntries(e, 'size', false).map((x) => x.name)).toEqual(['zdoc', 'A.png', 'b.txt']))
+  it('tri par date', () => expect(sortEntries(e, 'modified').map((x) => x.name)).toEqual(['zdoc', 'A.png', 'b.txt']))
+  it('recherche insensible à la casse', () => {
+    expect(filterEntries(e, 'PNG').map((x) => x.name)).toEqual(['A.png'])
+    expect(filterEntries(e, '  ')).toHaveLength(3)
+  })
+  it('nom libre', () => {
+    expect(freeName(['x'], 'dossier')).toBe('dossier')
+    expect(freeName(['dossier', 'dossier 2'], 'dossier')).toBe('dossier 3')
+  })
+  it('extension', () => { expect(extOf('a.TXT')).toBe('txt'); expect(extOf('.env')).toBe(''); expect(extOf('x')).toBe('') })
+})

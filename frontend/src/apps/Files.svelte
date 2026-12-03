@@ -1,12 +1,14 @@
 <script>
+  import { tick } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import { store } from '../lib/store.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
-  import { crumbs, join, contentUrl, entryKind, formatDate, uploadFile, postJson, KIND_LABEL } from '../lib/files.js'
+  import { crumbs, join, contentUrl, entryKind, extOf, formatDate, uploadFile, postJson, sortEntries, filterEntries, freeName, SORTS, KIND_LABEL } from '../lib/files.js'
   import { session } from '../lib/auth.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
   import { formatSize } from '../lib/format.js'
 
+  const VIEW_KEY = 'homelab.files.view'
   let path = $state('')
   let data = $state(null)
   let error = $state(null)
@@ -15,7 +17,20 @@
   let uploads = $state([])
   let dragging = $state(false)
   let picker = $state()
+  let root = $state()
+  let viewEl = $state()
+  let searchEl = $state()
+  let view = $state(localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'icons')
+  let sortKey = $state('name')
+  let asc = $state(true)
+  let query = $state('')
+  let menu = $state(null) // { x, y, entry: objet | null }
+  let renaming = $state(null) // nom de l'élément en cours de renommage
+  let renameValue = $state('')
   const touch = matchMedia('(pointer: coarse)').matches
+
+  const setView = (v) => { view = v; localStorage.setItem(VIEW_KEY, v) }
+  const sortBy = (k) => { if (sortKey === k) asc = !asc; else { sortKey = k; asc = true } }
 
   async function load(p, remember = true) {
     try {
@@ -23,9 +38,12 @@
       if (!r.ok) throw new Error(r.status === 404 ? 'Ce dossier n’existe plus.' : (await r.json().catch(() => ({}))).detail ?? 'Accès refusé à ce dossier.')
       const next = await r.json()
       if (remember && data && next.path !== path) back = [...back.slice(-30), path]
+      if (next.path !== path) query = ''
       data = next
       path = next.path
       sel = null
+      renaming = null
+      menu = null
       error = null
     } catch (e) {
       error = e.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : e.message
@@ -33,6 +51,10 @@
   }
   // Au démarrage et à chaque changement de session (connexion, déconnexion) : retour à la racine de la portée.
   $effect(() => { session.role; back = []; data = null; load('') })
+
+  const entries = $derived(sortEntries(filterEntries(data?.entries ?? [], query), sortKey, asc))
+  const selected = $derived(data?.entries.find((e) => e.name === sel) ?? null)
+  const canEdit = $derived(!!data?.writable)
 
   const goBack = () => { const p = back.at(-1); back = back.slice(0, -1); load(p, false) }
   function open(e) {
@@ -42,22 +64,45 @@
     else if (kind === 'file') location.assign(contentUrl(p, true))
     else wm.open('apercu', { path: p, entry: $state.snapshot(e), title: e.name }, `apercu:${p}`)
   }
-  const click = (e) => (touch ? open(e) : (sel = e.name))
-  const selected = $derived(data?.entries.find((e) => e.name === sel) ?? null)
+  const click = (e) => { menu = null; if (touch) open(e); else sel = e.name }
 
+  // ---- Clavier ----
+  const cols = () => (view === 'icons' ? Math.max(1, getComputedStyle(viewEl.querySelector('.grid')).gridTemplateColumns.split(' ').length) : 1)
   function keys(ev) {
-    const list = data?.entries ?? []
-    const i = list.findIndex((e) => e.name === sel)
-    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    if (renaming) return
+    const mod = ev.ctrlKey || ev.metaKey
+    const i = entries.findIndex((e) => e.name === sel)
+    const move = (d) => {
       ev.preventDefault()
-      const n = list[Math.max(0, Math.min(list.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)))]
-      if (n) sel = n.name
-    } else if (ev.key === 'Enter' && selected) open(selected)
-    else if (ev.key === 'Backspace' && data?.parent !== null) load(data.parent)
+      const n = entries[Math.max(0, Math.min(entries.length - 1, i < 0 ? 0 : i + d))]
+      if (n) { sel = n.name; tick().then(() => viewEl.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })) }
+    }
+    if (ev.key === 'ArrowDown') move(cols())
+    else if (ev.key === 'ArrowUp') move(-cols())
+    else if (ev.key === 'ArrowRight' && view === 'icons') move(1)
+    else if (ev.key === 'ArrowLeft' && view === 'icons') move(-1)
+    else if (mod && (ev.key === 'ArrowDown' || ev.key === 'o') && selected) { ev.preventDefault(); open(selected) }
+    else if (mod && ev.key === 'ArrowUp' && data?.parent != null) { ev.preventDefault(); load(data.parent) }
+    else if (ev.key === 'Enter' && selected) canEdit ? startRename(selected.name) : open(selected)
+    else if (ev.key === 'F2' && selected && canEdit) startRename(selected.name)
+    else if ((ev.key === 'Delete' || (mod && ev.key === 'Backspace')) && selected && canEdit) askDelete(selected)
+    else if (ev.key === 'Backspace' && data?.parent != null) load(data.parent)
+    else if (ev.key === ' ' && selected && !selected.dir) { ev.preventDefault(); open(selected) }
+    else if (ev.key === 'Escape') { sel = null; menu = null }
+  }
+  // Raccourcis valables dans toute la fenêtre (pas seulement la liste)
+  function winKeys(ev) {
+    const mod = ev.ctrlKey || ev.metaKey
+    if (mod && ev.key === 'f') { ev.preventDefault(); searchEl.focus() }
+    else if (mod && ev.shiftKey && ev.key.toLowerCase() === 'n' && canEdit) { ev.preventDefault(); newFolder() }
+    else if (mod && ev.key === '1') { ev.preventDefault(); setView('icons') }
+    else if (mod && ev.key === '2') { ev.preventDefault(); setView('list') }
+    else if (ev.key === 'Escape' && menu) menu = null
   }
 
+  // ---- Envoi ----
   async function send(files) {
-    if (!data?.writable) return
+    if (!canEdit) return
     for (const file of files) {
       const u = $state({ id: crypto.randomUUID(), name: file.name, progress: 0, error: null, done: false })
       uploads = [...uploads, u]
@@ -75,46 +120,127 @@
     setTimeout(() => (uploads = uploads.filter((u) => !u.done)), 2500)
   }
   const ondrop = (e) => { e.preventDefault(); dragging = false; send([...e.dataTransfer.files]) }
-  const ondragover = (e) => { if (data?.writable && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); dragging = true } }
-  // Créer, renommer, supprimer : réservés à l'administrateur, dans les zones inscriptibles.
+  const ondragover = (e) => { if (canEdit && e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); dragging = true } }
+
+  // ---- Créer / renommer sur place (comme le Finder) ----
+  const errText = (err) => (err.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : err.message)
+  async function newFolder() {
+    if (!canEdit) return
+    query = ''
+    const name = freeName(data.entries.map((e) => e.name), 'dossier sans titre')
+    try {
+      await postJson('/api/files/mkdir', { path, name })
+      await load(path, false)
+      sel = name
+      startRename(name)
+    } catch (err) {
+      store.toast(errText(err), 'err')
+    }
+  }
+  async function startRename(name) {
+    menu = null
+    sel = name
+    renaming = name
+    renameValue = name
+    await tick()
+    const input = viewEl.querySelector('input.rn')
+    input?.focus()
+    const dot = name.lastIndexOf('.')
+    input?.setSelectionRange(0, dot > 0 ? dot : name.length) // sélectionne le nom sans l'extension
+    input?.scrollIntoView({ block: 'nearest' })
+  }
+  async function commitRename() {
+    if (renaming === null) return
+    const from = renaming
+    const to = renameValue.trim()
+    renaming = null
+    if (!to || to === from) return
+    try {
+      await postJson('/api/files/rename', { path: join(path, from), name: to })
+      await load(path, false)
+      sel = to
+    } catch (err) {
+      store.toast(`${from} : ${errText(err)}`, 'err')
+    }
+  }
+  const renameKey = (ev) => {
+    ev.stopPropagation()
+    if (ev.key === 'Enter') { ev.preventDefault(); commitRename() }
+    else if (ev.key === 'Escape') { ev.preventDefault(); renaming = null; viewEl.focus() }
+  }
+  const focusOnMount = (node) => { node.focus() }
+
+  // ---- Supprimer / informations (boîte de dialogue) ----
   let dlg = $state()
-  let action = $state(null) // { kind: 'mkdir' | 'rename' | 'delete', name?: string, recursive?: boolean }
-  let field = $state('')
+  let action = $state(null) // { kind: 'delete' | 'info', entry, recursive? }
   let busy = $state(false)
   let formError = $state('')
-  const ask = (kind) => {
-    action = { kind, recursive: false }
-    field = kind === 'rename' ? selected.name : ''
+  const ask = (kind, entry) => {
+    menu = null
+    action = { kind, entry, recursive: false }
     formError = ''
     dlg.showModal()
   }
+  const askDelete = (e) => ask('delete', e)
   const closeDlg = () => { dlg.close(); action = null }
-  async function run(e) {
-    e.preventDefault()
+  async function run(ev) {
+    ev.preventDefault()
+    if (action.kind === 'info') return closeDlg()
     busy = true
     formError = ''
+    const name = action.entry.name
     try {
-      if (action.kind === 'mkdir') await postJson('/api/files/mkdir', { path, name: field.trim() })
-      else if (action.kind === 'rename') await postJson('/api/files/rename', { path: join(path, selected.name), name: field.trim() })
-      else await postJson('/api/files/delete', { path: join(path, selected.name), confirm: true, recursive: action.recursive })
-      store.toast(action.kind === 'mkdir' ? `Dossier « ${field.trim()} » créé` : action.kind === 'rename' ? 'Élément renommé' : `« ${selected.name} » supprimé`)
+      await postJson('/api/files/delete', { path: join(path, name), confirm: true, recursive: action.recursive })
+      store.toast(`« ${name} » supprimé`)
       closeDlg()
       await load(path, false)
     } catch (err) {
-      formError = err.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : err.message
-      if (action?.kind === 'delete' && /pas vide/.test(formError)) action.recursive = true // propose « supprimer avec son contenu »
+      formError = errText(err)
+      if (/pas vide/.test(formError)) action.recursive = true // propose « supprimer avec son contenu »
     } finally {
       busy = false
     }
   }
+
+  // ---- Menu contextuel ----
+  function context(ev, entry) {
+    ev.preventDefault()
+    ev.stopPropagation()
+    if (renaming) commitRename()
+    if (entry) sel = entry.name
+    else sel = null
+    const r = root.getBoundingClientRect()
+    const w = 230
+    const h = entry ? 240 : 330
+    menu = { entry, x: Math.max(4, Math.min(ev.clientX - r.left, r.width - w - 4)), y: Math.max(4, Math.min(ev.clientY - r.top, r.height - h - 4)) }
+    tick().then(() => root.querySelector('.cmenu button:not(:disabled)')?.focus())
+  }
+  function menuKeys(ev) {
+    const items = [...ev.currentTarget.querySelectorAll('button:not(:disabled)')]
+    const i = items.indexOf(document.activeElement)
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); items[(i + 1) % items.length].focus() }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); items[(i - 1 + items.length) % items.length].focus() }
+    else if (ev.key === 'Escape') { ev.preventDefault(); menu = null; viewEl.focus() }
+  }
+  const pick = (fn) => () => { menu = null; fn() }
+  async function copyPath(e) {
+    try {
+      await navigator.clipboard.writeText('/' + join(path, e.name))
+      store.toast('Chemin copié')
+    } catch {
+      store.toast('Copie impossible dans ce navigateur', 'err')
+    }
+  }
   const dirs = $derived(data?.entries.filter((e) => e.dir).length ?? 0)
+  const ext = (name) => extOf(name).slice(0, 4).toUpperCase()
 </script>
 
-<div class="app" role="region" aria-label="Fichiers" {ondrop} {ondragover} ondragleave={() => (dragging = false)}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="app" bind:this={root} role="region" aria-label="Fichiers" {ondrop} {ondragover} ondragleave={() => (dragging = false)} onkeydown={winKeys}>
   <div class="toolbar">
     <button class="tool" onclick={goBack} disabled={!back.length} aria-label="Précédent" title="Précédent">
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
-    <button class="tool" onclick={() => load(data.parent)} disabled={!data || data.parent === null} aria-label="Dossier parent" title="Dossier parent (Retour arrière)">
+    <button class="tool" onclick={() => load(data.parent)} disabled={!data || data.parent === null} aria-label="Dossier parent" title="Dossier parent (Ctrl+↑)">
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10 8 5.5l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
     <nav class="crumbs field" aria-label="Emplacement">
       {#each crumbs(path, data?.root_name) as c, i}
@@ -123,20 +249,22 @@
                 aria-current={i === crumbs(path, data?.root_name).length - 1 ? 'location' : undefined}>{c.name}</button>
       {/each}
     </nav>
-    {#if data?.writable}
-      <button class="tool" onclick={() => ask('mkdir')} title="Nouveau dossier"><Icon name="folder" size={14} />Nouveau dossier</button>
-      {#if selected}
-        <button class="tool" onclick={() => ask('rename')}>Renommer</button>
-        <button class="tool del" onclick={() => ask('delete')}>Supprimer</button>
-      {/if}
-    {/if}
-    {#if selected && !selected.dir}
-      <a class="tool" href={contentUrl(join(path, selected.name), true)} download={selected.name}><Icon name="download" size={14} />Télécharger</a>
-    {/if}
-    {#if data?.writable}
-      <button class="tool" onclick={() => picker.click()}><Icon name="upload" size={14} />Envoyer</button>
+    <div class="seg" role="group" aria-label="Présentation">
+      <button class="tool" class:on={view === 'icons'} onclick={() => setView('icons')} aria-pressed={view === 'icons'} aria-label="Par icônes" title="Par icônes (Ctrl+1)">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>
+      <button class="tool" class:on={view === 'list'} onclick={() => setView('list')} aria-pressed={view === 'list'} aria-label="Par liste" title="Par liste (Ctrl+2)">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><rect x="2" y="3" width="12" height="2" rx="1"/><rect x="2" y="7" width="12" height="2" rx="1"/><rect x="2" y="11" width="12" height="2" rx="1"/></svg></button>
+    </div>
+    {#if canEdit}
+      <button class="tool" onclick={newFolder} aria-label="Nouveau dossier" title="Nouveau dossier (Ctrl+Maj+N)"><Icon name="folder" size={14} /></button>
+      <button class="tool" onclick={() => picker.click()} aria-label="Envoyer des fichiers" title="Envoyer des fichiers"><Icon name="upload" size={14} /></button>
       <input bind:this={picker} type="file" multiple hidden onchange={(e) => { send([...e.currentTarget.files]); e.currentTarget.value = '' }}>
     {/if}
+    <label class="search">
+      <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10 10 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <input bind:this={searchEl} bind:value={query} type="search" class="field" placeholder="Rechercher" aria-label="Rechercher dans ce dossier"
+             onkeydown={(e) => { if (e.key === 'Escape') { query = ''; e.currentTarget.blur() } }}>
+    </label>
   </div>
 
   {#if error}<div class="banner" role="alert">{error}</div>{/if}
@@ -152,20 +280,61 @@
       {/if}
     </nav>
 
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="view" tabindex="0" onkeydown={keys} role="grid" aria-label="Contenu du dossier">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div class="view" bind:this={viewEl} tabindex="0" onkeydown={keys} role="grid" aria-label="Contenu du dossier"
+         onclick={() => { sel = null; menu = null }}
+         oncontextmenu={(e) => context(e, null)}>
       {#if !data && !error}
         <p class="hint">Lecture du dossier…</p>
       {:else if data && !data.entries.length}
-        <p class="hint">Ce dossier est vide.{data.writable ? ' Glisse des fichiers ici ou utilise « Envoyer ».' : ''}</p>
+        <p class="hint">Ce dossier est vide.{canEdit ? ' Glisse des fichiers ici, fais un clic droit ou utilise « Envoyer ».' : ''}</p>
+      {:else if data && !entries.length}
+        <p class="hint">Aucun résultat pour « {query} » dans ce dossier.</p>
+      {:else if data && view === 'icons'}
+        <div class="grid" role="presentation">
+          {#each entries as e (e.name)}
+            {@const kind = entryKind(e)}
+            <div class="item" class:sel={sel === e.name} role="row" tabindex="-1" aria-selected={sel === e.name}
+                 onclick={(ev) => { ev.stopPropagation(); click(e) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)}>
+              <div class="pic">
+                {#if e.dir}
+                  <svg viewBox="0 0 64 52" aria-hidden="true"><path d="M4 8a4 4 0 0 1 4-4h14l6 6h28a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#5fb4f2"/><path d="M4 16a4 4 0 0 1 4-4h48a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#3a9bea"/></svg>
+                {:else if kind === 'image'}
+                  <img src={contentUrl(join(path, e.name))} alt="" loading="lazy" decoding="async">
+                {:else}
+                  <svg viewBox="0 0 48 60" aria-hidden="true"><path d="M6 4a3 3 0 0 1 3-3h20l13 13v42a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z" fill="#fff" stroke="#c9ccd1" stroke-width="1.5"/><path d="M29 1v10a3 3 0 0 0 3 3h10z" fill="#dfe2e6" stroke="#c9ccd1" stroke-width="1.5" stroke-linejoin="round"/>
+                    {#if ext(e.name)}<text x="24" y="44" text-anchor="middle" font-size="{ext(e.name).length > 3 ? 9 : 11}" font-weight="700" fill={kind === 'text' ? '#27ae60' : '#6b7278'}>{ext(e.name)}</text>{/if}</svg>
+                {/if}
+              </div>
+              {#if renaming === e.name}
+                <input class="rn" bind:value={renameValue} onkeydown={renameKey} onblur={commitRename} onclick={(ev) => ev.stopPropagation()} ondblclick={(ev) => ev.stopPropagation()} aria-label="Nouveau nom" maxlength="255" autocomplete="off" use:focusOnMount>
+              {:else}
+                <span class="label">{e.name}</span>
+              {/if}
+            </div>
+          {/each}
+        </div>
       {:else if data}
         <table>
-          <thead><tr><th>Nom</th><th class="num">Taille</th><th class="date">Modifié</th></tr></thead>
+          <thead>
+            <tr>
+              {#each [['name', 'Nom', ''], ['size', 'Taille', 'num'], ['modified', 'Modifié', 'date']] as [k, label, cls]}
+                <th class={cls} aria-sort={sortKey === k ? (asc ? 'ascending' : 'descending') : 'none'}>
+                  <button onclick={() => sortBy(k)}>{label}{#if sortKey === k}<span class="arr" aria-hidden="true">{asc ? '▲' : '▼'}</span>{/if}</button>
+                </th>
+              {/each}
+            </tr>
+          </thead>
           <tbody>
-            {#each data.entries as e (e.name)}
+            {#each entries as e (e.name)}
               {@const kind = entryKind(e)}
-              <tr class:sel={sel === e.name} onclick={() => click(e)} ondblclick={() => open(e)} aria-selected={sel === e.name}>
-                <td class="name"><span class="ic {kind}"><Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={16} /></span>{e.name}</td>
+              <tr class:sel={sel === e.name} onclick={(ev) => { ev.stopPropagation(); click(e) }} ondblclick={() => !touch && open(e)} oncontextmenu={(ev) => context(ev, e)} aria-selected={sel === e.name}>
+                <td class="name">
+                  <span class="ic {kind}"><Icon name={kind === 'dir' ? 'folder' : kind === 'image' ? 'image' : 'file'} size={16} /></span>
+                  {#if renaming === e.name}
+                    <input class="rn" bind:value={renameValue} onkeydown={renameKey} onblur={commitRename} onclick={(ev) => ev.stopPropagation()} ondblclick={(ev) => ev.stopPropagation()} aria-label="Nouveau nom" maxlength="255" autocomplete="off" use:focusOnMount>
+                  {:else}{e.name}{/if}
+                </td>
                 <td class="num">{e.dir ? '' : formatSize(e.size)}</td>
                 <td class="date">{formatDate(e.modified)}</td>
               </tr>
@@ -193,7 +362,7 @@
     {#if selected}
       <span>{selected.name}</span><span>{selected.dir ? 'Dossier' : `${KIND_LABEL[entryKind(selected)]}, ${formatSize(selected.size)}`}</span>
     {:else if data}
-      <span>{dirs} dossier{dirs > 1 ? 's' : ''}, {data.entries.length - dirs} fichier{data.entries.length - dirs > 1 ? 's' : ''}</span>
+      <span>{query ? `${entries.length} résultat${entries.length > 1 ? 's' : ''}` : `${dirs} dossier${dirs > 1 ? 's' : ''}, ${data.entries.length - dirs} fichier${data.entries.length - dirs > 1 ? 's' : ''}`}</span>
       {#if data.truncated}<span>Seuls les 2000 premiers éléments sont affichés</span>{/if}
     {/if}
     <span class="grow"></span>
@@ -201,22 +370,61 @@
     {#if data && !data.writable}<span>Lecture seule</span>{/if}
   </footer>
 
+  {#if menu}
+    {@const en = menu.entry}
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+    <div class="catch" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null }}></div>
+    <!-- svelte-ignore a11y_interactive_supports_focus -->
+    <div class="cmenu" style:left="{menu.x}px" style:top="{menu.y}px" role="menu" tabindex="-1" aria-label={en ? en.name : 'Dossier'} onkeydown={menuKeys}>
+      {#if en}
+        <button role="menuitem" onclick={pick(() => open(en))}>Ouvrir</button>
+        {#if !en.dir}<a role="menuitem" class="mi" href={contentUrl(join(path, en.name), true)} download={en.name} onclick={() => (menu = null)}>Télécharger</a>{/if}
+        <hr>
+        <button role="menuitem" disabled={!canEdit} onclick={() => startRename(en.name)}>Renommer</button>
+        <button role="menuitem" disabled={!canEdit} onclick={() => askDelete(en)}>Supprimer…</button>
+        <hr>
+        <button role="menuitem" onclick={() => ask('info', en)}>Lire les informations</button>
+        <button role="menuitem" onclick={pick(() => copyPath(en))}>Copier le chemin</button>
+      {:else}
+        <button role="menuitem" disabled={!canEdit} onclick={pick(newFolder)}>Nouveau dossier</button>
+        <button role="menuitem" disabled={!canEdit} onclick={pick(() => picker.click())}>Envoyer des fichiers…</button>
+        <hr>
+        <p>Présentation</p>
+        <button role="menuitem" class="chk" class:on={view === 'icons'} onclick={pick(() => setView('icons'))}>Par icônes</button>
+        <button role="menuitem" class="chk" class:on={view === 'list'} onclick={pick(() => setView('list'))}>Par liste</button>
+        <hr>
+        <p>Trier par</p>
+        {#each Object.entries(SORTS) as [k, label]}
+          <button role="menuitem" class="chk" class:on={sortKey === k} onclick={pick(() => { sortKey = k })}>{label}</button>
+        {/each}
+        <button role="menuitem" class="chk" class:on={!asc} onclick={pick(() => { asc = !asc })}>Ordre décroissant</button>
+        <hr>
+        <button role="menuitem" onclick={pick(() => load(path, false))}>Actualiser</button>
+      {/if}
+    </div>
+  {/if}
+
   <dialog bind:this={dlg} oncancel={() => (action = null)} aria-labelledby="fa-title">
     {#if action}
       <form onsubmit={run}>
         {#if action.kind === 'delete'}
           <svg width="52" height="52" viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="4" width="48" height="48" rx="12" fill="#ff453a"/><path d="M19 21h18M24 21v-3h8v3M21 21l1 17h12l1-17" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <h2 id="fa-title">Supprimer « {selected?.name} » ?</h2>
+          <h2 id="fa-title">Supprimer « {action.entry.name} » ?</h2>
           <p class="sub">{#if action.recursive}Ce dossier n'est pas vide : tout son contenu sera supprimé.{:else}L'élément sera supprimé définitivement : il n'y a pas de corbeille.{/if} L'action est inscrite au journal d'audit.</p>
         {:else}
-          <h2 id="fa-title">{action.kind === 'mkdir' ? 'Nouveau dossier' : 'Renommer'}</h2>
-          <label>Nom<input class="field" bind:value={field} required maxlength="255" autocomplete="off"></label>
+          <h2 id="fa-title">{action.entry.name}</h2>
+          <dl class="info">
+            <dt>Type</dt><dd>{action.entry.dir ? 'Dossier' : KIND_LABEL[entryKind(action.entry)]}</dd>
+            {#if !action.entry.dir}<dt>Taille</dt><dd>{formatSize(action.entry.size)}</dd>{/if}
+            <dt>Modifié</dt><dd>{new Date(action.entry.modified).toLocaleString('fr-FR')}</dd>
+            <dt>Emplacement</dt><dd>/{path}</dd>
+          </dl>
         {/if}
         {#if formError}<p class="err" role="alert">{formError}</p>{/if}
         <div class="row">
-          <button type="button" class="btn" onclick={closeDlg}>Annuler</button>
-          <button class="btn" class:primary={action.kind !== 'delete'} class:danger={action.kind === 'delete'} disabled={busy || (action.kind !== 'delete' && !field.trim())}>
-            {action.kind === 'mkdir' ? 'Créer' : action.kind === 'rename' ? 'Renommer' : action.recursive ? 'Tout supprimer' : 'Supprimer'}
+          {#if action.kind === 'delete'}<button type="button" class="btn" onclick={closeDlg}>Annuler</button>{/if}
+          <button class="btn" class:primary={action.kind === 'info'} class:danger={action.kind === 'delete'} disabled={busy}>
+            {action.kind === 'info' ? 'OK' : action.recursive ? 'Tout supprimer' : 'Supprimer'}
           </button>
         </div>
       </form>
@@ -230,18 +438,21 @@
   .app { position: relative; }
   .note { margin: 14px 8px 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
   .link { border: 0; background: transparent; padding: 0; color: var(--accent); cursor: default; font: inherit; text-decoration: underline; }
-  .tool.del { color: #d1343b; }
   dialog { border: 0; padding: 0; border-radius: 14px; width: min(300px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text); box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
   dialog::backdrop { background: rgba(0,0,0,.18); }
   dialog form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 20px 22px 18px; }
-  dialog svg { align-self: center; } dialog h2 { margin: 0; text-align: center; font-size: 14px; }
+  dialog svg { align-self: center; } dialog h2 { margin: 0; text-align: center; font-size: 14px; overflow-wrap: anywhere; }
   dialog .sub { margin: 0; text-align: center; font-size: 12px; color: var(--muted); line-height: 1.4; }
-  dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-  dialog label .field { height: 28px; color: var(--text); font-size: 13px; }
   dialog .err { margin: 0; color: #d1343b; font-size: 12px; text-align: center; }
   dialog .row { display: flex; gap: 8px; } dialog .row .btn { flex: 1; height: 28px; }
+  .info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12px; }
+  .info dt { color: var(--muted); text-align: right; } .info dd { margin: 0; overflow-wrap: anywhere; }
   .grow { flex: 1; }
   a.tool { color: inherit; text-decoration: none; }
+  .seg { display: flex; gap: 1px; margin: 0 4px; }
+  .search { position: relative; display: flex; align-items: center; flex: none; }
+  .search svg { position: absolute; left: 8px; color: var(--muted); pointer-events: none; }
+  .search .field { width: 150px; padding-left: 26px; }
   .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0; padding: 0 2px; overflow: hidden; }
   .crumbs button { flex: none; border: 0; background: transparent; padding: 2px 6px; border-radius: 3px; cursor: default; }
   .crumbs button:hover { background: var(--accent-soft); }
@@ -255,10 +466,30 @@
   .places button:hover { background: rgba(0,0,0,.05); }
   .places button.on { background: rgba(0,0,0,.1); border-color: transparent; }
   .view:focus-visible { outline-offset: -2px; }
+
+  /* Vue par icônes */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); grid-auto-rows: max-content; gap: 6px 4px; padding: 12px 10px; min-height: 100%; align-content: start; }
+  .item { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px; border-radius: 8px; cursor: default; min-width: 0; }
+  .pic { width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
+  .pic svg { width: 100%; height: 100%; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.18)); }
+  .pic img { max-width: 100%; max-height: 100%; object-fit: contain; background: #fff; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 1px 3px rgba(0,0,0,.25); }
+  .item.sel .pic { background: rgba(0,0,0,.1); }
+  .label { max-width: 100%; padding: 1px 5px; border-radius: 4px; font-size: 12px; line-height: 1.25; text-align: center; overflow-wrap: anywhere;
+           display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .item.sel .label { background: var(--accent); color: #fff; }
+  .item.sel:focus-within .pic { background: rgba(0,0,0,.14); }
+  input.rn { width: 100%; min-width: 0; height: 22px; padding: 0 4px; border: 0; border-radius: 4px; background: #fff; color: var(--text); font: inherit; font-size: 12px; text-align: center; outline: 0;
+             box-shadow: 0 0 0 2px var(--accent); }
+  td.name input.rn { text-align: left; width: 240px; max-width: 100%; }
+
+  /* Vue par liste */
   table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
-  th { position: sticky; top: 0; height: 26px; padding: 0 8px; background: #fff; border-bottom: .5px solid var(--frame); box-shadow: inset -.5px 0 0 var(--line);
+  th { position: sticky; top: 0; height: 26px; padding: 0; background: #fff; border-bottom: .5px solid var(--frame); box-shadow: inset -.5px 0 0 var(--line);
        text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); }
-  th.num { width: 100px; } th.date { width: 130px; }
+  th button { width: 100%; height: 100%; padding: 0 8px; border: 0; background: transparent; text-align: inherit; font: inherit; color: inherit; cursor: default; }
+  th button:hover { color: var(--text); }
+  th.num { width: 100px; text-align: right; } th.date { width: 130px; }
+  .arr { margin-left: 5px; font-size: 8px; }
   td { height: 30px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
   tbody tr:nth-child(even) td { background: var(--zebra); }
   tr.sel td:first-child { border-radius: 6px 0 0 6px; } tr.sel td:last-child { border-radius: 0 6px 6px 0; }
@@ -268,6 +499,20 @@
   .ic { flex: none; display: flex; color: #6b7278; } .ic.dir { color: #3d8fd9; } .ic.image { color: #8e44ad; } .ic.text { color: #27ae60; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
   .date { color: var(--muted); } tr.sel .date { color: #fff; }
+
+  /* Menu contextuel */
+  .catch { position: absolute; inset: 0; z-index: 40; }
+  .cmenu { position: absolute; z-index: 41; width: 230px; padding: 5px; display: flex; flex-direction: column;
+           background: rgba(250,250,250,.97); border-radius: 8px; box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 10px 30px rgba(0,0,0,.25); }
+  @supports (backdrop-filter: blur(1px)) { .cmenu { background: rgba(246,246,246,.82); backdrop-filter: blur(30px) saturate(1.8); } }
+  .cmenu p { margin: 0; padding: 3px 10px 2px 24px; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .cmenu hr { margin: 4px 6px; border: 0; border-top: .5px solid rgba(0,0,0,.15); }
+  .cmenu button, .cmenu .mi { display: block; height: 22px; line-height: 22px; padding: 0 10px 0 24px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: default; color: inherit; text-decoration: none; font: inherit; }
+  .cmenu button:hover:not(:disabled), .cmenu button:focus-visible, .cmenu .mi:hover, .cmenu .mi:focus-visible { background: var(--accent); color: #fff; outline: 0; }
+  .cmenu button:disabled { color: #b0b0b5; }
+  .cmenu button { position: relative; }
+  .cmenu .chk.on::before { content: '✓'; position: absolute; left: 12px; }
+
   .ups { flex: none; list-style: none; margin: 0; padding: 4px 10px; background: var(--win); border-top: 1px solid var(--line); }
   .ups li { display: flex; align-items: center; gap: 12px; height: 26px; }
   .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -275,6 +520,6 @@
   .meter i { display: block; height: 100%; background: var(--accent); }
   .err { color: var(--bad); }
   .drop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent);
-          background: rgba(47,125,225,.12); color: #1d5fae; font-weight: 600; pointer-events: none; }
-  @media (max-width: 767px) { .places { display: none; } th.date, td.date { display: none; } td { height: 44px; } }
+          background: rgba(47,125,225,.12); color: #1d5fae; font-weight: 600; pointer-events: none; z-index: 50; }
+  @media (max-width: 767px) { .places { display: none; } th.date, td.date { display: none; } td { height: 44px; } .search .field { width: 100px; } }
 </style>
