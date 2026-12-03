@@ -40,6 +40,10 @@ Lancement manuel (onglet Actions → Image → Run workflow) : publie le tag `de
 **Une seule fois, après la première publication** : rendre le paquet public (GitHub → ton profil → Packages → `atoll` → Package settings → Change visibility → Public),
 sans quoi les serveurs devront faire `docker login ghcr.io`. L'image ne contient aucun secret (ils sont dans le `.env` de chaque machine).
 
+## Version de tmux
+
+Le client tmux de l'image et le serveur tmux de l'hôte doivent avoir **la même version** (`tmux -V`), sinon le terminal affiche « server exited unexpectedly ». L'image embarque tmux 3.6 ; pour une autre version de l'hôte, reconstruire avec `--build-arg TMUX_VERSION=…` (ou installer depuis les sources avec `docker-compose.build.yml`).
+
 ## Première connexion (dans l'app)
 
 Tant qu'aucun administrateur n'existe, un assistant plein écran demande : le code d'installation, l'identifiant et le mot de passe

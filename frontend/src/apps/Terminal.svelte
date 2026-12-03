@@ -84,6 +84,7 @@
     <p class="hint">Terminal désactivé. Monte le socket tmux de l'hôte dans le conteneur et définis <code>TMUX_SOCKET</code> (voir le README).</p>
   {:else if info && !info.sessions.length}
     <div class="hint">
+      {#if info.error}<p class="err">tmux répond : <code>{info.error}</code>. « server exited unexpectedly » = la version de tmux de l'hôte (<code>tmux -V</code>) diffère de celle d'Atoll.</p>{/if}
       <p>Aucune session tmux sur le serveur. Lance-en une avec <code>tmux new -d -s main</code> sur l'hôte (une seule fois), puis ouvre un nouveau shell ici.</p>
       {#if !info.read_only}<button class="btn" disabled={creating} onclick={create}><Icon name="terminal" size={14} />Nouveau shell</button>{/if}
       {#if createError}<p class="err">{createError}</p>{/if}

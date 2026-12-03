@@ -225,3 +225,12 @@ def test_create_session_tmux_failure():
     app, _ = build(fail_create=True)
     with TestClient(app) as c:
         assert c.post("/api/terminal/sessions").status_code == 400
+
+
+def test_error_reports_what_tmux_says():
+    import asyncio
+    import sys
+    # « python -S /tmux/default list-sessions » échoue comme un tmux qui refuse de répondre : l'erreur est rapportée telle quelle
+    t = Tmux("/tmux/default", binary=sys.executable)
+    assert "can't open file" in asyncio.run(t.error())
+    assert asyncio.run(Tmux("/tmux/default", binary="introuvable-xyz").error()) == ""

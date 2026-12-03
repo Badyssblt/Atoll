@@ -125,6 +125,16 @@ class Tmux:
             cmd.append("-r")
         return self.spawn(cmd, cols, rows)
 
+    async def error(self) -> str:
+        """Ce que tmux répond quand il ne liste rien (« server exited unexpectedly » = version de tmux différente de l'hôte…)."""
+        try:
+            proc = await asyncio.create_subprocess_exec(self.binary, "-S", self.socket, "list-sessions",
+                                                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+            _, err = await asyncio.wait_for(proc.communicate(), 3)
+        except (OSError, asyncio.TimeoutError):
+            return ""
+        return err.decode("utf-8", "replace").strip()[:200] if proc.returncode else ""
+
     async def create(self, name: str | None = None) -> str:
         """Crée une session tmux (un shell) dans le serveur tmux de l'hôte et renvoie son nom.
 
@@ -135,7 +145,8 @@ class Tmux:
             raise TmuxError("Terminal désactivé")
         existing = {s["name"] for s in await self.sessions()}
         if not existing:
-            raise TmuxError("Aucun serveur tmux sur l'hôte : lance « tmux new -d -s main » une fois sur le serveur")
+            detail = await self.error()
+            raise TmuxError("Aucun serveur tmux joignable : lance « tmux new -d -s main » une fois sur le serveur" + (f" (tmux répond : {detail})" if detail else ""))
         if name is None:
             n = 1
             while f"shell-{n}" in existing:
@@ -184,7 +195,10 @@ def make_router(tmux: Tmux, audit: Audit, actor_of, read_only: bool, max_clients
 
     @r.get("/sessions")
     async def sessions():
-        return {"configured": tmux.configured, "read_only": read_only, "sessions": await tmux.sessions()}
+        out = {"configured": tmux.configured, "read_only": read_only, "sessions": await tmux.sessions()}
+        if tmux.configured and not out["sessions"] and (err := await tmux.error()):
+            out["error"] = err
+        return out
 
     class NewSession(BaseModel):
         name: str | None = None
