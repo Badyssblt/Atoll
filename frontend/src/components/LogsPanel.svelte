@@ -7,6 +7,8 @@
   let follow = $state(true)
   let failed = $state(false)
   let box
+  let closeBtn
+  $effect(() => { const prev = document.activeElement; closeBtn?.focus(); return () => prev?.focus?.() })
 
   $effect(() => {
     lines = []; failed = false
@@ -26,11 +28,12 @@
 
 <svelte:window onkeydown={onkey} />
 <div class="scrim" onclick={onclose} aria-hidden="true"></div>
-<aside role="dialog" aria-label="Journaux de {name}">
+<div class="panel" role="dialog" aria-modal="true" aria-label="Journaux de {name}">
   <header>
     <div><b>{name}</b><small>Journaux en direct</small></div>
-    <button onclick={onclose} aria-label="Fermer les journaux"><Icon name="close" size={16} /></button>
+    <button bind:this={closeBtn} onclick={onclose} aria-label="Fermer les journaux"><Icon name="close" size={16} /></button>
   </header>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="log mono" bind:this={box} {onscroll} tabindex="0" role="log">
     {#each lines as l}
       <div class:err={l.stream === 'stderr'}><span class="t">{l.t}</span> {l.line}</div>
@@ -39,11 +42,11 @@
     {/each}
   </div>
   {#if !follow}<button class="jump" onclick={() => { follow = true; box.scrollTop = box.scrollHeight }}>↓ Revenir en bas</button>{/if}
-</aside>
+</div>
 
 <style>
   .scrim { position: fixed; inset: 0; background: rgba(20,30,50,.25); z-index: 10; }
-  aside { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 11; background: #fafafb;
+  .panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 11; background: #fafafb;
           display: flex; flex-direction: column; box-shadow: -1px 0 0 rgba(0,0,0,.1), -18px 0 40px rgba(16,40,80,.22); }
   header { height: 52px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 18px;
            background: var(--bar); border-bottom: 1px solid var(--line); }

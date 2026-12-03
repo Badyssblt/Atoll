@@ -18,7 +18,7 @@
       Cette action sera inscrite au journal d'audit.
     </p>
     <div class="btns">
-      <button class="ghost" onclick={oncancel} autofocus>Annuler</button>
+      <button class="ghost" onclick={oncancel}>Annuler</button>
       <button class="danger" onclick={onconfirm}>{verb.title}</button>
     </div>
   {/if}

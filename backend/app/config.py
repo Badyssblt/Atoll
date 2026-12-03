@@ -15,6 +15,7 @@ class Settings:
     host_sys: str = "/sys"
     disk_paths: str = "/=Système"  # « chemin=Nom,chemin=Nom »
     monitor_interval: float = 3.0
+    nvidia_smi: str = "nvidia-smi"
 
     @property
     def disks(self) -> list[tuple[str, str]]:
@@ -33,6 +34,7 @@ class Settings:
             host_proc=os.getenv("HOST_PROC", cls.host_proc),
             host_sys=os.getenv("HOST_SYS", cls.host_sys),
             disk_paths=os.getenv("DISK_PATHS", cls.disk_paths),
+            nvidia_smi=os.getenv("NVIDIA_SMI", cls.nvidia_smi),
             monitor_interval=float(os.getenv("MONITOR_INTERVAL", cls.monitor_interval)),
             protected=tuple(x for x in os.getenv("PROTECTED", ",".join(cls.protected)).split(",") if x),
         )

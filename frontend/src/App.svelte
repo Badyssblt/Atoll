@@ -1,5 +1,7 @@
 <script>
   import { store } from './lib/store.svelte.js'
+  import { system } from './lib/system.svelte.js'
+  import { nav } from './lib/nav.svelte.js'
   import { filterServices, groupsOf, byGroup, formatMemory } from './lib/format.js'
   import Wallpaper from './components/Wallpaper.svelte'
   import Taskbar from './components/Taskbar.svelte'
@@ -10,6 +12,7 @@
   import ConfirmDialog from './components/ConfirmDialog.svelte'
   import LogsPanel from './components/LogsPanel.svelte'
   import Toasts from './components/Toasts.svelte'
+  import Monitor from './components/Monitor.svelte'
 
   let group = $state('Tous')
   let query = $state('')
@@ -17,7 +20,7 @@
   let logsOf = $state(null)
   const doConfirm = () => { const { service, action } = ask; ask = null; store.run(service.name, action, true) }
 
-  $effect(() => { store.start(); return () => store.stop() })
+  $effect(() => { store.start(); system.start(); return () => { store.stop(); system.stop() } })
 
   const groups = $derived(groupsOf(store.services))
   const shown = $derived(filterServices(store.services, { group, query }))
@@ -31,19 +34,26 @@
 
 <Wallpaper />
 <div class="desk">
-  <main class="window" aria-label="Services">
+  <main class="window" aria-label={nav.page === 'moniteur' ? 'Moniteur' : 'Services'}>
     <Sidebar bind:query totals={t} />
     <div class="body">
       <header class="titlebar">
-        <div class="tabs" role="tablist" aria-label="Groupes">
-          {#each groups as g}
-            <button role="tab" aria-selected={g === group} class:on={g === group} onclick={() => (group = g)}>{g}</button>
-          {/each}
-        </div>
-        <span class="live" class:off={!store.live} title={store.live ? 'En direct' : 'Connexion perdue'}></span>
+        {#if nav.page === 'services'}
+          <div class="tabs" role="tablist" aria-label="Groupes">
+            {#each groups as g}
+              <button role="tab" aria-selected={g === group} class:on={g === group} onclick={() => (group = g)}>{g}</button>
+            {/each}
+          </div>
+        {:else}
+          <span class="ttl">Moniteur</span>
+        {/if}
+        <span class="live" class:off={!(nav.page === 'moniteur' ? system.live : store.live)} title="En direct"></span>
       </header>
 
       <div class="content">
+        {#if nav.page === 'moniteur'}
+          <Monitor />
+        {:else}
         <div class="head">
           <h1>Services</h1>
           <p>{subtitle}</p>
@@ -77,15 +87,16 @@
             </ul>
           {/each}
         {/if}
+        {/if}
       </div>
     </div>
   </main>
 
   <nav class="bottom" aria-label="Navigation">
-    <span class="on"><Icon name="layers" size={19} />Services</span>
-    <span><Icon name="chat" size={19} />Claude</span>
-    <span><Icon name="bell" size={19} />Alertes</span>
-    <span><Icon name="search" size={19} />Chercher</span>
+    <button class:on={nav.page === 'services'} onclick={() => nav.go('services')}><Icon name="layers" size={19} />Services</button>
+    <button class:on={nav.page === 'moniteur'} onclick={() => nav.go('moniteur')}><Icon name="pulse" size={19} />Moniteur</button>
+    <button disabled><Icon name="chat" size={19} />Claude</button>
+    <button disabled><Icon name="bell" size={19} />Alertes</button>
   </nav>
 </div>
 <Taskbar live={store.live} />
@@ -103,9 +114,11 @@
   .tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(0,0,0,.06); max-width: 100%; overflow-x: auto; }
   .tabs button { height: 32px; padding: 0 16px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); white-space: nowrap; }
   .tabs button.on { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .ttl { font-weight: 600; }
   .live { position: absolute; right: 18px; width: 9px; height: 9px; border-radius: 50%; background: #33d17a; }
   .live.off { background: #c01c28; }
   .content { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+  .content > :global(*) { flex: none; }
   h1 { margin: 0; font-size: 22px; letter-spacing: -.2px; }
   .head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
   h2 { margin: 2px 0 -6px 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -123,7 +136,7 @@
     .stats { flex-direction: column; gap: 8px; }
     .bottom { display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: 72px; justify-content: space-around;
               align-items: center; background: var(--bar); border-top: 1px solid var(--line); }
-    .bottom span { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); min-width: 56px; min-height: 44px; }
+    .bottom button { border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); min-width: 56px; min-height: 44px; }
     .bottom .on { color: var(--accent); font-weight: 600; }
   }
 </style>

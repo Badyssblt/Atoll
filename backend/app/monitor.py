@@ -6,16 +6,17 @@ ceux de l'hôte depuis le conteneur (montés en `:ro`) et pour les tests.
 import asyncio
 import json
 import os
+import shlex
 import shutil
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
-NVIDIA_QUERY = (
-    "nvidia-smi",
+NVIDIA_ARGS = (
     "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit,fan.speed",
     "--format=csv,noheader,nounits",
 )
+NVIDIA_QUERY = ("nvidia-smi", *NVIDIA_ARGS)
 # Étiquettes de capteurs, de la plus fiable à la moins fiable, pour la température du processeur.
 CPU_TEMP_LABELS = ("package id 0", "tctl", "tdie", "cpu", "core 0")
 HISTORY = 90
@@ -150,7 +151,9 @@ async def run_command(cmd: tuple[str, ...], timeout: float = 3.0) -> str | None:
 
 class SystemMonitor:
     def __init__(self, proc: str = "/proc", sys: str = "/sys",
-                 disks: list[tuple[str, str]] | None = None, runner=run_command, interval: float = 3.0):
+                 disks: list[tuple[str, str]] | None = None, runner=run_command, interval: float = 3.0,
+                 nvidia_smi: str = "nvidia-smi"):
+        self.nvidia_cmd = (*shlex.split(nvidia_smi), *NVIDIA_ARGS)
         self.proc, self.sys = Path(proc), Path(sys)
         self.disks = disks or [("/", "Système")]
         self.runner = runner
@@ -191,7 +194,7 @@ class SystemMonitor:
 
     async def sample(self) -> dict:
         snap = await asyncio.to_thread(self._sample_files)
-        out = await self.runner(NVIDIA_QUERY)
+        out = await self.runner(self.nvidia_cmd)
         snap["gpus"] = parse_nvidia(out) if out else []
         now = datetime.now(timezone.utc)
         snap["updated_at"] = now.isoformat(timespec="seconds")

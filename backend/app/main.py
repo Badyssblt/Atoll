@@ -37,7 +37,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     collector = Collector(docker, settings.poll_interval, settings.max_concurrency, settings.protected)
     audit = Audit(settings.db_path)
     monitor = monitor or SystemMonitor(settings.host_proc, settings.host_sys, settings.disks,
-                                       interval=settings.monitor_interval)
+                                       interval=settings.monitor_interval, nvidia_smi=settings.nvidia_smi)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

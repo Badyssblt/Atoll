@@ -1,10 +1,15 @@
 <script>
   import Icon from './Icon.svelte'
+  import { nav } from '../lib/nav.svelte.js'
+  import { system } from '../lib/system.svelte.js'
+  import { sparkPath, formatTemp } from '../lib/format.js'
   let { live } = $props()
   const apps = [
-    ['layers', '#3584e4', true], ['folder', '#4a9fe6'], ['terminal', '#2b2d33'],
-    ['chat', '#e66100'], ['git', '#9141ac'],
+    ['layers', '#3584e4', 'services'], ['pulse', '#26a269', 'moniteur'], ['folder', '#4a9fe6'],
+    ['terminal', '#2b2d33'], ['chat', '#e66100'], ['git', '#9141ac'],
   ]
+  const temps = $derived((system.data?.history ?? []).map((p) => p.temp))
+  const temp = $derived(temps.at(-1) ?? null)
   let now = $state(new Date())
   $effect(() => { const t = setInterval(() => (now = new Date()), 20000); return () => clearInterval(t) })
   const hhmm = $derived(now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }))
@@ -16,13 +21,20 @@
     <svg width="24" height="24" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.6" fill="#2f7de1"/><circle cx="18" cy="6" r="2.6" fill="#e66100"/><circle cx="6" cy="18" r="2.6" fill="#2ec27e"/><circle cx="18" cy="18" r="2.6" fill="#9141ac"/><circle cx="12" cy="12" r="2.2" fill="#1d2126"/></svg>
   </span>
   <span class="sep"></span>
-  {#each apps as [icon, tint, active]}
-    <span class="app" class:active aria-hidden="true">
+  {#each apps as [icon, tint, page]}
+    {@const active = page && nav.page === page}
+    <button class="app" class:active disabled={!page} onclick={() => nav.go(page)}
+            aria-label={page ?? 'Bientôt disponible'} title={page ?? 'Bientôt disponible'}>
       <span class="tile" style:background={tint}><Icon name={icon} size={17} color="#fff" /></span>
       {#if active}<i></i>{/if}
-    </span>
+    </button>
   {/each}
   <span class="grow"></span>
+  {#if temp != null}
+    <span class="temp" title="Température la plus chaude">
+      <svg width="30" height="16" viewBox="0 0 30 16" aria-hidden="true"><path d={sparkPath(temps.slice(-20), 30, 14, Math.max(100, ...temps))} fill="none" stroke="#2f7de1" stroke-width="1.6" /></svg>{formatTemp(temp)}
+    </span>
+  {/if}
   <span class="live" title={live ? 'Données en direct' : 'Connexion perdue'}>
     <span class="dot pulse" class:off={!live}></span>{live ? 'En direct' : 'Hors ligne'}
   </span>
@@ -35,6 +47,9 @@
          box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(16,40,80,.22); }
   .launcher { width: 48px; height: 46px; display: flex; align-items: center; justify-content: center; }
   .sep { width: 1px; height: 26px; background: rgba(0,0,0,.1); margin: 0 6px; }
+  button.app { border: 0; background: transparent; padding: 0; }
+  .app:disabled { opacity: .85; }
+  .temp { display: flex; align-items: center; gap: 6px; font-size: 12.5px; padding-right: 18px; }
   .app { position: relative; width: 48px; height: 46px; border-radius: 9px; display: flex;
          align-items: center; justify-content: center; }
   .app.active { background: rgba(0,0,0,.07); }

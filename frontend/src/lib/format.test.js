@@ -34,3 +34,35 @@ describe('filtre', () => {
     expect(byGroup(S).map(([g, l]) => [g, l.length])).toEqual([['Dev', 2], ['Fichiers', 1]])
   })
 })
+
+import { formatBytes, formatPercent, formatDuration, formatTemp, tempTone, diskTone, sparkPath } from './format.js'
+
+describe('moniteur', () => {
+  it('octets', () => {
+    expect(formatBytes(16 * 1024 ** 3)).toBe('16,0 Go')
+    expect(formatBytes(190 * 1024 ** 3)).toBe('190 Go')
+    expect(formatBytes(2 * 1024 ** 4)).toBe('2,0 To')
+    expect(formatBytes(512 * 1024 ** 2)).toBe('512 Mo')
+    expect(formatBytes(null)).toBe('—')
+  })
+  it('pourcentage et température', () => {
+    expect(formatPercent(23.4).replace(/\s/g, ' ')).toBe('23 %')
+    expect(formatPercent(null)).toBe('—')
+    expect(formatTemp(61.6).replace(/\s/g, ' ')).toBe('62 °C')
+  })
+  it('durée', () => {
+    expect(formatDuration(12 * 86400 + 5)).toBe('12 jours')
+    expect(formatDuration(86400)).toBe('1 jour')
+    expect(formatDuration(3 * 3600 + 5 * 60)).toBe('3 h 05')
+    expect(formatDuration(8 * 60)).toBe('8 min')
+  })
+  it('seuils de température et de disque', () => {
+    expect([tempTone(50), tempTone(70), tempTone(80), tempTone(null)]).toEqual(['ok', 'warn', 'hot', 'off'])
+    expect([diskTone(60), diskTone(85), diskTone(95), diskTone(null)]).toEqual(['ok', 'warn', 'hot', 'off'])
+  })
+  it('courbe : coupe sur les valeurs manquantes', () => {
+    expect(sparkPath([0, 100], 10, 10)).toBe('M0.0 10.0L10.0 0.0')
+    expect(sparkPath([0, null, 100], 10, 10)).toBe('M0.0 10.0M10.0 0.0')
+    expect(sparkPath([5], 10, 10)).toBe('')
+  })
+})

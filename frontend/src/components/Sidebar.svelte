@@ -1,13 +1,22 @@
 <script>
   import Icon from './Icon.svelte'
-  let { query = $bindable(''), count = 0, totals } = $props()
+  import { nav } from '../lib/nav.svelte.js'
+  let { query = $bindable(''), totals } = $props()
+  // [icône, libellé, page (absente : bientôt disponible)]
   const items = [
-    ['home', 'Accueil'], ['layers', 'Services', true], ['box', 'Conteneurs'], ['game', 'Minecraft'],
-    ['git', 'Revue'], ['chat', 'Claude'], ['folder', 'Fichiers'], ['save', 'Sauvegardes'],
+    ['home', 'Accueil'], ['layers', 'Services', 'services'], ['pulse', 'Moniteur', 'moniteur'],
+    ['box', 'Conteneurs'], ['game', 'Minecraft'], ['git', 'Revue'], ['chat', 'Claude'],
+    ['folder', 'Fichiers'], ['save', 'Sauvegardes'],
   ]
   let input
   $effect(() => {
-    const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); input?.focus() } }
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        nav.go('services')
+        input?.focus()
+      }
+    }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   })
@@ -20,12 +29,13 @@
     <kbd>Ctrl K</kbd>
   </label>
   <ul>
-    {#each items as [icon, label, active]}
+    {#each items as [icon, label, page]}
+      {@const active = page && nav.page === page}
       <li>
-        <button class="item" class:active disabled={!active} aria-current={active ? 'page' : undefined}
-                title={active ? '' : 'Bientôt disponible'}>
+        <button class="item" class:active disabled={!page} onclick={() => nav.go(page)}
+                aria-current={active ? 'page' : undefined} title={page ? '' : 'Bientôt disponible'}>
           <Icon name={icon} /><span>{label}</span>
-          {#if active && totals}<b class="count">{totals.total}</b>{/if}
+          {#if page === 'services' && totals}<b class="count">{totals.total}</b>{/if}
         </button>
       </li>
     {/each}
@@ -42,6 +52,7 @@
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .item { width: 100%; height: 38px; display: flex; align-items: center; gap: 12px; padding: 0 12px;
           border: 0; border-radius: 9px; background: transparent; font-size: 13.5px; text-align: left; }
+  .item:not(:disabled):not(.active):hover { background: rgba(0,0,0,.06); }
   .item:disabled { color: #6b737c; }
   .item.active { background: var(--accent); color: #fff; font-weight: 600; }
   .count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; font-size: 12px;
