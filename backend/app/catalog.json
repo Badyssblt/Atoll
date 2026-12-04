@@ -319,6 +319,7 @@
     ],
     "cmd": [
       "--address=/{domain}/{bind_ip}",
+      "--interface=eth0",
       "--no-resolv",
       "--no-hosts",
       "--log-facility=-"
