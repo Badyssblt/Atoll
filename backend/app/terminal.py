@@ -135,7 +135,7 @@ class Tmux:
             return ""
         return err.decode("utf-8", "replace").strip()[:200] if proc.returncode else ""
 
-    async def create(self, name: str | None = None) -> str:
+    async def create(self, name: str | None = None, cwd: str | None = None) -> str:
         """Crée une session tmux (un shell) dans le serveur tmux de l'hôte et renvoie son nom.
 
         Le serveur tmux doit déjà tourner sur l'hôte : sinon `new-session` en démarrerait un DANS le conteneur
@@ -156,7 +156,8 @@ class Tmux:
             raise TmuxError("Nom invalide (lettres, chiffres, - et _, 32 caractères au plus)")
         if name in existing:
             raise TmuxError("Une session porte déjà ce nom")
-        out = await self.runner((self.binary, "-S", self.socket, "new-session", "-d", "-s", name))
+        start = ("-c", cwd) if cwd and cwd.startswith("/") else ()  # dossier de l'hôte (tmux l'ignore s'il n'existe pas)
+        out = await self.runner((self.binary, "-S", self.socket, "new-session", "-d", "-s", name, *start))
         if out is None:
             raise TmuxError("tmux a refusé de créer la session")
         return name

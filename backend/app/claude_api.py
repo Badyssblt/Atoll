@@ -7,9 +7,9 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from .audit import Audit
-from .claude import PAGE, ClaudeSessions, clean_text, pick_panes
+from .claude import PAGE, SHELLS, ClaudeSessions, clean_text, pick_panes
 from .permissions import PermissionBroker, token_ok
-from .terminal import Tmux
+from .terminal import Tmux, TmuxError
 
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 HOOK_MAX_WAIT = 600.0
@@ -73,7 +73,9 @@ def make_router(sessions: ClaudeSessions, broker: PermissionBroker, tmux: Tmux, 
     @r.get("/claude/sessions/{sid}/panes")
     async def panes(sid: str):
         found = await panes_for(sid)
-        return {"panes": found, "sendable": len(found) == 1 and not read_only}
+        # Un simple shell n'est pas Claude Code : y écrire exécuterait le message comme une commande.
+        running = len(found) == 1 and found[0]["command"] not in SHELLS
+        return {"panes": found, "sendable": running and not read_only, "startable": not read_only and all(p["command"] in SHELLS for p in found) and len(found) <= 1}
 
     @r.post("/claude/sessions/{sid}/send")
     async def send(sid: str, body: SendBody, request: Request):
@@ -89,11 +91,39 @@ def make_router(sessions: ClaudeSessions, broker: PermissionBroker, tmux: Tmux, 
             found = [p for p in found if p["pane"] == body.pane]
         if len(found) != 1:
             raise HTTPException(409, "Terminal introuvable ou ambigu" if found else "Aucun terminal tmux pour cette session")
+        if found[0]["command"] in SHELLS:
+            raise HTTPException(409, "Claude Code ne tourne pas dans ce terminal")
         ok = await tmux.send_text(found[0]["pane"], text)
         await audit.record(who, "claude-send", sid, "ok" if ok else "failed", f"{len(text)} caractères")
         if not ok:
             raise HTTPException(502, "tmux n'a pas accepté le texte")
         return {"sent": True, "pane": found[0]["pane"]}
+
+    @r.post("/claude/sessions/{sid}/start")
+    async def start(sid: str, request: Request):
+        """Relance la conversation (`claude --resume`) dans un terminal tmux de l'hôte : celui du dossier s'il y a un simple shell, sinon un nouveau."""
+        who = actor_of(request)
+        if read_only:
+            await audit.record(who, "claude-start", sid, "refused", "mode lecture seule")
+            raise HTTPException(403, "Mode lecture seule")
+        cwd = sessions.meta(need_session(sid)).get("cwd")
+        if not cwd:
+            raise HTTPException(409, "Dossier de la session inconnu")
+        found = await panes_for(sid)
+        if len(found) > 1 or any(p["command"] not in SHELLS for p in found):
+            raise HTTPException(409, "Un terminal tmux est déjà utilisé pour cette session")
+        try:
+            if not found:
+                name = await tmux.create(f"claude-{sid[:8]}", cwd)
+                found = [p for p in await tmux.panes() if p["session"] == name]
+            ok = len(found) == 1 and await tmux.send_text(found[0]["pane"], f"claude --resume {sid}")  # sid validé : uuid
+        except TmuxError as e:
+            await audit.record(who, "claude-start", sid, "failed", str(e))
+            raise HTTPException(400, str(e))
+        await audit.record(who, "claude-start", sid, "ok" if ok else "failed")
+        if not ok:
+            raise HTTPException(502, "tmux n'a pas accepté la commande")
+        return {"started": True}
 
     @r.post("/claude/sessions/{sid}/mode/next")
     async def next_mode(sid: str, request: Request):

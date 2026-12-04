@@ -327,6 +327,47 @@ def test_send_refused_when_ambiguous_missing_or_readonly(home):
         assert not [x for x in t.calls if "send-keys" in x]
 
 
+class StartTmux(FakeTmux):
+    """Serveur tmux avec une session « main » ; `new-session` fait apparaître un shell dans le dossier demandé."""
+    def __init__(self, panes_out=""):
+        super().__init__(panes_out)
+
+    async def run(self, cmd, timeout=3.0):
+        self.calls.append(cmd)
+        if "list-sessions" in cmd:
+            return "main\t1\t0\t1"
+        if "new-session" in cmd:
+            self.panes_out += f"%9\t{cmd[cmd.index('-s') + 1]}\t{cmd[cmd.index('-c') + 1]}\tbash\n"
+        return self.panes_out if "list-panes" in cmd else ""
+
+
+def test_start_opens_a_tmux_shell_in_the_project_and_resumes(home):
+    t = StartTmux()
+    with TestClient(app_for(home, t)) as c:
+        assert c.post(f"/api/claude/sessions/{SID}/start").json() == {"started": True}
+        new = next(x for x in t.calls if "new-session" in x)
+        assert new[-4:] == ("-s", "claude-11111111", "-c", CWD)
+        sends = [x for x in t.calls if "send-keys" in x]
+        assert sends[0][-3:] == ("-l", "--", f"claude --resume {SID}") and sends[1][-1] == "Enter"
+        assert c.get("/api/audit").json()["entries"][0]["action"] == "claude-start"
+
+
+def test_start_reuses_the_only_shell_and_refuses_when_busy_or_readonly(home):
+    t = StartTmux(f"%3\tclaude\t{CWD}\tbash\n")
+    with TestClient(app_for(home, t)) as c:
+        assert c.post(f"/api/claude/sessions/{SID}/start").status_code == 200
+        assert not [x for x in t.calls if "new-session" in x]
+    with TestClient(app_for(home, t)) as c:  # un shell n'est pas Claude : on propose de le lancer, on n'y écrit pas
+        assert c.get(f"/api/claude/sessions/{SID}/panes").json()["sendable"] is False
+        assert c.get(f"/api/claude/sessions/{SID}/panes").json()["startable"] is True
+        assert c.post(f"/api/claude/sessions/{SID}/send", json={"text": "rm -rf x"}).status_code == 409
+    with TestClient(app_for(home, StartTmux(PANES))) as c:  # claude tourne déjà
+        assert c.get(f"/api/claude/sessions/{SID}/panes").json()["startable"] is False
+        assert c.post(f"/api/claude/sessions/{SID}/start").status_code == 409
+    with TestClient(app_for(home, StartTmux(), read_only=True)) as c:
+        assert c.post(f"/api/claude/sessions/{SID}/start").status_code == 403
+
+
 def test_mode_next_sends_btab(home):
     t = FakeTmux(PANES)
     with TestClient(app_for(home, t)) as c:

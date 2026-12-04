@@ -13,6 +13,7 @@
   let panes = $state(null)
   let text = $state('')
   let sending = $state(false)
+  let starting = $state(false)
   let note = $state('')
   let feed = $state()
   let es
@@ -97,7 +98,7 @@
     const r = await fetch(`/api/claude/sessions/${selected}/${path}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
     })
-    if (!r.ok) throw new Error(r.status === 409 ? 'Terminal tmux introuvable ou ambigu pour cette session.'
+    if (!r.ok) throw new Error(r.status === 409 ? 'Terminal tmux introuvable, ambigu ou sans Claude Code pour cette session.'
       : r.status === 403 ? 'Mode lecture seule.' : "tmux n'a pas accepté la commande.")
   }
 
@@ -110,6 +111,21 @@
       await post('send', { text: msg })
       text = ''
     } catch (e) { note = e.message } finally { sending = false }
+  }
+
+  // Lance `claude --resume` dans tmux sur le serveur, puis attend que Claude Code soit prêt à recevoir des messages.
+  async function launchClaude() {
+    const id = selected
+    starting = true
+    note = ''
+    try {
+      await post('start')
+      for (let i = 0; i < 20 && selected === id && !panes?.sendable; i++) {
+        await new Promise((ok) => setTimeout(ok, 1000))
+        await loadPanes(id)
+      }
+      if (!panes?.sendable) note = "Claude Code met du temps à démarrer : réessaie dans un instant."
+    } catch (e) { note = e.message } finally { starting = false }
   }
 
   async function nextMode() {
@@ -139,7 +155,7 @@
   const whyNot = $derived(
     info?.read_only ? 'Mode lecture seule'
       : !panes ? 'Recherche du terminal…'
-      : !panes.panes.length ? 'Aucun terminal tmux ne correspond à cette session (lance Claude Code dans tmux).'
+      : panes.startable ? 'Claude Code ne tourne pas pour cette session.'
       : panes.panes.length > 1 ? 'Plusieurs terminaux tmux correspondent : envoi désactivé pour éviter de se tromper.' : '',
   )
 </script>
@@ -226,6 +242,9 @@
                 <span class="dot {TONE[modeTone(meta.mode)]}"></span>{meta.mode_label ?? 'Mode inconnu'}
               </button>
               <span class="spacer">{sendable ? 'Entrée pour envoyer · Ctrl+Entrée pour un retour à la ligne' : ''}</span>
+              {#if panes?.startable}
+                <button type="button" class="chip" onclick={launchClaude} disabled={starting}>{starting ? 'Démarrage…' : 'Lancer Claude Code'}</button>
+              {/if}
               <button class="send" disabled={!sendable || sending || !text.trim()} aria-label="Envoyer">
                 <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
