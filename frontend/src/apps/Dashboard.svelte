@@ -116,7 +116,7 @@
       <h3>Raccourcis</h3>
       <div class="quick">
         {#each ['fichiers', 'terminal', 'store', 'reglages'] as k}
-          <button class="tool" onclick={() => wm.open(k)}>{APPS[k].short ?? APPS[k].title}</button>
+          <button class="btn" onclick={() => wm.open(k)}>{APPS[k].short ?? APPS[k].title}</button>
         {/each}
       </div>
     </section>
@@ -124,11 +124,11 @@
 </div>
 
 <style>
-  .home { padding: 12px; background: var(--win); }
-  .status { background: var(--view); border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; margin-bottom: 12px; }
+  .home { padding: 14px; background: var(--group); }
+  .status { background: var(--view); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 10px 12px; margin-bottom: 12px; }
   .status ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; align-items: start; }
-  .card { background: var(--view); border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; }
+  .card { background: var(--view); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 10px 12px; }
   h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 8px; font-size: 13px; font-weight: 600; }
   .link { background: none; border: 0; padding: 0; font: inherit; font-weight: 400; color: var(--accent); cursor: pointer; text-align: left; }
   .status .link { color: inherit; }

@@ -1,5 +1,7 @@
-/* Thème façon macOS (clair). Accent imposé #2f7de1. Translucidité seulement sur la barre de menus,
-   le Dock et les barres latérales, toujours avec un contour et un fond de secours opaque. */
+/* Thème façon macOS Tahoe (clair) : « Liquid Glass ». Accent imposé #2f7de1.
+   Le verre est réservé aux couches de navigation qui flottent au-dessus du contenu (barre de menus, Dock, menus, barres latérales,
+   barres d'outils, panneaux, dialogues, notifications) ; le contenu lui-même reste opaque pour rester lisible.
+   Chaque surface en verre a un fond de secours opaque (navigateur sans backdrop-filter) et un contour. */
 :root {
   --accent: #2f7de1;
   --accent-soft: rgba(47, 125, 225, .14);
@@ -7,18 +9,36 @@
   --text: #1d1d1f;
   --muted: #6e6e73;
   --faint: #a1a1a6;
-  --win: #ffffff;           /* fond des fenêtres */
-  --chrome: #f6f6f6;        /* barre de titre et d'outils unifiée */
-  --side: rgba(232, 232, 237, .82);
-  --side-solid: #e9e9ee;
+  --win: #ffffff;           /* fond des fenêtres (barre de titre et d'outils comprises : un seul plan, comme Tahoe) */
+  --chrome: #ffffff;
   --view: #ffffff;
   --zebra: #f5f5f7;
-  --frame: rgba(0, 0, 0, .14);
-  --line: rgba(0, 0, 0, .09);
+  --group: #f2f2f6;         /* fond des vues groupées (cartes blanches posées dessus) */
+  --frame: rgba(0, 0, 0, .12);
+  --line: rgba(0, 0, 0, .08);
   --ok: #28a745;
   --warn: #f09a00;
   --bad: #e5484d;
-  --radius: 12px;
+
+  /* Rayons concentriques : fenêtre > panneau > contrôle. */
+  --radius: 22px;           /* fenêtres */
+  --radius-panel: 26px;     /* dialogues, notifications, widgets */
+  --radius-pop: 14px;       /* menus et popovers */
+  --radius-card: 14px;      /* cartes et tableaux dans le contenu */
+  --radius-item: 8px;       /* lignes sélectionnées, éléments de menu */
+
+  /* Matériau verre : fond, filtre, liseré lumineux (reflet en haut, contour fin), ombre portée. */
+  --glass: rgba(255, 255, 255, .38);
+  --glass-strong: rgba(250, 250, 252, .72);
+  --glass-solid: rgba(246, 246, 248, .97);
+  --glass-filter: blur(22px) saturate(1.9) brightness(1.05);
+  --glass-rim: inset 0 1px 1px rgba(255, 255, 255, .9), inset 0 -1px 1px rgba(255, 255, 255, .35),
+               inset 0 0 0 .5px rgba(255, 255, 255, .6), 0 0 0 .5px rgba(0, 0, 0, .12);
+  --glass-lift: 0 12px 40px rgba(0, 0, 0, .18), 0 2px 8px rgba(0, 0, 0, .08);
+
+  --side: rgba(245, 245, 248, .55);
+  --side-solid: #f0f0f4;
+
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Helvetica Neue', system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.38;
@@ -29,67 +49,78 @@
   --bar: var(--chrome);
 }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100vh; overflow: hidden; background: #6b7fb3; }
+body { margin: 0; height: 100vh; overflow: hidden; background: #1f4f8f; }
 button, input, textarea, select { font: inherit; color: inherit; }
-:focus-visible { outline: 3px solid rgba(47, 125, 225, .5); outline-offset: 1px; border-radius: 6px; }
+:focus-visible { outline: 3px solid rgba(47, 125, 225, .5); outline-offset: 1px; border-radius: 8px; }
 .mono { font-family: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; }
 
-/* Contrôles */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; padding: 0 12px; border: 0;
-       border-radius: 6px; background: #fff; white-space: nowrap; cursor: default;
-       box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 1px 1.5px rgba(0,0,0,.1); }
-.btn:active:not(:disabled) { background: #f0f0f2; }
-.btn.primary { background: var(--accent); color: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 1.5px rgba(0,0,0,.15); }
+/* Verre réutilisable (dans les composants, utiliser les mêmes variables). */
+.glass { background: var(--glass-solid); box-shadow: var(--glass-rim), var(--glass-lift); }
+@supports (backdrop-filter: blur(1px)) { .glass { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
+
+/* Contrôles : capsules. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 14px; border: 0;
+       border-radius: 999px; background: rgba(0,0,0,.055); white-space: nowrap; cursor: default; font-weight: 500;
+       box-shadow: inset 0 0 0 .5px rgba(0,0,0,.06); transition: background .15s; }
+.btn:hover:not(:disabled) { background: rgba(0,0,0,.08); }
+.btn:active:not(:disabled) { background: rgba(0,0,0,.12); }
+.btn.primary { background: var(--accent); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 3px rgba(47,125,225,.35); }
+.btn.primary:hover:not(:disabled) { background: #3a86e8; }
 .btn.primary:active:not(:disabled) { background: #2a6fc9; }
-.btn.danger { background: var(--bad); color: #fff; }
+.btn.danger { background: var(--bad); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 3px rgba(229,72,77,.35); }
 .btn:disabled { opacity: .45; }
-.tool { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-width: 28px; padding: 0 8px;
-        border: 0; border-radius: 6px; background: transparent; color: #3c3c43; cursor: default; white-space: nowrap; }
+.tool { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; min-width: 30px; padding: 0 10px;
+        border: 0; border-radius: 999px; background: transparent; color: #3c3c43; cursor: default; white-space: nowrap; transition: background .15s; }
 .tool:hover:not(:disabled) { background: rgba(0,0,0,.06); }
 .tool:active:not(:disabled), .tool.on { background: rgba(0,0,0,.1); }
 .tool:disabled { opacity: .35; }
-.field { height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: #fff; outline: 0;
-         box-shadow: 0 0 0 .5px rgba(0,0,0,.2), inset 0 .5px 1px rgba(0,0,0,.06); }
-.field:focus { box-shadow: 0 0 0 3.5px rgba(47,125,225,.45), 0 0 0 .5px var(--accent); }
-input[type=search].field { border-radius: 7px; background: rgba(0,0,0,.05); box-shadow: none; padding-left: 10px; }
-input[type=search].field:focus { background: #fff; box-shadow: 0 0 0 3.5px rgba(47,125,225,.45); }
+.field { height: 28px; padding: 0 10px; border: 0; border-radius: 9px; background: rgba(0,0,0,.045); outline: 0;
+         box-shadow: inset 0 0 0 .5px rgba(0,0,0,.1); transition: background .15s, box-shadow .15s; }
+.field:focus { background: #fff; box-shadow: 0 0 0 3.5px rgba(47,125,225,.35), inset 0 0 0 .5px var(--accent); }
+input[type=search].field { border-radius: 999px; padding-left: 14px; }
+select.field { padding-right: 6px; }
 
-/* Structure d'une app */
+/* Structure d'une app : barre de titre et barre d'outils sur le même plan que le contenu ; les commandes flottent en capsules de verre. */
 .app { height: 100%; display: flex; flex-direction: column; min-height: 0; background: var(--win); }
-.toolbar { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px 8px; background: var(--chrome);
-           border-bottom: .5px solid var(--frame); }
-.statusbar { flex: none; display: flex; align-items: center; gap: 16px; height: 24px; padding: 0 12px; background: var(--chrome);
-             border-top: .5px solid var(--frame); color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+.toolbar { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px 10px; background: var(--win); }
+.toolbar .tool { background: var(--glass-solid); box-shadow: var(--glass-rim), 0 1px 4px rgba(0,0,0,.06); }
+.toolbar .tool:hover:not(:disabled) { background: #fff; }
+.toolbar .tool:active:not(:disabled), .toolbar .tool.on { background: rgba(47,125,225,.14); color: var(--accent); }
+.statusbar { flex: none; display: flex; align-items: center; gap: 16px; height: 28px; padding: 0 16px; background: var(--win);
+             border-top: .5px solid var(--line); color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
 .view { flex: 1; min-height: 0; overflow: auto; background: var(--view); }
-.sidebar { flex: none; width: 190px; overflow-y: auto; padding: 10px 8px; background: var(--side-solid); border-right: .5px solid var(--frame); }
-@supports (backdrop-filter: blur(1px)) { .sidebar { background: var(--side); backdrop-filter: blur(20px) saturate(1.6); } }
-.sidebar h3 { margin: 8px 8px 4px; font-size: 11px; font-weight: 600; color: var(--faint); }
+/* Barre latérale flottante, en verre, détachée du bord de la fenêtre. */
+.sidebar { flex: none; width: 200px; overflow-y: auto; margin: 0 0 8px 8px; padding: 10px 8px; border-radius: 16px;
+           background: var(--side-solid); box-shadow: var(--glass-rim); }
+@supports (backdrop-filter: blur(1px)) { .sidebar { background: var(--side); backdrop-filter: var(--glass-filter); } }
+.sidebar h3 { margin: 10px 8px 4px; font-size: 11px; font-weight: 600; color: var(--faint); }
 .sidebar h3:first-child { margin-top: 0; }
-.sidebar button { width: 100%; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px;
+.sidebar button { width: 100%; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 0; border-radius: var(--radius-item);
                   background: transparent; text-align: left; cursor: default; white-space: nowrap; }
 .sidebar button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sidebar button small { color: var(--faint); font-size: 12px; }
 .sidebar button:hover { background: rgba(0,0,0,.05); }
-.sidebar button.on { background: rgba(0,0,0,.1); }
-.sidebar button :global(svg), .sidebar button svg { color: var(--accent); flex: none; }
+.sidebar button.on { background: rgba(0,0,0,.08); font-weight: 500; }
+.sidebar button svg { color: var(--accent); flex: none; }
 
 /* Tableaux en liste (style Finder) */
 table.list { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
-table.list th { position: sticky; top: 0; z-index: 1; height: 26px; padding: 0 10px; background: #fff; border-bottom: .5px solid var(--frame);
+table.list th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 10px; background: rgba(255,255,255,.92); border-bottom: .5px solid var(--line);
                 text-align: left; font-weight: 500; font-size: 11.5px; color: var(--muted); }
+@supports (backdrop-filter: blur(1px)) { table.list th { backdrop-filter: blur(12px); } }
 table.list th + th { box-shadow: inset .5px 0 0 var(--line); }
-table.list td { height: 26px; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+table.list td { height: 28px; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
 table.list tbody tr:nth-child(even) td { background: var(--zebra); }
 table.list tr.sel td { background: var(--accent) !important; color: #fff; }
-table.list tr.sel td:first-child { border-radius: 6px 0 0 6px; } table.list tr.sel td:last-child { border-radius: 0 6px 6px 0; }
+table.list tr.sel td:first-child { border-radius: var(--radius-item) 0 0 var(--radius-item); } table.list tr.sel td:last-child { border-radius: 0 var(--radius-item) var(--radius-item) 0; }
 table.list tbody { padding: 0 6px; }
 
 .state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .state.ok::before { background: var(--ok); } .state.warn::before { background: var(--warn); } .state.bad::before { background: var(--bad); }
 .hint { color: var(--muted); padding: 28px; margin: 0; line-height: 1.5; }
-.hint code, .view code { background: rgba(0,0,0,.05); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
-.banner { flex: none; padding: 8px 14px; background: #fff4d6; color: #7a4b00; border-bottom: .5px solid rgba(0,0,0,.08); }
+.hint code, .view code { background: rgba(0,0,0,.05); padding: 1px 6px; border-radius: 6px; font-size: 12px; }
+.banner { flex: none; margin: 0 12px 8px; padding: 8px 14px; border-radius: 12px; background: #fff4d6; color: #7a4b00; box-shadow: inset 0 0 0 .5px rgba(122,75,0,.15); }
 @media (prefers-reduced-motion: no-preference) { .pulse { animation: pulse 1.6s infinite; } }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(40,167,69,.5); } 70% { box-shadow: 0 0 0 6px rgba(40,167,69,0); } 100% { box-shadow: 0 0 0 0 rgba(40,167,69,0); } }
 @media (pointer: coarse) { .btn, .tool, .field { height: 40px; min-width: 40px; } .sidebar button { height: 40px; } }

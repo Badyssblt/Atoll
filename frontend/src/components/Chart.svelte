@@ -25,7 +25,7 @@
 </figure>
 
 <style>
-  figure { margin: 0; min-width: 0; padding: 10px 12px; background: var(--view); border: 1px solid var(--line); border-radius: 4px; }
+  figure { margin: 0; min-width: 0; padding: 10px 12px; background: var(--view); border: 1px solid var(--line); border-radius: var(--radius-card); }
   figcaption { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
   .lbl { display: flex; align-items: center; gap: 6px; color: var(--muted); }
   i { width: 10px; height: 3px; border-radius: 1px; }

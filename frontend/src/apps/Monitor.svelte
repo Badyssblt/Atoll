@@ -117,11 +117,11 @@
 
 <style>
   .grow { flex: 1; }
-  .view { padding: 12px; background: var(--win); }
+  .view { padding: 14px; background: var(--group); }
   .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 16px; align-items: start; }
   h3 { margin: 16px 2px 6px; font-size: 13px; font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; background: var(--view); border: 1px solid var(--line); border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; background: var(--view); border: 1px solid var(--line); border-radius: var(--radius-card); }
   th { height: 26px; padding: 0 8px; text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
   td { height: 32px; padding: 0 8px; border-bottom: 1px solid #eceef0; }
   tr:last-child td { border-bottom: 0; }
@@ -134,6 +134,6 @@
   .meter .warn { background: var(--warn); } .meter .hot { background: var(--bad); }
   .pct { display: inline-block; width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; padding: 10px 12px; background: var(--view);
-       border: 1px solid var(--line); border-radius: 4px; }
+       border: 1px solid var(--line); border-radius: var(--radius-card); }
   dt { color: var(--muted); } dd { margin: 0; }
 </style>

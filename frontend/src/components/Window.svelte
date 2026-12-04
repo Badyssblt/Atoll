@@ -96,26 +96,28 @@
 </div>
 
 <style>
-  .win { position: absolute; display: flex; flex-direction: column; background: var(--chrome); border-radius: var(--radius); outline: 0;
-         box-shadow: 0 0 0 .5px rgba(0,0,0,.3), inset 0 .5px 0 rgba(255,255,255,.7), 0 8px 24px rgba(0,0,0,.16); }
-  .win.active { box-shadow: 0 0 0 .5px rgba(0,0,0,.35), inset 0 .5px 0 rgba(255,255,255,.7), 0 22px 60px rgba(0,0,0,.35), 0 4px 12px rgba(0,0,0,.12); }
-  .win.max { left: 0 !important; top: var(--mh) !important; width: 100% !important; height: calc(100% - var(--mh) - var(--dh)) !important; border-radius: 10px; }
+  .win { position: absolute; display: flex; flex-direction: column; background: var(--win); border-radius: var(--radius); outline: 0;
+         box-shadow: 0 0 0 .5px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.9), 0 10px 30px rgba(0,0,0,.12); }
+  .win.active { box-shadow: 0 0 0 .5px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.9), 0 30px 80px rgba(0,0,0,.28), 0 6px 18px rgba(0,0,0,.1); }
+  .win.max { left: 6px !important; top: calc(var(--mh) + 4px) !important; width: calc(100% - 12px) !important;
+             height: calc(100% - var(--mh) - var(--dh) - 4px) !important; }
   .win { transition: transform .4s cubic-bezier(.3,.7,.2,1), opacity .3s ease-out, box-shadow .2s, visibility 0s; will-change: transform; }
   .win.anim { transition: left .3s cubic-bezier(.32,.72,0,1), top .3s cubic-bezier(.32,.72,0,1), width .3s cubic-bezier(.32,.72,0,1), height .3s cubic-bezier(.32,.72,0,1),
                           transform .4s cubic-bezier(.3,.7,.2,1), opacity .3s ease-out, box-shadow .2s; }
   .win.min { transform: translate(var(--dx, 0px), var(--dy, 40vh)) scale(.08); opacity: 0; visibility: hidden; pointer-events: none;
              transition: transform .42s cubic-bezier(.5,0,.75,0), opacity .34s ease-in .08s, visibility 0s .42s; }
   @media (prefers-reduced-motion: reduce) { .win, .win.anim, .win.min { transition: none; } .win.min { transform: none; } }
-  .title { position: relative; flex: none; height: var(--th); display: flex; align-items: center; padding: 0 12px; user-select: none; touch-action: none; }
-  .lights { display: flex; gap: 8px; z-index: 1; }
-  .l { width: 12px; height: 12px; padding: 0; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: default;
-       box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
+  .title { position: relative; flex: none; height: var(--th); display: flex; align-items: center; padding: 0 16px; user-select: none; touch-action: none;
+           background: var(--win); border-radius: var(--radius) var(--radius) 0 0; }
+  .lights { display: flex; gap: 9px; z-index: 1; }
+  .l { width: 13px; height: 13px; padding: 0; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: default;
+       box-shadow: inset 0 0 0 .5px rgba(0,0,0,.14), inset 0 1px 1px rgba(255,255,255,.35); }
   .l svg { width: 8px; height: 8px; fill: none; stroke: rgba(0,0,0,.55); stroke-width: 1.3; stroke-linecap: round; opacity: 0; }
   .l svg .fill { fill: rgba(0,0,0,.55); stroke: none; }
   .lights:hover svg, .l:focus-visible svg { opacity: 1; }
   .close { background: #ff5f57; } .min { background: #febc2e; } .zoom { background: #28c840; }
-  .win:not(.active) .lights:not(:hover) .l { background: #dcdcdc; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.12); }
-  .label { position: absolute; left: 80px; right: 80px; text-align: center; font-weight: 600; font-size: 13px; color: #3a3a3c;
+  .win:not(.active) .lights:not(:hover) .l { background: #e3e3e6; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.1); }
+  .label { position: absolute; left: 90px; right: 90px; text-align: center; font-weight: 600; font-size: 13px; color: #1d1d1f;
            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
   .win:not(.active) .label { color: #a8a8ad; }
   .body { flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 var(--radius) var(--radius); }

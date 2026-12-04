@@ -40,20 +40,23 @@
 </div>
 
 <style>
-  .lp { position: fixed; z-index: 950; inset: 0; display: flex; flex-direction: column; align-items: center; padding-top: 44px; overflow-y: auto;
-        background: rgba(30,32,50,.62); color: #fff; animation: in .18s ease-out; }
-  @supports (backdrop-filter: blur(1px)) { .lp { backdrop-filter: blur(40px) saturate(1.5) brightness(.8); } }
+  /* Tahoe : vue « Apps » en plein écran, fond flouté, recherche en capsule de verre. */
+  .lp { position: fixed; z-index: 950; inset: 0; display: flex; flex-direction: column; align-items: center; padding-top: 48px; overflow-y: auto;
+        background: rgba(20,40,80,.6); color: #fff; animation: in .2s ease-out; }
+  @supports (backdrop-filter: blur(1px)) { .lp { background: rgba(12,32,70,.5); backdrop-filter: blur(48px) saturate(1.6); } }
   @keyframes in { from { opacity: 0; transform: scale(1.04); } }
   @media (prefers-reduced-motion: reduce) { .lp { animation: none; } }
-  .search { display: flex; align-items: center; gap: 6px; width: 240px; height: 28px; padding: 0 10px; border-radius: 8px; background: rgba(255,255,255,.18);
-            box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3); }
-  .search:focus-within { background: rgba(255,255,255,.26); }
-  input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #fff; }
+  .search { display: flex; align-items: center; gap: 8px; width: 340px; max-width: calc(100vw - 32px); height: 36px; padding: 0 14px; border-radius: 999px;
+            background: rgba(255,255,255,.16);
+            box-shadow: inset 0 1px 1px rgba(255,255,255,.45), inset 0 0 0 .5px rgba(255,255,255,.35), 0 6px 20px rgba(0,0,0,.15); }
+  .search:focus-within { background: rgba(255,255,255,.24); }
+  input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #fff; font-size: 14px; }
   input::placeholder { color: rgba(255,255,255,.7); }
   .grid { list-style: none; margin: 56px 0 40px; padding: 0 5vw; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
           gap: 40px 12px; width: min(1000px, 100%); align-content: start; flex: 1; }
   .grid button, .grid a { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; border: 0; background: transparent;
-                          color: #fff; text-decoration: none; cursor: default; }
+                          color: #fff; text-decoration: none; cursor: default; border-radius: 18px; padding: 8px 0; }
+  .grid button:hover, .grid a:hover { background: rgba(255,255,255,.1); }
   .grid span:last-child { font-size: 13px; text-shadow: 0 1px 3px rgba(0,0,0,.5); text-align: center; }
   .none { color: rgba(255,255,255,.8); }
 </style>

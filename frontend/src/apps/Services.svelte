@@ -113,7 +113,7 @@
   .search { width: 200px; }
   .mgroup { display: none; }
   .split { flex: 1; min-height: 0; display: flex; }
-  .places { width: 170px; flex: none; padding: 8px 6px; background: var(--side-solid); border-right: .5px solid var(--frame); overflow-y: auto; }
+  .places { width: 170px; flex: none; padding: 8px 6px; margin: 0 0 8px 8px; border-radius: 16px; background: var(--side-solid); box-shadow: var(--glass-rim); overflow-y: auto; }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .places button { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 8px;
                    border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: left; cursor: default; }

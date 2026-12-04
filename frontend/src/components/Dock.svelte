@@ -113,34 +113,40 @@
 
 <style>
   .dock { position: fixed; z-index: 800; left: 0; right: 0; bottom: 6px; display: flex; justify-content: center; pointer-events: none; }
-  .shelf { pointer-events: auto; display: flex; align-items: flex-end; gap: 6px; max-width: calc(100vw - 16px); padding: 6px 8px;
-           background: rgba(236,236,240,.78); border-radius: 20px; box-shadow: 0 0 0 .5px rgba(255,255,255,.5) inset, 0 0 0 .5px rgba(0,0,0,.25), 0 10px 30px rgba(0,0,0,.25); }
-  @supports (backdrop-filter: blur(1px)) { .shelf { background: rgba(230,230,236,.5); backdrop-filter: blur(24px) saturate(1.8); } }
+  /* Tahoe : étagère en verre très clair, reflet sur le bord supérieur, grands coins arrondis. */
+  .shelf { pointer-events: auto; display: flex; align-items: flex-end; gap: 6px; max-width: calc(100vw - 16px); padding: 7px 9px;
+           background: rgba(236,238,244,.8); border-radius: 28px;
+           box-shadow: inset 0 1px 1px rgba(255,255,255,.75), inset 0 -1px 1px rgba(255,255,255,.2), inset 0 0 0 .5px rgba(255,255,255,.5),
+                       0 0 0 .5px rgba(0,0,0,.14), 0 14px 40px rgba(0,0,0,.25); }
+  @supports (backdrop-filter: blur(1px)) { .shelf { background: rgba(255,255,255,.22); backdrop-filter: blur(18px) saturate(2) brightness(1.08); } }
   .it { position: relative; flex: none; width: 52px; height: 52px; padding: 0; border: 0; background: transparent; cursor: default;
         transform: scale(var(--s)); transform-origin: 50% 100%; transition: transform .09s ease-out; }
   .it.mini { width: 46px; height: 46px; }
   .it.drop { box-shadow: -3px 0 0 var(--accent); }
   .it:active :global(.ai) { filter: brightness(.8); }
   .it:focus-visible { outline-offset: 2px; }
-  .sep { align-self: stretch; width: 1px; margin: 4px 3px; background: rgba(0,0,0,.2); }
-  .run { position: absolute; left: 50%; bottom: -5px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: rgba(0,0,0,.65); }
+  .sep { align-self: stretch; width: 1px; margin: 6px 4px; background: rgba(255,255,255,.45); box-shadow: 1px 0 0 rgba(0,0,0,.08); }
+  .run { position: absolute; left: 50%; bottom: -6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: rgba(255,255,255,.95);
+         box-shadow: 0 0 2px rgba(0,0,0,.4); }
   .badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #ff3b30; color: #fff;
            font-size: 11px; line-height: 18px; text-align: center; box-shadow: 0 0 0 1.5px rgba(255,255,255,.8); }
-  .tip { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%) scale(calc(1 / var(--s))); transform-origin: 50% 100%;
-         padding: 3px 10px; border-radius: 6px; background: rgba(60,60,64,.92); color: #fff; font-size: 12.5px; white-space: nowrap; pointer-events: none; }
+  .tip { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%) scale(calc(1 / var(--s))); transform-origin: 50% 100%;
+         padding: 4px 12px; border-radius: 999px; background: rgba(246,246,248,.95); color: var(--text); font-size: 12.5px; white-space: nowrap; pointer-events: none;
+         box-shadow: var(--glass-rim), 0 4px 14px rgba(0,0,0,.18); }
+  @supports (backdrop-filter: blur(1px)) { .tip { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   .lp { width: 52px; height: 52px; border-radius: 23%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 9px;
-        background: #e9e9ee; box-shadow: 0 2px 5px rgba(0,0,0,.28), inset 0 0 0 .5px rgba(0,0,0,.12); }
+        background: rgba(255,255,255,.85); box-shadow: 0 2px 5px rgba(0,0,0,.22), inset 0 1px 0 #fff, inset 0 0 0 .5px rgba(0,0,0,.1); }
   .lp i { border-radius: 3px; background: #8e8e93; }
   .lp i:nth-child(3n+1) { background: #2f7de1; } .lp i:nth-child(4) { background: #28c840; } .lp i:nth-child(8) { background: #ff9f0a; } .lp i:nth-child(2) { background: #ff5f57; }
 
   .catch { position: fixed; inset: 0; z-index: 880; }
-  .cmenu { position: fixed; z-index: 890; bottom: 92px; width: 200px; padding: 5px; display: flex; flex-direction: column;
-           background: rgba(250,250,250,.97); border-radius: 8px; box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 10px 30px rgba(0,0,0,.25); }
-  @supports (backdrop-filter: blur(1px)) { .cmenu { background: rgba(246,246,246,.82); backdrop-filter: blur(30px) saturate(1.8); } }
+  .cmenu { position: fixed; z-index: 890; bottom: 96px; width: 210px; padding: 6px; display: flex; flex-direction: column;
+           background: var(--glass-solid); border-radius: var(--radius-pop); box-shadow: var(--glass-rim), var(--glass-lift); }
+  @supports (backdrop-filter: blur(1px)) { .cmenu { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   .cmenu p { margin: 0; padding: 3px 10px 4px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cmenu button { height: 22px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: default; }
+  .cmenu button { height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-item); background: transparent; text-align: left; cursor: default; }
   .cmenu button:hover:not(:disabled), .cmenu button:focus-visible { background: var(--accent); color: #fff; outline: 0; }
   .cmenu button:disabled { color: #b0b0b5; }
-  hr { border: 0; border-top: .5px solid rgba(0,0,0,.15); margin: 5px 8px; }
+  hr { border: 0; border-top: .5px solid rgba(0,0,0,.12); margin: 5px 10px; }
   @media (prefers-reduced-motion: reduce) { .it { transition: none; } }
 </style>

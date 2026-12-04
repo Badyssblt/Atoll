@@ -144,17 +144,19 @@
   .home ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px 4px; }
   .home button { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; }
   .home span { color: #fff; font-size: 11.5px; text-align: center; text-shadow: 0 1px 3px rgba(0,0,0,.55); }
-  .recent { margin-top: 36px; padding: 12px; border-radius: 22px; background: rgba(255,255,255,.22); }
+  .recent { margin-top: 36px; padding: 14px; border-radius: 28px; background: rgba(255,255,255,.18); box-shadow: inset 0 1px 1px rgba(255,255,255,.5), inset 0 0 0 .5px rgba(255,255,255,.35); }
+  @supports (backdrop-filter: blur(1px)) { .recent { backdrop-filter: blur(18px) saturate(1.8); } }
   .recent h2 { margin: 0 0 12px 4px; font-size: 13px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
-  .mapp { position: fixed; top: 34px; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--win); border-radius: 18px 18px 0 0;
+  .mapp { position: fixed; top: 34px; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--win); border-radius: 28px 28px 0 0;
           box-shadow: 0 -4px 24px rgba(0,0,0,.3); overflow: hidden; }
-  .mtitle { flex: none; height: 48px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 6px; background: var(--chrome); border-bottom: .5px solid var(--frame); }
+  .mtitle { flex: none; height: 52px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 8px; background: var(--win); }
   .mtitle b { max-width: 55vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
   .back { justify-self: start; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--accent); font-size: 17px; }
   .mbody { flex: 1; min-height: 0; padding-bottom: 22px; }
   .mdock { position: fixed; left: 10px; right: 10px; bottom: 22px; height: 84px; display: flex; justify-content: space-around; align-items: center; padding: 0 8px;
-           border-radius: 30px; background: rgba(255,255,255,.35); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.5); z-index: 5; }
-  @supports (backdrop-filter: blur(1px)) { .mdock { backdrop-filter: blur(24px) saturate(1.6); } }
+           border-radius: 36px; background: rgba(236,238,244,.8); z-index: 5;
+           box-shadow: inset 0 1px 1px rgba(255,255,255,.75), inset 0 0 0 .5px rgba(255,255,255,.5), 0 0 0 .5px rgba(0,0,0,.12), 0 14px 40px rgba(0,0,0,.22); }
+  @supports (backdrop-filter: blur(1px)) { .mdock { background: rgba(255,255,255,.22); backdrop-filter: blur(18px) saturate(2) brightness(1.08); } }
   .mdock button { border: 0; background: transparent; padding: 0; }
   .indicator { position: fixed; z-index: 20; left: 50%; bottom: 6px; width: 134px; height: 5px; margin-left: -67px; padding: 0; border: 0; border-radius: 3px; background: rgba(0,0,0,.75); }
   .indicator::after { content: ''; position: absolute; inset: -14px -10px; }

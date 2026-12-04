@@ -168,9 +168,9 @@
   .grow { flex: 1; }
   .toolbar .field { width: 220px; }
   .split { flex: 1; min-height: 0; display: flex; }
-  .places { width: 160px; flex: none; padding: 8px 6px; background: var(--side-solid); border-right: .5px solid var(--frame); overflow-y: auto; }
+  .places { width: 160px; flex: none; padding: 8px 6px; margin: 0 0 8px 8px; border-radius: 16px; background: var(--side-solid); box-shadow: var(--glass-rim); overflow-y: auto; }
   .places button { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 8px;
-                   border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: default; }
+                   border: 1px solid transparent; border-radius: var(--radius-item); background: transparent; cursor: default; }
   .places button:hover { background: rgba(0,0,0,.05); }
   .places button.on { background: rgba(0,0,0,.1); border-color: transparent; }
   .places small { color: var(--muted); }

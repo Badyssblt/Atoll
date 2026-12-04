@@ -29,12 +29,13 @@
 </dialog>
 
 <style>
-  dialog { border: 0; padding: 0; border-radius: 14px; width: min(272px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text);
-           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
-  dialog::backdrop { background: rgba(0,0,0,.18); }
-  .msg { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 20px 20px 6px; gap: 4px; }
+  dialog { border: 0; padding: 0; border-radius: var(--radius-panel); width: min(280px, calc(100vw - 24px)); background: var(--glass-solid); color: var(--text);
+           box-shadow: var(--glass-rim), 0 30px 70px rgba(0,0,0,.35); }
+  @supports (backdrop-filter: blur(1px)) { dialog { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
+  dialog::backdrop { background: rgba(0,0,0,.15); }
+  .msg { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 22px 22px 6px; gap: 4px; }
   p { margin: 0; line-height: 1.35; }
   .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  footer { display: flex; gap: 8px; padding: 12px 20px 18px; }
-  footer .btn { flex: 1; height: 28px; }
+  footer { display: flex; gap: 8px; padding: 14px 18px 18px; }
+  footer .btn { flex: 1; height: 32px; }
 </style>

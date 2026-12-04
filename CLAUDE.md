@@ -25,8 +25,10 @@ Joignable uniquement par Tailscale.
 - **Progression** : lecture seule d'abord, actions ensuite, phase par phase (ROADMAP.md).
 - **Git** : tests verts avant chaque commit.
   Pied de commit : `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
-- **Design** : accent `#2f7de1`, police Inter, pas de dégradés ni de verre, sauf exceptions acceptées :
-  fond d'écran, icônes, barre de menus / Dock / menus translucides façon macOS.
+- **Design** : façon macOS Tahoe (« Liquid Glass »), accent `#2f7de1`, police Inter. Le verre (variables `--glass-*` d'`app.css`)
+  est réservé aux couches qui flottent sur le contenu : barre de menus, Dock, menus, barres latérales, commandes de barre d'outils,
+  panneaux, dialogues, notifications ; toujours avec un fond de secours opaque. Le contenu reste opaque. Contrôles en capsule,
+  rayons concentriques (`--radius`, `--radius-panel`, `--radius-card`…). Dégradés : fond d'écran et voile de la barre de menus seulement.
 - **Langue** : textes d'interface, messages d'erreur, commentaires et docs en français.
 
 ## Commandes utiles (depuis la racine du dépôt)

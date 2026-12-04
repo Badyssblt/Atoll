@@ -972,7 +972,7 @@
   .crumbs button:hover { background: var(--accent-soft); }
   .crumbs .cur { font-weight: 600; }
   .split { flex: 1; min-height: 0; display: flex; }
-  .places { width: 210px; flex: none; padding: 8px 6px; background: var(--side-solid); border-right: .5px solid var(--frame); overflow: auto; }
+  .places { width: 210px; flex: none; padding: 8px 6px; margin: 0 0 8px 8px; border-radius: 16px; background: var(--side-solid); box-shadow: var(--glass-rim); overflow: auto; }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .tn { display: flex; align-items: center; min-width: max-content; border-radius: 6px; }
   .tn:hover { background: rgba(0,0,0,.05); }

@@ -185,7 +185,7 @@
 
 <style>
   .split { flex: 1; min-height: 0; display: flex; }
-  .list { width: 290px; flex: none; overflow-y: auto; padding: 8px 6px; background: var(--side-solid); border-right: .5px solid var(--frame); }
+  .list { width: 290px; flex: none; overflow-y: auto; padding: 8px 6px; margin: 0 0 8px 8px; border-radius: 16px; background: var(--side-solid); box-shadow: var(--glass-rim); }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .item { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 7px 8px; margin-bottom: 2px; border: 1px solid transparent;
           border-radius: 6px; background: transparent; text-align: left; cursor: default; }

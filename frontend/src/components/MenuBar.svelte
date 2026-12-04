@@ -169,29 +169,31 @@
 {/if}
 
 <style>
-  .bar { position: fixed; z-index: 900; top: 0; left: 0; right: 0; height: 26px; display: flex; align-items: center; gap: 0; padding: 0 8px;
-         background: rgba(246,246,246,.92); border-bottom: .5px solid rgba(0,0,0,.18); color: #1d1d1f; font-size: 13px; user-select: none; }
-  @supports (backdrop-filter: blur(1px)) { .bar { background: rgba(246,246,246,.72); backdrop-filter: blur(30px) saturate(1.8); } }
+  /* Tahoe : barre de menus sans fond, posée sur le fond d'écran ; texte clair avec une ombre légère pour rester lisible. */
+  .bar { position: fixed; z-index: 900; top: 0; left: 0; right: 0; height: 26px; display: flex; align-items: center; gap: 0; padding: 0 10px;
+         background: linear-gradient(rgba(0,0,0,.22), rgba(0,0,0,0)); color: #fff; font-size: 13px; user-select: none;
+         text-shadow: 0 .5px 2px rgba(0,0,0,.35); }
   .m { position: relative; }
-  .t { height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent;
-       white-space: nowrap; cursor: default; }
-  button.t:hover, .t.on { background: rgba(0,0,0,.1); }
+  .t { height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent;
+       white-space: nowrap; cursor: default; transition: background .12s; }
+  button.t:hover, .t.on { background: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 .5px rgba(255,255,255,.25); }
   .logo { padding: 0 11px; }
   .name { font-weight: 700; }
   .plain { padding: 0 6px; }
   .grow { flex: 1; }
-  .ask { color: #a1450a; font-weight: 600; }
-  .user { color: var(--muted); }
-  .user.admin { color: #1d5fae; font-weight: 600; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .ask { color: #ffd28a; font-weight: 600; }
+  .user { color: rgba(255,255,255,.85); }
+  .user.admin { color: #fff; font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 1.5px rgba(255,255,255,.5); }
   .dot.bad { background: var(--bad); }
   .clock { font-variant-numeric: tabular-nums; }
 
   .catch { position: fixed; inset: 0; z-index: 890; }
-  .menu { position: absolute; z-index: 910; top: 24px; left: 0; min-width: 230px; padding: 5px; display: flex; flex-direction: column;
-          background: rgba(250,250,250,.97); border-radius: 8px; box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 10px 30px rgba(0,0,0,.22); }
-  @supports (backdrop-filter: blur(1px)) { .menu { background: rgba(246,246,246,.82); backdrop-filter: blur(30px) saturate(1.8); } }
-  .menu button { display: flex; align-items: center; height: 22px; padding: 0 10px; border: 0; border-radius: 4px; background: transparent;
+  .menu { position: absolute; z-index: 910; top: 26px; left: 0; min-width: 240px; padding: 6px; display: flex; flex-direction: column;
+          background: var(--glass-solid); color: var(--text); text-shadow: none; border-radius: var(--radius-pop);
+          box-shadow: var(--glass-rim), var(--glass-lift); }
+  @supports (backdrop-filter: blur(1px)) { .menu { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
+  .menu button { display: flex; align-items: center; height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-item); background: transparent;
                  text-align: left; white-space: nowrap; cursor: default; }
   .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--accent); color: #fff; outline: 0; }
   .menu button:disabled { color: #b0b0b5; }
@@ -200,17 +202,17 @@
   .check { width: 16px; flex: none; }
   .info { margin: 0; padding: 4px 10px; max-width: 280px; color: var(--muted); font-size: 12px; line-height: 1.4; }
   .info b { color: var(--text); font-size: 13px; }
-  hr { border: 0; border-top: .5px solid rgba(0,0,0,.15); margin: 5px 8px; }
+  hr { border: 0; border-top: .5px solid rgba(0,0,0,.12); margin: 5px 10px; }
 
   .center { position: fixed; z-index: 895; top: 32px; right: 8px; bottom: 8px; width: 344px; display: flex; flex-direction: column; gap: 10px;
-            overflow: hidden auto; padding: 2px; }
-  .widget { flex: none; padding: 12px 14px; background: rgba(250,250,250,.96); border-radius: 18px; box-shadow: 0 0 0 .5px rgba(0,0,0,.2), 0 8px 24px rgba(0,0,0,.18); }
-  @supports (backdrop-filter: blur(1px)) { .widget { background: rgba(246,246,246,.8); backdrop-filter: blur(30px) saturate(1.8); } }
+            overflow: hidden auto; padding: 2px; color: var(--text); text-shadow: none; }
+  .widget { flex: none; padding: 14px 16px; background: var(--glass-solid); border-radius: var(--radius-panel); box-shadow: var(--glass-rim), var(--glass-lift); }
+  @supports (backdrop-filter: blur(1px)) { .widget { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   h3 { margin: 0 0 8px; font-size: 13px; }
   .h3row { display: flex; align-items: center; justify-content: space-between; }
   .h3row h3 { margin: 0; }
   .status, .hist { list-style: none; margin: 0; padding: 0; }
-  .status li, .hist li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: .5px solid rgba(0,0,0,.1); }
+  .status li, .hist li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: .5px solid rgba(0,0,0,.08); }
   .status li:first-child { border-top: 0; }
   .status small, time { color: var(--muted); font-size: 12px; white-space: nowrap; }
   .hist { margin-top: 6px; }

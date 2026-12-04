@@ -48,16 +48,17 @@
 </dialog>
 
 <style>
-  dialog { border: 0; padding: 0; border-radius: 14px; width: min(320px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text);
-           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
-  dialog::backdrop { background: rgba(0,0,0,.2); }
-  form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 22px 24px 20px; }
+  dialog { border: 0; padding: 0; border-radius: var(--radius-panel); width: min(320px, calc(100vw - 24px)); background: var(--glass-solid); color: var(--text);
+           box-shadow: var(--glass-rim), 0 30px 70px rgba(0,0,0,.35); }
+  @supports (backdrop-filter: blur(1px)) { dialog { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
+  dialog::backdrop { background: rgba(0,0,0,.18); }
+  form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 24px 24px 20px; }
   svg { align-self: center; }
   h2 { margin: 0; text-align: center; font-size: 15px; }
   .sub { margin: -4px 0 4px; text-align: center; font-size: 12px; color: var(--muted); line-height: 1.4; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-  label .field { height: 28px; color: var(--text); font-size: 13px; }
+  label .field { height: 32px; color: var(--text); font-size: 13px; }
   .err { margin: 0; color: #d1343b; font-size: 12px; }
   .row { display: flex; gap: 8px; margin-top: 4px; }
-  .row .btn { flex: 1; height: 28px; }
+  .row .btn { flex: 1; height: 32px; }
 </style>
