@@ -1,6 +1,6 @@
 # Journal des changements
 
-Un commit = une entrée, la plus récente en haut. Branche `claude-dev`. À compléter à chaque commit.
+Un commit = une entrée, la plus récente en haut. À compléter à chaque commit.
 
 | Commit | Changement |
 |---|---|

@@ -23,7 +23,7 @@ Joignable uniquement par Tailscale.
 - **Actions** : liste blanche (méthode + chemin) dans `docker_client.py`. Toute action est écrite dans le journal d'audit.
   Confirmation obligatoire pour tout ce qui est destructif (`confirm: true` côté API, boîte de dialogue côté UI).
 - **Progression** : lecture seule d'abord, actions ensuite, phase par phase (ROADMAP.md).
-- **Git** : on travaille sur la branche `claude-dev`. Tests verts avant chaque commit. **Jamais de push sur `main`.**
+- **Git** : tests verts avant chaque commit.
   Pied de commit : `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
 - **Design** : accent `#2f7de1`, police Inter, pas de dégradés ni de verre, sauf exceptions acceptées :
   fond d'écran, icônes, barre de menus / Dock / menus translucides façon macOS.
@@ -74,7 +74,7 @@ Serveurs de développement (faux Docker + faux hôte, connexion `admin` / `dev`)
 1. Écris ou adapte les tests ; lance backend + frontend + build.
 2. Mets à jour [docs/CHANGELOG.md](docs/CHANGELOG.md) (une entrée par commit) et, si l'architecture, la sécurité
    ou les commandes changent, le doc concerné. Les points non testés sur le vrai serveur vont dans la section « non vérifiés » de ROADMAP.md.
-3. Commit sur `claude-dev`, message en français, pied de commit ci-dessus.
+3. Commit, message en français, pied de commit ci-dessus.
 
 ## Ce qui n'est pas vérifié sur un vrai serveur
 

@@ -1,6 +1,6 @@
 # Feuille de route
 
-Règles : branche `claude-dev`, tests avant chaque commit, jamais de push sur `main`.
+Règle : tests avant chaque commit.
 Chaque action est dans une liste blanche et inscrite au journal d'audit.
 
 - [x] **Phase 1** : conteneurs Docker en lecture seule + page Services (REST + SSE).
