@@ -133,7 +133,7 @@
 
       {#if selected && meta}
         <section class="conv" aria-label="Conversation">
-          <div class="toolbar">
+          <div class="toolbar" data-drag>
             <button class="tool back" onclick={close} aria-label="Retour aux sessions">
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
             <span class="where"><b>{meta.title}</b><small>{meta.cwd}{meta.branch ? ` sur ${meta.branch}` : ''}</small></span>
@@ -185,7 +185,7 @@
 
 <style>
   .split { flex: 1; min-height: 0; display: flex; }
-  .list { width: 290px; flex: none; overflow-y: auto; padding: 8px 6px; margin: 0 0 8px 8px; border-radius: 16px; background: var(--side-solid); box-shadow: var(--glass-rim); }
+  .list { width: 290px; flex: none; overflow-y: auto; padding: 48px 6px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .item { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 7px 8px; margin-bottom: 2px; border: 1px solid transparent;
           border-radius: 6px; background: transparent; text-align: left; cursor: default; }
@@ -227,4 +227,5 @@
     .split.detail .list { display: none; } .split.detail .conv { display: flex; }
     .back { display: inline-flex; } .where small { display: none; }
   }
+  .app > .hint { padding-top: 60px; } /* sous les feux de la fenêtre unifiée */
 </style>

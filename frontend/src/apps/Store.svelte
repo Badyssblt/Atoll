@@ -58,18 +58,6 @@
 {/snippet}
 
 <div class="app">
-  <div class="toolbar">
-    <button class="tool" onclick={() => s.refresh()}><Icon name="restart" size={14} />Actualiser</button>
-    <span class="grow"></span>
-    <input class="field" type="search" bind:value={query} placeholder="Rechercher une app…" aria-label="Rechercher une app">
-  </div>
-  {#if s.error}<div class="banner" role="alert">{s.error}</div>{/if}
-  {#if s.loaded && !s.enabled}
-    <div class="banner" role="status">
-      {store.readOnly ? 'Mode lecture seule : installation désactivée.' : "Installation désactivée : définis STORE_DATA_ROOT et STORE_BIND_IP (voir le README)."}
-    </div>
-  {/if}
-
   <div class="split">
     <nav class="places" aria-label="Catégories">
       {#each cats as c}
@@ -77,6 +65,20 @@
       {/each}
     </nav>
 
+    <div class="main">
+    <div class="toolbar" data-drag>
+      <button class="tool" onclick={() => s.refresh()}><Icon name="restart" size={14} />Actualiser</button>
+      <span class="grow"></span>
+      <input class="field" type="search" bind:value={query} placeholder="Rechercher une app…" aria-label="Rechercher une app">
+    </div>
+    {#if s.error}<div class="banner" role="alert">{s.error}</div>{/if}
+    {#if s.loaded && !s.enabled}
+      <div class="banner" role="status">
+        {store.readOnly ? 'Mode lecture seule : installation désactivée.' : "Installation désactivée : définis STORE_DATA_ROOT et STORE_BIND_IP (voir le README)."}
+      </div>
+    {/if}
+
+    <div class="cols">
     <ul class="list view" aria-label="Apps">
       {#each list as a (a.id)}
         {@const state = stateOf(a)}
@@ -151,6 +153,8 @@
         {/if}
       {/if}
     </section>
+    </div>
+    </div>
   </div>
 </div>
 
@@ -168,7 +172,7 @@
   .grow { flex: 1; }
   .toolbar .field { width: 220px; }
   .split { flex: 1; min-height: 0; display: flex; }
-  .places { width: 160px; flex: none; padding: 8px 6px; margin: 0 0 8px 8px; border-radius: 16px; background: var(--side-solid); box-shadow: var(--glass-rim); overflow-y: auto; }
+  .places { width: 180px; flex: none; padding: 48px 6px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); overflow-y: auto; }
   .places button { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 8px;
                    border: 1px solid transparent; border-radius: var(--radius-item); background: transparent; cursor: default; }
   .places button:hover { background: rgba(0,0,0,.05); }
@@ -219,4 +223,6 @@
     .detail { width: auto; border-top: 1px solid var(--line); flex: none; }
     .toolbar .field { flex: 1; width: auto; }
   }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .cols { flex: 1; min-height: 0; display: flex; }
 </style>

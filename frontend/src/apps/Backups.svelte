@@ -131,7 +131,7 @@
   <section class="main">
     {#if error}<div class="banner" role="alert">{error}</div>{/if}
     {#if sel}
-      <header>
+      <header data-drag>
         <div><h2>{sel.name}</h2><p class="sub">{describeSchedule(sel.schedule)} · garde {sel.keep} archive{sel.keep > 1 ? 's' : ''}</p></div>
         {#if canEdit}
           <div class="acts">
@@ -231,7 +231,7 @@
 
 <style>
   .bk { display: flex; flex-direction: row; height: 100%; min-height: 0; background: var(--view); position: relative; }
-  .side { width: 220px; flex: none; margin: 0 0 8px 8px; border-radius: 16px; background: var(--side-solid); box-shadow: var(--glass-rim); padding: 10px 8px; overflow: auto; }
+  .side { width: 220px; flex: none; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); padding: 48px 8px 10px; overflow: auto; }
   .head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; }
   .head h3, h3 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   .tool { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; }

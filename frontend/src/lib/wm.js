@@ -8,13 +8,13 @@ export const MIN_H = 220
 
 export const APPS = {
   accueil: { title: 'Accueil', icon: 'home', tint: '#e0653a', about: "Vue d'ensemble : ce qui va bien et ce qui demande de l'attention", w: 860, h: 580 },
-  services: { title: 'Services', icon: 'layers', tint: '#2f7de1', about: 'Conteneurs Docker : état, démarrage, journaux', w: 900, h: 580 },
+  services: { title: 'Services', icon: 'layers', tint: '#2f7de1', about: 'Conteneurs Docker : état, démarrage, journaux', w: 920, h: 580, unified: true },
   moniteur: { title: "Moniteur d'activité", short: 'Moniteur', icon: 'pulse', tint: '#1d9a5b', about: 'Processeur, mémoire, GPU, températures, disques', w: 860, h: 600 },
-  fichiers: { title: 'Fichiers', icon: 'folder', tint: '#3d8fd9', about: 'Dossier partagé du serveur', w: 820, h: 540 },
-  sauvegardes: { title: 'Sauvegardes', icon: 'box', tint: '#1d9a5b', about: 'Archives planifiées du dossier partagé, restauration', w: 900, h: 560 },
+  fichiers: { title: 'Fichiers', icon: 'folder', tint: '#3d8fd9', about: 'Dossier partagé du serveur', w: 860, h: 560, unified: true },
+  sauvegardes: { title: 'Sauvegardes', icon: 'box', tint: '#1d9a5b', about: 'Archives planifiées du dossier partagé, restauration', w: 900, h: 560, unified: true },
   terminal: { title: 'Terminal', icon: 'terminal', tint: '#31363b', about: 'Sessions tmux du serveur', w: 820, h: 520 },
-  claude: { title: 'Claude Code', short: 'Claude', icon: 'chat', tint: '#c25a12', about: 'Sessions en direct et demandes de permission', w: 980, h: 620 },
-  store: { title: "Centre d'apps", icon: 'store', tint: '#16a085', about: 'Installer des apps choisies pour le serveur', w: 940, h: 600 },
+  claude: { title: 'Claude Code', short: 'Claude', icon: 'chat', tint: '#c25a12', about: 'Sessions en direct et demandes de permission', w: 980, h: 620, unified: true },
+  store: { title: "Centre d'apps", icon: 'store', tint: '#16a085', about: 'Installer des apps choisies pour le serveur', w: 940, h: 600, unified: true },
   reglages: { title: 'Réglages', icon: 'shield', tint: '#6f7885', about: 'Compte, fuseau horaire, corbeille, Claude Code, état du serveur', w: 760, h: 560 },
   logs: { title: 'Journaux', icon: 'logs', tint: '#5d656d', w: 720, h: 460, hidden: true },
   webapp: { title: 'App', icon: 'store', tint: '#16a085', w: 1040, h: 660, hidden: true },

@@ -57,6 +57,11 @@
     drag = null
     wm.save()
   }
+  // Fenêtre unifiée (Tahoe) : pas de barre de titre, on déplace la fenêtre par les zones marquées data-drag (barre d'outils).
+  const INTERACTIVE = 'button, input, select, textarea, a, [role=tree], [contenteditable]'
+  const dragZone = (e) => app.unified && e.target.closest('[data-drag]') && !e.target.closest(INTERACTIVE)
+  const bodyDown = (e) => { if (dragZone(e)) start(e, 'move') }
+  const bodyDbl = (e) => { if (dragZone(e)) wm.toggleMax(win.id) }
   const keys = (e) => {
     const mod = e.metaKey || e.ctrlKey
     if ((e.altKey && e.key === 'F4') || (mod && e.key.toLowerCase() === 'w' && e.shiftKey)) { e.preventDefault(); wm.close(win.id) }
@@ -69,7 +74,7 @@
      style:--th="{TITLE_H}px" style:--mh="{MENU_H}px" style:--dh="{DOCK_H}px"
      onpointerdown={() => !active && wm.focus(win.id)} onkeydown={keys}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <header class="title" onpointerdown={(e) => start(e, 'move')} onpointermove={move} onpointerup={end}
+  <header class="title" class:over={app.unified} onpointerdown={(e) => start(e, 'move')} onpointermove={move} onpointerup={end}
           ondblclick={(e) => !e.target.closest('button') && wm.toggleMax(win.id)}>
     <span class="lights">
       <button class="l close" onclick={() => wm.close(win.id)} aria-label="Fermer" title="Fermer">
@@ -82,9 +87,10 @@
         <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 2.6h4.4V7zM7 7.4H2.6V3z" class="fill"/></svg>
       </button>
     </span>
-    <span class="label">{label}</span>
+    {#if !app.unified}<span class="label">{label}</span>{/if}
   </header>
-  <div class="body">{@render children()}</div>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="body" class:full={app.unified} onpointerdown={bodyDown} onpointermove={move} onpointerup={end} ondblclick={bodyDbl}>{@render children()}</div>
   {#if !win.max}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="rz e" onpointerdown={(e) => start(e, 'e')} onpointermove={move} onpointerup={end}></div>
@@ -121,6 +127,9 @@
            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
   .win:not(.active) .label { color: #a8a8ad; }
   .body { flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 var(--radius) var(--radius); }
+  .body.full { border-radius: var(--radius); }
+  /* Unifiée : les feux flottent en haut à gauche, dans la barre latérale de l'app (décalée de 8 px du bord). */
+  .title.over { position: absolute; z-index: 2; top: 8px; left: 8px; height: 44px; padding: 0 12px; background: transparent; border-radius: 0; }
   .rz { position: absolute; touch-action: none; }
   .rz.e { top: var(--th); right: -4px; bottom: 10px; width: 8px; cursor: ew-resize; }
   .rz.s { left: 10px; right: 10px; bottom: -4px; height: 8px; cursor: ns-resize; }

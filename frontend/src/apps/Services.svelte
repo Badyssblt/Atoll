@@ -32,29 +32,6 @@
 </script>
 
 <div class="app">
-  <div class="toolbar">
-    <button class="tool" disabled={!can(sel) || on(sel)} onclick={() => store.run(sel.name, 'start')} title={sel ? why(sel) : 'Sélectionne un service'}>
-      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 2.5v9l8-4.5z" fill="#27ae60"/></svg>Démarrer</button>
-    <button class="tool" disabled={!can(sel) || !on(sel)} onclick={() => onask(sel, 'stop')} title={sel ? why(sel) : 'Sélectionne un service'}>
-      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1" fill="#da4453"/></svg>Arrêter</button>
-    <button class="tool" disabled={!can(sel) || !on(sel)} onclick={() => onask(sel, 'restart')} title={sel ? why(sel) : 'Sélectionne un service'}>
-      <Icon name="restart" size={14} />Redémarrer</button>
-    <span class="sep"></span>
-    <button class="tool" disabled={!sel} onclick={() => logs(sel)}><Icon name="logs" size={14} />Journaux</button>
-    <span class="grow"></span>
-    <select class="field mgroup" bind:value={group} aria-label="Groupe">
-      {#each groups as g}<option value={g}>{g} ({count(g)})</option>{/each}
-    </select>
-    <input class="field search" type="search" bind:value={query} placeholder="Filtrer…" aria-label="Filtrer les services">
-  </div>
-
-  {#if store.error}
-    <div class="banner" role="alert">
-      {store.error === 'docker_unreachable' ? 'Docker ne répond pas (docker-socket-proxy injoignable).' : "Le serveur homelab-ui ne répond pas."}
-      {#if store.services.length}Les valeurs affichées sont celles du dernier relevé réussi.{/if}
-    </div>
-  {/if}
-
   <div class="split">
     <nav class="places" aria-label="Groupes">
       <h3>Groupes</h3>
@@ -64,6 +41,30 @@
         </button>
       {/each}
     </nav>
+
+    <div class="main">
+    <div class="toolbar" data-drag>
+      <button class="tool" disabled={!can(sel) || on(sel)} onclick={() => store.run(sel.name, 'start')} title={sel ? why(sel) : 'Sélectionne un service'}>
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 2.5v9l8-4.5z" fill="#27ae60"/></svg>Démarrer</button>
+      <button class="tool" disabled={!can(sel) || !on(sel)} onclick={() => onask(sel, 'stop')} title={sel ? why(sel) : 'Sélectionne un service'}>
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1" fill="#da4453"/></svg>Arrêter</button>
+      <button class="tool" disabled={!can(sel) || !on(sel)} onclick={() => onask(sel, 'restart')} title={sel ? why(sel) : 'Sélectionne un service'}>
+        <Icon name="restart" size={14} />Redémarrer</button>
+      <span class="sep"></span>
+      <button class="tool" disabled={!sel} onclick={() => logs(sel)}><Icon name="logs" size={14} />Journaux</button>
+      <span class="grow"></span>
+      <select class="field mgroup" bind:value={group} aria-label="Groupe">
+        {#each groups as g}<option value={g}>{g} ({count(g)})</option>{/each}
+      </select>
+      <input class="field search" type="search" bind:value={query} placeholder="Filtrer…" aria-label="Filtrer les services">
+    </div>
+
+    {#if store.error}
+      <div class="banner" role="alert">
+        {store.error === 'docker_unreachable' ? 'Docker ne répond pas (docker-socket-proxy injoignable).' : "Le serveur homelab-ui ne répond pas."}
+        {#if store.services.length}Les valeurs affichées sont celles du dernier relevé réussi.{/if}
+      </div>
+    {/if}
 
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="view" tabindex="0" onkeydown={keys} role="grid" aria-label="Services" aria-rowcount={shown.length}>
@@ -93,7 +94,6 @@
         </table>
       {/if}
     </div>
-  </div>
 
   <footer class="statusbar">
     {#if t}
@@ -105,6 +105,8 @@
     {/if}
     <span class="state" class:ok={store.live} class:bad={!store.live}>{store.live ? 'En direct' : 'Hors ligne'}</span>
   </footer>
+    </div>
+  </div>
 </div>
 
 <style>
@@ -113,7 +115,7 @@
   .search { width: 200px; }
   .mgroup { display: none; }
   .split { flex: 1; min-height: 0; display: flex; }
-  .places { width: 170px; flex: none; padding: 8px 6px; margin: 0 0 8px 8px; border-radius: 16px; background: var(--side-solid); box-shadow: var(--glass-rim); overflow-y: auto; }
+  .places { width: 190px; flex: none; padding: 48px 6px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); overflow-y: auto; }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .places button { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 8px;
                    border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: left; cursor: default; }
@@ -152,4 +154,5 @@
     th:nth-child(2) { width: 100px; }
     td { height: 52px; }
   }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 </style>

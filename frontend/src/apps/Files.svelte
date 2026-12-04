@@ -600,38 +600,6 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="app" bind:this={root} role="region" aria-label="Fichiers" {ondrop} {ondragover} ondragleave={() => (dragging = false)} onkeydown={winKeys}>
-  <div class="toolbar">
-    <button class="tool" onclick={goBack} disabled={!back.length} aria-label="Précédent" title="Précédent">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
-    <button class="tool" onclick={() => load(data.parent)} disabled={!data || data.parent === null} aria-label="Dossier parent" title="Dossier parent (Ctrl+↑)">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10 8 5.5l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
-    <nav class="crumbs field" aria-label="Emplacement">
-      {#each crumbs(path, data?.root_name) as c, i}
-        {#if i}<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="m3.5 2 3 3-3 3" fill="none" stroke="#8a9095" stroke-width="1.3"/></svg>{/if}
-        <button class:cur={i === crumbs(path, data?.root_name).length - 1} use:dropzone={c.path} onclick={() => load(c.path)}
-                aria-current={i === crumbs(path, data?.root_name).length - 1 ? 'location' : undefined}>{c.name}</button>
-      {/each}
-    </nav>
-    <div class="seg" role="group" aria-label="Présentation">
-      <button class="tool" class:on={view === 'icons'} onclick={() => setView('icons')} aria-pressed={view === 'icons'} aria-label="Par icônes" title="Par icônes (Ctrl+1)">
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>
-      <button class="tool" class:on={view === 'list'} onclick={() => setView('list')} aria-pressed={view === 'list'} aria-label="Par liste" title="Par liste (Ctrl+2)">
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><rect x="2" y="3" width="12" height="2" rx="1"/><rect x="2" y="7" width="12" height="2" rx="1"/><rect x="2" y="11" width="12" height="2" rx="1"/></svg></button>
-    </div>
-    {#if canEdit}
-      <button class="tool" onclick={newFolder} aria-label="Nouveau dossier" title="Nouveau dossier (Ctrl+Maj+N)"><Icon name="folder" size={14} /></button>
-      <button class="tool" onclick={() => picker.click()} aria-label="Envoyer des fichiers" title="Envoyer des fichiers"><Icon name="upload" size={14} /></button>
-      <input bind:this={picker} type="file" multiple hidden onchange={(e) => { send([...e.currentTarget.files]); e.currentTarget.value = '' }}>
-    {/if}
-    <label class="search">
-      <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10 10 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-      <input bind:this={searchEl} bind:value={query} type="search" class="field" placeholder="Rechercher" aria-label="Rechercher dans ce dossier"
-             onkeydown={(e) => { if (e.key === 'Escape') { query = ''; e.currentTarget.blur() } }}>
-    </label>
-  </div>
-
-  {#if error}<div class="banner" role="alert">{error}</div>{/if}
-
   <div class="split">
     <nav class="places" aria-label="Raccourcis">
       <h3>Emplacements</h3>
@@ -649,6 +617,43 @@
         <p class="note">Session invitée.<br><button class="link" onclick={() => (shell.login = true)}>Se connecter</button> pour parcourir tout le disque.</p>
       {/if}
     </nav>
+
+    <div class="main">
+    <div class="toolbar" data-drag>
+      <div class="tgroup">
+      <button class="tool" onclick={goBack} disabled={!back.length} aria-label="Précédent" title="Précédent">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      <button class="tool" onclick={() => load(data.parent)} disabled={!data || data.parent === null} aria-label="Dossier parent" title="Dossier parent (Ctrl+↑)">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10 8 5.5l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      </div>
+      <nav class="crumbs" aria-label="Emplacement">
+        {#each crumbs(path, data?.root_name) as c, i}
+          {#if i}<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="m3.5 2 3 3-3 3" fill="none" stroke="#8a9095" stroke-width="1.3"/></svg>{/if}
+          <button class:cur={i === crumbs(path, data?.root_name).length - 1} use:dropzone={c.path} onclick={() => load(c.path)}
+                  aria-current={i === crumbs(path, data?.root_name).length - 1 ? 'location' : undefined}>{c.name}</button>
+        {/each}
+      </nav>
+      <div class="tgroup" role="group" aria-label="Présentation">
+        <button class="tool" class:on={view === 'icons'} onclick={() => setView('icons')} aria-pressed={view === 'icons'} aria-label="Par icônes" title="Par icônes (Ctrl+1)">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>
+        <button class="tool" class:on={view === 'list'} onclick={() => setView('list')} aria-pressed={view === 'list'} aria-label="Par liste" title="Par liste (Ctrl+2)">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><rect x="2" y="3" width="12" height="2" rx="1"/><rect x="2" y="7" width="12" height="2" rx="1"/><rect x="2" y="11" width="12" height="2" rx="1"/></svg></button>
+      </div>
+      {#if canEdit}
+        <div class="tgroup">
+        <button class="tool" onclick={newFolder} aria-label="Nouveau dossier" title="Nouveau dossier (Ctrl+Maj+N)"><Icon name="folder" size={14} /></button>
+        <button class="tool" onclick={() => picker.click()} aria-label="Envoyer des fichiers" title="Envoyer des fichiers"><Icon name="upload" size={14} /></button>
+        </div>
+        <input bind:this={picker} type="file" multiple hidden onchange={(e) => { send([...e.currentTarget.files]); e.currentTarget.value = '' }}>
+      {/if}
+      <label class="search">
+        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10 10 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input bind:this={searchEl} bind:value={query} type="search" class="field" placeholder="Rechercher" aria-label="Rechercher dans ce dossier"
+               onkeydown={(e) => { if (e.key === 'Escape') { query = ''; e.currentTarget.blur() } }}>
+      </label>
+    </div>
+
+    {#if error}<div class="banner" role="alert">{error}</div>{/if}
 
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div class="view" bind:this={viewEl} tabindex="0" onkeydown={keys} role="grid" aria-label="Contenu du dossier"
@@ -790,7 +795,6 @@
         </table>
       {/if}
     </div>
-  </div>
 
   {#if uploads.length}
     <ul class="ups" aria-label="Envois en cours">
@@ -822,6 +826,8 @@
     {#if data?.scope === 'host'}<span>Disque entier · {session.user}</span>{/if}
     {#if data && !data.writable}<span>Lecture seule</span>{/if}
   </footer>
+    </div>
+  </div>
 
   {#if menu}
     {@const en = menu.entry}
@@ -963,16 +969,16 @@
   .info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12px; }
   .info dt { color: var(--muted); text-align: right; } .info dd { margin: 0; overflow-wrap: anywhere; }
   .grow { flex: 1; }
-  .seg { display: flex; gap: 1px; margin: 0 4px; }
   .search { position: relative; display: flex; align-items: center; flex: none; }
   .search svg { position: absolute; left: 8px; color: var(--muted); pointer-events: none; }
   .search .field { width: 150px; padding-left: 26px; }
-  .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0; padding: 0 2px; overflow: hidden; }
+  .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0; padding: 0 2px; overflow: hidden; height: 32px; }
   .crumbs button { flex: none; border: 0; background: transparent; padding: 2px 6px; border-radius: 3px; cursor: default; }
   .crumbs button:hover { background: var(--accent-soft); }
-  .crumbs .cur { font-weight: 600; }
+  .crumbs .cur { font-weight: 700; font-size: 15px; }
   .split { flex: 1; min-height: 0; display: flex; }
-  .places { width: 210px; flex: none; padding: 8px 6px; margin: 0 0 8px 8px; border-radius: 16px; background: var(--side-solid); box-shadow: var(--glass-rim); overflow: auto; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .places { width: 210px; flex: none; padding: 48px 6px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); overflow: auto; }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .tn { display: flex; align-items: center; min-width: max-content; border-radius: 6px; }
   .tn:hover { background: rgba(0,0,0,.05); }

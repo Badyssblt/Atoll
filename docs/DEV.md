@@ -54,6 +54,9 @@ Arrêter un serveur : `netstat -ano | findstr :8000` puis `taskkill /PID <pid> /
 
 Composant dans `frontend/src/apps/`, entrée dans `lib/wm.js` (`APPS`, `LAUNCHABLE`), cas dans le snippet `body` d'`App.svelte`,
 icône dessinée dans `assets/icons/` + `AppIcon.svelte`. Ajouter un test de `wm.js` si le placement change.
+Fenêtre façon Finder de Tahoe (barre latérale pleine hauteur, feux dedans, barre d'outils dans la ligne de titre) : `unified: true` dans `APPS`,
+puis dans l'app une barre latérale avec `margin: 8px; padding-top: 48px` et une barre d'outils `data-drag` (zone pour déplacer la fenêtre) ;
+regrouper les boutons voisins dans `<div class="tgroup">`. Exemple : `apps/Files.svelte`.
 
 ## Tester l'assistant de première connexion et l'installateur
 

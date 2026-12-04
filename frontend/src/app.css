@@ -86,6 +86,14 @@ select.field { padding-right: 6px; }
 .toolbar .tool { background: var(--glass-solid); box-shadow: var(--glass-rim), 0 1px 4px rgba(0,0,0,.06); }
 .toolbar .tool:hover:not(:disabled) { background: #fff; }
 .toolbar .tool:active:not(:disabled), .toolbar .tool.on { background: rgba(47,125,225,.14); color: var(--accent); }
+/* Barre d'outils unifiée (fenêtres « unified ») : elle est la ligne de titre ; data-drag = zone pour déplacer la fenêtre. */
+.toolbar[data-drag] { height: 52px; padding: 0 10px 0 6px; gap: 8px; }
+/* Groupe de commandes dans une seule capsule de verre (précédent / suivant, présentation…), comme le Finder de Tahoe. */
+.tgroup { flex: none; display: inline-flex; align-items: center; gap: 0; height: 34px; padding: 0 3px; border-radius: 999px;
+          background: var(--glass-solid); box-shadow: var(--glass-rim), 0 1px 4px rgba(0,0,0,.06); }
+.toolbar .tgroup .tool { background: transparent; box-shadow: none; height: 28px; min-width: 32px; }
+.toolbar .tgroup .tool:hover:not(:disabled) { background: rgba(0,0,0,.06); }
+.toolbar .tgroup .tool.on { background: rgba(0,0,0,.08); color: inherit; }
 .statusbar { flex: none; display: flex; align-items: center; gap: 16px; height: 28px; padding: 0 16px; background: var(--win);
              border-top: .5px solid var(--line); color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
 .view { flex: 1; min-height: 0; overflow: auto; background: var(--view); }
