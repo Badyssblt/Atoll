@@ -56,6 +56,7 @@ services:
       # sont visibles dans l'app Fichiers), et IP où publier leurs ports. Vide : installation désactivée.
       STORE_DATA_ROOT: ${STORE_DATA_ROOT:-}
       STORE_BIND_IP: ${TAILSCALE_IP:-}
+      FRAME_OFFSET: "10000"                      # apps ouvertes via le relais frame-proxy (port + 10000) ; "0" : directement
       NTFY_URL: ${NTFY_URL:-}                    # alertes (disque plein, conteneur tombé, sauvegarde échouée) vers ce sujet ntfy ; vide : désactivées
       DISK_ALERT_PERCENT: ${DISK_ALERT_PERCENT:-90}
     ports:
@@ -71,6 +72,23 @@ services:
       # - /mnt/jeu:/host/jeu:ro  # autre disque : l'ajouter aussi dans DISK_PATHS
     mem_limit: 200m
     networks: [internal]
+
+  # Relais d'encadrement : retire X-Frame-Options / frame-ancestors pour afficher les apps installées dans une
+  # fenêtre d'Atoll (app/frame_proxy.py). Réseau de l'hôte : il ouvre ses ports à la demande, sans docker-proxy.
+  # Il n'a ni Docker ni secret : il lit seulement la liste des ports (frames.json) écrite par Atoll.
+  frame-proxy:
+    image: ${ATOLL_IMAGE:-ghcr.io/badyssblt/atoll:latest}
+    restart: unless-stopped
+    command: ["python", "-m", "app.frame_proxy"]
+    network_mode: host
+    environment:
+      APP_UID: ${APP_UID:-1000}
+      STORE_BIND_IP: ${TAILSCALE_IP:-}
+      FRAME_OFFSET: "10000"
+      FRAMES_FILE: /data/frames.json
+    volumes:
+      - homelab-ui-data:/data:ro
+    mem_limit: 100m
 
 volumes:
   homelab-ui-data: {}

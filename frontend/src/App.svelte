@@ -53,7 +53,7 @@
   {:else if win.app === 'store'}<Store />
   {:else if win.app === 'sauvegardes'}<Backups />
   {:else if win.app === 'reglages'}<Settings />
-  {:else if win.app === 'webapp'}<WebApp url={win.props.url} />
+  {:else if win.app === 'webapp'}<WebApp url={win.props.url} href={win.props.href} />
   {:else if win.app === 'apercu'}<Preview path={win.props.path} entry={win.props.entry} />
   {/if}
 {/snippet}

@@ -3,9 +3,11 @@ import { appUrl, embeddable } from './apps.js'
 
 /** Ouvre une app installée dans une fenêtre d'Atoll (nouvel onglet si le navigateur ne permet pas de l'encadrer). */
 export function openApp(a) {
-  const url = appUrl(a)
-  if (embeddable(url)) wm.open('webapp', { url, title: a.name }, `webapp:${a.id}`)
-  else window.open(url, '_blank', 'noopener')
+  const href = appUrl(a)
+  // frame_port : même app via le relais d'encadrement (frame_proxy.py), qui retire X-Frame-Options et frame-ancestors
+  const url = a.frame_port ? `http://${location.hostname}:${a.frame_port}/` : href
+  if (embeddable(url)) wm.open('webapp', { url, href, title: a.name }, `webapp:${a.id}`)
+  else window.open(href, '_blank', 'noopener')
 }
 
 class StoreState {

@@ -39,6 +39,7 @@ class Settings:
     store_data_root: str = ""  # chemin SUR L'HÔTE des données des apps installées ; vide : installation désactivée
     store_bind_ip: str = ""    # IP où publier les ports des apps (l'IP Tailscale) ; vide : installation désactivée
     store_catalog: str = str(Path(__file__).with_name("catalog.json"))
+    frame_offset: int = 0      # relais d'encadrement (frame_proxy.py) : apps ouvertes sur port + décalage ; 0 : désactivé
     ntfy_url: str = ""  # adresse du sujet ntfy (ex. https://ntfy.sh/mon-sujet) ; vide : pas d'alertes
     disk_alert_percent: float = 90.0
 
@@ -72,6 +73,7 @@ class Settings:
             store_data_root=os.getenv("STORE_DATA_ROOT", cls.store_data_root),
             store_bind_ip=os.getenv("STORE_BIND_IP", cls.store_bind_ip),
             store_catalog=os.getenv("STORE_CATALOG", cls.store_catalog),
+            frame_offset=int(os.getenv("FRAME_OFFSET", cls.frame_offset)),
             ntfy_url=os.getenv("NTFY_URL", cls.ntfy_url),
             disk_alert_percent=float(os.getenv("DISK_ALERT_PERCENT", cls.disk_alert_percent)),
             max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", cls.max_upload_mb)),

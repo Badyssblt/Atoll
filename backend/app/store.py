@@ -85,9 +85,12 @@ def container_body(app: dict, ports: dict[int, int], folder: str, data_root: str
 
 
 class AppStore:
-    def __init__(self, docker: DockerClient, catalog: dict[str, dict], data_root: str, bind_ip: str):
+    def __init__(self, docker: DockerClient, catalog: dict[str, dict], data_root: str, bind_ip: str,
+                 frame_offset: int = 0, frames_file: str | None = None):
         self.docker, self.catalog = docker, catalog
         self.data_root, self.bind_ip = data_root, bind_ip
+        # Relais d'encadrement (frame_proxy.py) : il lit frames.json et écoute sur port web + frame_offset.
+        self.frame_offset, self.frames_file, self._frames = frame_offset, frames_file, None
         self.jobs: dict[str, dict] = {}  # id → {state, step, error}
         self._tasks: set[asyncio.Task] = set()
 
@@ -112,13 +115,19 @@ class AppStore:
             inst = mine.get(a["id"])
             ports = [{**p, "suggested": p["default"] if p.get("fixed") else free_port(p["default"], taken)} for p in a["ports"]]
             web = next((p for p in a["ports"] if p.get("web")), None)
+            web_port = inst["ports"][a["ports"].index(web)] if inst and web and len(inst["ports"]) > a["ports"].index(web) else None
+            frame = web_port + self.frame_offset if web_port and self.frame_offset and web_port + self.frame_offset <= 65535 else None
             out.append({
                 "id": a["id"], "name": a["name"], "category": a["category"], "summary": a["summary"],
                 "icon": a.get("icon", "box"), "tint": a.get("tint", "#5d656d"), "image": a["image"], "note": a.get("note", ""),
                 "ports": ports, "volumes": a.get("volumes", []), "installed": inst,
-                "web_port": (inst["ports"][a["ports"].index(web)] if inst and web and len(inst["ports"]) > a["ports"].index(web) else None),
+                "web_port": web_port, "frame_port": frame,
                 "job": self.jobs.get(a["id"]),
             })
+        webs = sorted(o["web_port"] for o in out if o["frame_port"])
+        if self.frames_file and webs != self._frames:
+            Path(self.frames_file).write_text(json.dumps(webs), encoding="utf-8")
+            self._frames = webs
         return out
 
     async def check_install(self, sid: str, ports: dict, folder: str) -> tuple[dict, dict[int, int]]:

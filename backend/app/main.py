@@ -166,7 +166,9 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
     claude = claude or ClaudeSessions(settings.claude_home)
     broker = broker or PermissionBroker()
-    apps = AppStore(docker, load_catalog(settings.store_catalog), settings.store_data_root, settings.store_bind_ip)
+    frames = str(Path(settings.db_path).parent / "frames.json") if settings.frame_offset and settings.db_path != ":memory:" else None
+    apps = AppStore(docker, load_catalog(settings.store_catalog), settings.store_data_root, settings.store_bind_ip,
+                    settings.frame_offset, frames)
     app.state.store = apps
     app.include_router(settings_router(prefs, current_prefs, apply_pref, settings_info, scope, auth, audit, settings.read_only))
     app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh))

@@ -73,6 +73,8 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 
 ## Fichiers de l'administrateur et nouvelles apps : points non vérifiés
 
+- Relais `frame-proxy` : testé à la main contre le vrai Stirling PDF (en-tête retiré, page servie), mais pas encore déployé via compose ni vu dans une fenêtre d'Atoll. Apps à WebSocket non prises en charge par le relais.
+
 - La connexion ne protège **que** les Fichiers. Les actions Docker, le terminal et le centre d'apps restent ouverts à toute personne qui atteint l'app par Tailscale (comportement d'origine) : à étendre aux rôles si besoin.
 - Le disque de l'hôte est monté `:ro` (`/:/host/root:ro`). Pour écrire : `FILES_HOST_WRITE=1` **et** retirer `:ro`. Le conteneur tourne avec `APP_UID` : les droits Linux de cet utilisateur s'appliquent en plus de ceux de l'app.
 - Jamais testé avec un vrai disque Linux, de vrais liens symboliques (test sauté sous Windows) ni un vrai `tailscale serve` (cookie `Secure` déduit de `X-Forwarded-Proto`).

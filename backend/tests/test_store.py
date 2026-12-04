@@ -69,6 +69,15 @@ def test_view_marks_installed_and_suggests_free_ports(mock_docker):
         assert r["enabled"] is True
         assert by["uptime-kuma"]["installed"]["state"] == "running" and by["uptime-kuma"]["web_port"] == 3001
         assert by["jellyfin"]["installed"] is None and by["jellyfin"]["ports"][0]["suggested"] == 8097
+        assert by["uptime-kuma"]["frame_port"] is None  # relais désactivé par défaut
+
+
+def test_view_publishes_frame_ports(mock_docker, tmp_path):
+    listing(mock_docker, [container("b", "uptime-kuma", labels={LABEL: "uptime-kuma"}, ports=[{"PublicPort": 3001}])])
+    with TestClient(app_for(db_path=str(tmp_path / "h.db"), frame_offset=10000)) as c:
+        by = {a["id"]: a for a in c.get("/api/store").json()["apps"]}
+    assert by["uptime-kuma"]["frame_port"] == 13001 and by["jellyfin"]["frame_port"] is None
+    assert json.loads((tmp_path / "frames.json").read_text()) == [3001]
 
 
 async def test_install_pulls_creates_starts_and_audits(mock_docker):
