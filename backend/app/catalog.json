@@ -1041,5 +1041,307 @@
       "WEBUI_PORT": "8080"
     },
     "note": "Le mot de passe temporaire de l'admin est affiché dans les journaux au premier démarrage (app Services, « Apps »)."
+  },
+  {
+    "id": "convertx",
+    "name": "ConvertX",
+    "category": "Outils",
+    "icon": "layers",
+    "tint": "#e8590c",
+    "summary": "Convertit images, vidéos, audio et documents d'un format à l'autre, sans envoyer tes fichiers à un site tiers.",
+    "image": "ghcr.io/c4illin/convertx:latest",
+    "ports": [
+      {
+        "container": 3000,
+        "default": 3410,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/app/data",
+        "sub": "data",
+        "label": "Comptes et fichiers en cours de conversion"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris",
+      "HTTP_ALLOWED": "true"
+    },
+    "note": "Le premier compte créé à la première visite est l'administrateur. HTTP_ALLOWED est activé : Atoll est joint en HTTP sur le réseau Tailscale, sans lui la connexion serait refusée par le navigateur."
+  },
+  {
+    "id": "metube",
+    "name": "MeTube",
+    "category": "Téléchargement",
+    "icon": "download",
+    "tint": "#d63031",
+    "summary": "Télécharge des vidéos et de la musique depuis YouTube et des centaines de sites : tu colles un lien, le fichier arrive dans un dossier.",
+    "image": "ghcr.io/alexta69/metube:latest",
+    "ports": [
+      {
+        "container": 8081,
+        "default": 8082,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/downloads",
+        "sub": "downloads",
+        "label": "Vidéos téléchargées"
+      }
+    ],
+    "env": {
+      "PUID": "0",
+      "PGID": "0",
+      "UID": "0",
+      "GID": "0"
+    },
+    "note": "Le téléchargement de contenus protégés par le droit d'auteur peut être interdit : à toi de vérifier ce que tu as le droit de copier."
+  },
+  {
+    "id": "adguard-home",
+    "name": "AdGuard Home",
+    "category": "Réseau et accès",
+    "icon": "shield",
+    "tint": "#3aa85c",
+    "summary": "Bloque les publicités et les pisteurs pour tous tes appareils, au niveau du DNS.",
+    "image": "adguard/adguardhome:latest",
+    "ports": [
+      {
+        "container": 3000,
+        "default": 3000,
+        "label": "Assistant puis interface web",
+        "web": true
+      },
+      {
+        "container": 53,
+        "default": 53,
+        "label": "DNS",
+        "fixed": true,
+        "udp": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/opt/adguardhome/work",
+        "sub": "work",
+        "label": "Données et statistiques"
+      },
+      {
+        "container": "/opt/adguardhome/conf",
+        "sub": "conf",
+        "label": "Réglages"
+      }
+    ],
+    "note": "Premier lancement : ouvre l'assistant. À l'étape « Interface web d'administration », garde le port 3000 (pas 80) pour que l'interface reste à la même adresse. Le DNS (port 53) n'est publié que sur l'adresse Tailscale du serveur : dans la console Tailscale (DNS), ajoute cette adresse comme serveur DNS pour que tes appareils l'utilisent. Le port 53 est aussi pris par l'app « DNS du tailnet » : l'une ou l'autre, pas les deux. AdGuard sait aussi répondre aux noms de ton domaine Traefik (Filtres › Réécritures DNS)."
+  },
+  {
+    "id": "vikunja",
+    "name": "Vikunja",
+    "category": "Productivité",
+    "icon": "logs",
+    "tint": "#1973ff",
+    "summary": "Tâches et projets : listes, tableaux kanban, calendrier, partage avec d'autres personnes.",
+    "image": "vikunja/vikunja:latest",
+    "ports": [
+      {
+        "container": 3456,
+        "default": 3456,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/app/vikunja/files",
+        "sub": "files",
+        "label": "Pièces jointes"
+      },
+      {
+        "container": "/db",
+        "sub": "db",
+        "label": "Base de données"
+      }
+    ],
+    "env": {
+      "VIKUNJA_DATABASE_TYPE": "sqlite",
+      "VIKUNJA_DATABASE_PATH": "/db/vikunja.db",
+      "VIKUNJA_SERVICE_TIMEZONE": "Europe/Paris"
+    },
+    "note": "Crée ton compte à la première visite. Les liens des e-mails (invitations, rappels) ne fonctionnent que si l'adresse publique est réglée, ce qu'Atoll ne fait pas encore."
+  },
+  {
+    "id": "trilium",
+    "name": "Trilium Notes",
+    "category": "Productivité",
+    "icon": "file",
+    "tint": "#7a5af8",
+    "summary": "Prise de notes en arbre, avec liens entre notes, pièces jointes et recherche puissante (Trilium Next).",
+    "image": "triliumnext/trilium:latest",
+    "ports": [
+      {
+        "container": 8080,
+        "default": 8097,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/home/node/trilium-data",
+        "sub": "data",
+        "label": "Notes et réglages"
+      }
+    ],
+    "note": "À la première visite, choisis un mot de passe : il protège toutes tes notes."
+  },
+  {
+    "id": "drawio",
+    "name": "draw.io",
+    "category": "Outils",
+    "icon": "image",
+    "tint": "#f08705",
+    "summary": "Éditeur de diagrammes (schémas, organigrammes, plans réseau) qui tourne chez toi, sans compte.",
+    "image": "jgraph/drawio:latest",
+    "ports": [
+      {
+        "container": 8080,
+        "default": 8094,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "note": "Aucune donnée n'est gardée sur le serveur : enregistre tes diagrammes sur ton appareil (fichiers .drawio)."
+  },
+  {
+    "id": "gokapi",
+    "name": "Gokapi",
+    "category": "Fichiers",
+    "icon": "upload",
+    "tint": "#00a8a8",
+    "summary": "Partage un fichier par lien temporaire, avec limite de durée et de téléchargements.",
+    "image": "f0rc3/gokapi:latest",
+    "ports": [
+      {
+        "container": 53842,
+        "default": 53842,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/app/data",
+        "sub": "data",
+        "label": "Fichiers partagés"
+      },
+      {
+        "container": "/app/config",
+        "sub": "config",
+        "label": "Réglages"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    },
+    "note": "Premier lancement : un assistant demande l'adresse du serveur et un compte. Les liens générés ne sont joignables que par les appareils du tailnet."
+  },
+  {
+    "id": "komga",
+    "name": "Komga",
+    "category": "Multimédia",
+    "icon": "logs",
+    "tint": "#2b6cb0",
+    "summary": "Bibliothèque de BD, mangas et comics, lisibles dans le navigateur ou dans une appli.",
+    "image": "gotson/komga:latest",
+    "ports": [
+      {
+        "container": 25600,
+        "default": 25600,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/config",
+        "sub": "config",
+        "label": "Base de données et réglages"
+      },
+      {
+        "container": "/data",
+        "sub": "data",
+        "label": "BD et mangas (dépose-les ici)"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    },
+    "note": "Crée le compte administrateur à la première visite, puis ajoute la bibliothèque : le dossier est /data."
+  },
+  {
+    "id": "homebox",
+    "name": "Homebox",
+    "category": "Productivité",
+    "icon": "home",
+    "tint": "#8d5a2b",
+    "summary": "Inventaire de la maison : ce que tu possèdes, où c'est rangé, factures et garanties.",
+    "image": "ghcr.io/sysadminsmedia/homebox:latest",
+    "ports": [
+      {
+        "container": 7745,
+        "default": 7745,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/data",
+        "sub": "data",
+        "label": "Base de données et photos"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    },
+    "note": "Crée ton compte à la première visite."
+  },
+  {
+    "id": "wallos",
+    "name": "Wallos",
+    "category": "Productivité",
+    "icon": "save",
+    "tint": "#2f9e44",
+    "summary": "Suivi de tes abonnements : combien ils coûtent, quand ils se renouvellent, rappels avant le prélèvement.",
+    "image": "bellamy/wallos:latest",
+    "ports": [
+      {
+        "container": 80,
+        "default": 8282,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/var/www/html/db",
+        "sub": "db",
+        "label": "Base de données"
+      },
+      {
+        "container": "/var/www/html/images/uploads/logos",
+        "sub": "logos",
+        "label": "Logos des abonnements"
+      }
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    },
+    "note": "Connecte-toi avec le compte créé à la première visite."
   }
 ]

@@ -46,7 +46,7 @@ Arrêter un serveur : `netstat -ano | findstr :8000` puis `taskkill /PID <pid> /
 
 1. Entrée dans `backend/app/catalog.json` (voir le schéma dans ARCHITECTURE.md). Image Docker précise, ports par défaut, volumes.
 2. Logo : télécharger le SVG officiel (dépôt homarr-labs/dashboard-icons via jsDelivr), le vérifier, l'enregistrer en
-   `frontend/src/assets/icons/logo-<id>.svg`, l'ajouter à `lib/logos.js` et à `LOGOS.md`. Sans logo : icône dessinée `cat-<id>.svg`, sinon tuile colorée.
+   `frontend/src/assets/icons/logo-<id>.svg` (ou `.png` si seul un PNG existe ; `lib/logos.js` prend les deux), le noter dans `LOGOS.md`. Sans logo : icône dessinée `cat-<id>.svg`, sinon tuile colorée.
 3. `pytest backend/tests/test_store.py`, puis build du front.
 4. Noter dans ROADMAP.md que l'image/tag n'est pas vérifiée sur un vrai serveur.
 

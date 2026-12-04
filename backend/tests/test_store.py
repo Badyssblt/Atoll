@@ -168,10 +168,12 @@ def test_uninstall_needs_confirmation_and_only_touches_store_apps(mock_docker):
 # ---------- ports UDP, ports imposés, commande ----------
 
 def test_catalog_is_big_enough_and_ports_do_not_collide():
-    assert len(CATALOG) >= 30
+    assert len(CATALOG) >= 40
     seen: dict[int, str] = {}
     for a in CATALOG.values():
         for p in a["ports"]:
+            if p.get("fixed"):  # imposé par le protocole (DNS 53, RustDesk…) : deux apps peuvent le viser, le 409 à l'installation les départage
+                continue
             assert p["default"] not in seen, f"{a['id']} et {seen[p['default']]} veulent le port {p['default']}"
             seen[p["default"]] = a["id"]
         assert a["summary"] and a["category"] and a["image"]
@@ -248,3 +250,12 @@ def test_dns_app_needs_a_domain_first(mock_docker, tmp_path):
     with TestClient(app_for(db_path=str(tmp_path / "d.sqlite"), traefik_dir=str(tmp_path))) as c:
         r = c.post("/api/store/dns-tailnet/install", json={})
         assert r.status_code == 409 and "domaine" in r.json()["detail"]
+
+
+def test_dns_apps_exclude_each_other_on_port_53(mock_docker):
+    from .conftest import container
+    mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[
+        container("a", "dns-tailnet", labels={LABEL: "dns-tailnet"}, ports=[{"PublicPort": 53, "Type": "udp"}])]))
+    with TestClient(app_for()) as c:
+        r = c.post("/api/store/adguard-home/install", json={})
+        assert r.status_code == 409 and "53" in r.json()["detail"]

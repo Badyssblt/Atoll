@@ -70,7 +70,7 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 - Les chemins d'API sont relatifs à la racine de la portée. Les réponses indiquent `scope`, `root_name`, `places`, `writable`.
 - Règles de refus : voir [SECURITY.md](SECURITY.md).
 
-### Centre d'apps : schéma de `catalog.json` (32 apps)
+### Centre d'apps : schéma de `catalog.json` (43 apps)
 
 Champs : `id, name, category, icon, tint, summary, image, ports[{container, default, label, web?, udp?, fixed?}],
 volumes[{container, sub, label}], env, cmd, note, network?`. Validé par `load_catalog` au chargement (une erreur empêche le démarrage).
