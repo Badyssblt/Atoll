@@ -1,11 +1,11 @@
 <script>
   import Icon from '../components/Icon.svelte'
   import CatalogIcon from '../components/CatalogIcon.svelte'
-  import TraefikRoutes from '../components/TraefikRoutes.svelte'
   import { traefik } from '../lib/traefik.svelte.js'
   import { slug } from '../lib/traefik.js'
   import { appStore as s, openApp } from '../lib/apps.svelte.js'
   import { store } from '../lib/store.svelte.js'
+  import { wm } from '../lib/wm.svelte.js'
   import { appUrl, categories, filterApps, stateOf, validateInstall, CATEGORY_ALL } from '../lib/apps.js'
 
   let category = $state(CATEGORY_ALL)
@@ -17,7 +17,6 @@
   let busy = $state(false)
   let formError = $state('')
   let viaTraefik = $state(false)
-  let dlg = $state()
 
   $effect(() => { s.refresh(); traefik.refresh() })
   const hasTraefik = $derived(!!s.apps.find((a) => a.id === 'traefik')?.installed)
@@ -49,14 +48,6 @@
     } catch (e) { formError = e.message } finally { busy = false }
   }
 
-  async function uninstall() {
-    dlg.close()
-    busy = true
-    try {
-      await s.post(sel.id, 'uninstall', { confirm: true })
-      store.toast(`${sel.name} désinstallée, données conservées`)
-    } catch (e) { store.toast(`${sel.name} : ${e.message}`, 'err') } finally { busy = false }
-  }
   const path = (v) => `${s.dataRoot || '…'}/${folder || sel.id}/${v.sub}`
 </script>
 
@@ -116,15 +107,14 @@
         {#if sel.installed}
           <div class="actions">
             {#if appUrl(sel)}<button class="btn primary" onclick={() => openApp(sel)}>Ouvrir {sel.name}</button>{/if}
-            <button class="btn" disabled={!s.enabled || busy} onclick={() => dlg.showModal()}>Désinstaller…</button>
+            <button class="btn" onclick={() => wm.open('services')}>Gérer dans Services</button>
           </div>
           <dl>
             <dt>État</dt><dd><span class="state {st?.tone}">{st?.label}</span></dd>
             <dt>Conteneur</dt><dd>{sel.installed.name}</dd>
             <dt>Ports</dt><dd>{sel.installed.ports.join(', ') || 'aucun'}</dd>
           </dl>
-          <p class="muted small">Démarrer, arrêter et lire les journaux : app Services, groupe « Apps ».</p>
-          {#if sel.id === 'traefik'}<TraefikRoutes httpPort={sel.installed.map?.['80']} />{/if}
+          <p class="muted small">Réglages, démarrage, journaux et désinstallation : app Services (sélectionne {sel.name}).</p>
         {:else if sel.job?.state === 'installing'}
           <p class="progress" role="status"><span class="spin" aria-hidden="true"></span>{sel.job.step}</p>
         {:else}
@@ -172,16 +162,6 @@
   </div>
 </div>
 
-<dialog bind:this={dlg} aria-labelledby="un-title">
-  {#if sel}
-    <div class="msg">
-      <p id="un-title"><b>Désinstaller {sel.name} ?</b></p>
-      <p>Le conteneur est arrêté puis supprimé. Les données restent dans <span class="mono">{s.dataRoot}</span> : une réinstallation avec le même dossier les retrouve.</p>
-    </div>
-    <footer><button class="btn" onclick={() => dlg.close()}>Annuler</button><button class="btn danger" onclick={uninstall}>Désinstaller</button></footer>
-  {/if}
-</dialog>
-
 <style>
   .grow { flex: 1; }
   .toolbar .field { width: 220px; }
@@ -203,7 +183,7 @@
   .tile { flex: none; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12), inset 0 -2px 0 rgba(0,0,0,.14); }
   .detail { width: 360px; flex: none; padding: 16px 18px; }
   .detail header { display: flex; align-items: center; gap: 14px; }
-  h2 { margin: 0; font-size: 18px; } h3 { margin: 18px 0 8px; font-size: 13px; }
+  h2 { margin: 0; font-size: 18px; }
   .detail > p { line-height: 1.5; }
   .note { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 12px; line-height: 1.5; }
   .muted { color: var(--muted); margin: 2px 0 0; } .small { font-size: 12px; line-height: 1.45; }
@@ -224,12 +204,6 @@
   .spin { width: 14px; height: 14px; border: 2px solid var(--accent-soft); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-  dialog { border: 0; padding: 0; border-radius: 14px; width: min(300px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text);
-           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
-  dialog::backdrop { background: rgba(0,0,0,.18); }
-  dialog .msg { padding: 20px 20px 4px; text-align: center; } dialog p { margin: 0 0 8px; line-height: 1.4; font-size: 12px; color: var(--muted); }
-  dialog p b { color: var(--text); font-size: 13px; }
-  dialog footer { display: flex; gap: 8px; padding: 8px 20px 18px; } dialog footer .btn { flex: 1; }
   @media (max-width: 900px) { .detail { width: 300px; } }
   @media (max-width: 767px) {
     .places { display: none; }

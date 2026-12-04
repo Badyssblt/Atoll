@@ -4,6 +4,9 @@
   import { wm } from '../lib/wm.svelte.js'
   import { STATUS, filterServices, groupsOf, formatCpu, formatMemory } from '../lib/format.js'
   import { TINTS } from '../lib/icons.js'
+  import TraefikRoutes from '../components/TraefikRoutes.svelte'
+  import { appStore as apps, openApp } from '../lib/apps.svelte.js'
+  import { appUrl, stateOf } from '../lib/apps.js'
 
   let { onask } = $props()
   let group = $state('Tous')
@@ -15,6 +18,20 @@
   const shown = $derived(filterServices(store.services, { group, query }))
   const sel = $derived(store.services.find((s) => s.name === selName) ?? null)
   const t = $derived(store.totals)
+
+  // Réglages d'une app installée depuis le Centre d'apps : ils vivent ici, avec le service qui la fait tourner.
+  $effect(() => { apps.refresh() })
+  const app = $derived(sel ? apps.apps.find((a) => a.installed?.name === sel.name) ?? null : null)
+  let un = $state()
+  let removing = $state(false)
+  async function uninstall() {
+    un.close()
+    removing = true
+    try {
+      await apps.post(app.id, 'uninstall', { confirm: true })
+      store.toast(`${app.name} désinstallée, données conservées`)
+    } catch (e) { store.toast(`${app.name} : ${e.message}`, 'err') } finally { removing = false }
+  }
 
   const on = (s) => s.state === 'running'
   const why = (s) => store.readOnly ? 'Mode lecture seule' : s.protected ? 'Service protégé' : store.pending[s.name] ? 'Action en cours' : ''
@@ -106,8 +123,33 @@
     <span class="state" class:ok={store.live} class:bad={!store.live}>{store.live ? 'En direct' : 'Hors ligne'}</span>
   </footer>
     </div>
+    {#if app}
+      <aside class="pane" aria-label="Réglages de {app.name}">
+        <h2>{app.name}</h2>
+        <p class="muted small">{app.summary}</p>
+        <div class="actions">
+          {#if appUrl(app)}<button class="btn primary" onclick={() => openApp(app)}>Ouvrir {app.name}</button>{/if}
+          <button class="btn" disabled={store.readOnly || removing} onclick={() => un.showModal()}>Désinstaller…</button>
+        </div>
+        <dl>
+          <dt>État</dt><dd><span class="state {stateOf(app)?.tone}">{stateOf(app)?.label}</span></dd>
+          <dt>Ports</dt><dd>{app.installed.ports.join(', ') || 'aucun'}</dd>
+        </dl>
+        {#if app.id === 'traefik'}<TraefikRoutes httpPort={app.installed.map?.['80']} />{/if}
+      </aside>
+    {/if}
   </div>
 </div>
+
+<dialog bind:this={un} aria-labelledby="un-title">
+  {#if app}
+    <div class="msg">
+      <p id="un-title"><b>Désinstaller {app.name} ?</b></p>
+      <p>Le conteneur est arrêté puis supprimé. Les données restent dans <span class="mono">{apps.dataRoot}</span> : une réinstallation avec le même dossier les retrouve.</p>
+    </div>
+    <footer><button class="btn" onclick={() => un.close()}>Annuler</button><button class="btn danger" onclick={uninstall}>Désinstaller</button></footer>
+  {/if}
+</dialog>
 
 <style>
   .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
@@ -154,5 +196,17 @@
     th:nth-child(2) { width: 100px; }
     td { height: 52px; }
   }
+  dialog { border: 0; padding: 0; border-radius: 14px; width: min(300px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text);
+           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog::backdrop { background: rgba(0,0,0,.18); }
+  dialog .msg { padding: 20px 20px 4px; text-align: center; } dialog p { margin: 0 0 8px; line-height: 1.4; font-size: 12px; color: var(--muted); }
+  dialog p b { color: var(--text); font-size: 13px; }
+  dialog footer { display: flex; gap: 8px; padding: 8px 20px 18px; } dialog footer .btn { flex: 1; }
+  .pane { width: 340px; flex: none; padding: 16px 18px; overflow-y: auto; border-left: 1px solid var(--line); }
+  .pane h2 { margin: 0 0 4px; font-size: 18px; }
+  .pane .muted { color: var(--muted); } .pane .small { font-size: 12px; line-height: 1.45; }
+  .pane .actions { display: flex; gap: 6px; margin: 12px 0; }
+  .pane dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 8px 0; }
+  .pane dt { color: var(--muted); } .pane dd { margin: 0; }
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 </style>
