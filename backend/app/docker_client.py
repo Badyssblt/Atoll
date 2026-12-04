@@ -3,8 +3,9 @@
 Liste blanche par (méthode, chemin) :
   GET  /containers/json, /containers/{id}/json, /stats, /logs
   POST /containers/{id}/start | stop | restart
-  Centre d'apps uniquement : POST /images/create, POST /containers/create, DELETE /containers/{id}
-Tout le reste (exec, réseaux, volumes, suppression d'images…) est refusé avant même d'être envoyé.
+  Centre d'apps uniquement : POST /images/create, POST /containers/create, DELETE /containers/{id},
+  POST /networks/create et DELETE /networks/{nom} (réseau privé d'une pile d'apps à plusieurs conteneurs)
+Tout le reste (exec, volumes, suppression d'images, connexion d'un conteneur existant à un réseau…) est refusé avant même d'être envoyé.
 """
 import json
 import re
@@ -22,6 +23,8 @@ ALLOWED = (
     ("POST", re.compile(r"^/images/create$")),
     ("POST", re.compile(r"^/containers/create$")),
     ("DELETE", re.compile(rf"^/containers/{_ID}$")),
+    ("POST", re.compile(r"^/networks/create$")),
+    ("DELETE", re.compile(rf"^/networks/{_ID}$")),
 )
 ACTIONS = ("start", "stop", "restart")
 
@@ -110,6 +113,26 @@ class DockerClient:
         try:
             r = await self._client.delete(path)
             if r.status_code != 404:
+                r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise DockerUnavailable(str(e)) from e
+
+    async def create_network(self, name: str, labels: dict) -> None:
+        """Réseau privé d'une pile d'apps. Déjà existant (409) : on le réutilise."""
+        self._check("POST", "/networks/create")
+        try:
+            r = await self._client.post("/networks/create", json={"Name": name, "Driver": "bridge", "Labels": labels})
+            if r.status_code != 409:
+                r.raise_for_status()
+        except httpx.HTTPError as e:
+            raise DockerUnavailable(e.response.text[:300] if isinstance(e, httpx.HTTPStatusError) else str(e)) from e
+
+    async def remove_network(self, name: str) -> None:
+        path = f"/networks/{name}"
+        self._check("DELETE", path)
+        try:
+            r = await self._client.delete(path)
+            if r.status_code not in (404, 409):  # absent, ou encore utilisé : on laisse
                 r.raise_for_status()
         except httpx.HTTPError as e:
             raise DockerUnavailable(str(e)) from e

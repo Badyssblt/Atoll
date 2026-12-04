@@ -39,10 +39,28 @@ async def pull(fromImage: str, tag: str = "latest"):
 async def create(name: str, request: Request):
     body = await request.json()
     cid = next(x for x in "ghijklmnopqrstuvwxyz" if x not in STATE)
-    ports = [int(v[0]["HostPort"]) for v in body["HostConfig"]["PortBindings"].values()]
+    ports = [int(v[0]["HostPort"]) for v in body["HostConfig"].get("PortBindings", {}).values()]
     C.append((cid, name, "created", body["Labels"], ports, None, 0))
     STATE[cid] = "created"
     return {"Id": cid * 64}
+
+
+NETS: set[str] = set()
+
+
+@app.post("/networks/create")
+async def net_create(request: Request):
+    body = await request.json()
+    if body["Name"] in NETS:
+        return Response(status_code=409)
+    NETS.add(body["Name"])
+    return {"Id": "n" * 64}
+
+
+@app.delete("/networks/{name}")
+def net_delete(name: str):
+    NETS.discard(name)
+    return Response(status_code=204)
 
 
 @app.delete("/containers/{cid}")

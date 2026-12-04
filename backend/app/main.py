@@ -29,7 +29,7 @@ from .claude import ClaudeSessions
 from .claude_api import make_router as claude_router
 from .permissions import PermissionBroker
 from .prefs import Prefs, make_router as settings_router, set_timezone
-from .store import AppStore, load_catalog, make_router as store_router
+from .store import AppStore, Secrets, load_catalog, make_router as store_router
 from .tailnet import Access, make_router as tailnet_router
 from .traefik import Routes, make_router as traefik_router
 
@@ -176,7 +176,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     broker = broker or PermissionBroker()
     frames = str(Path(settings.db_path).parent / "frames.json") if settings.frame_offset and settings.db_path != ":memory:" else None
     apps = AppStore(docker, load_catalog(settings.store_catalog), settings.store_data_root, settings.store_bind_ip,
-                    settings.frame_offset, frames, settings.store_network)
+                    settings.frame_offset, frames, settings.store_network, Secrets(settings.db_path))
     app.state.store = apps
     app.include_router(settings_router(prefs, current_prefs, apply_pref, settings_info, scope, auth, audit, settings.read_only))
     routes = Routes(settings.db_path, str(Path(settings.traefik_dir) / "atoll.yml") if settings.traefik_dir else "", settings.store_bind_ip)

@@ -111,6 +111,7 @@
         </header>
         <p>{sel.summary}</p>
         {#if sel.note}<p class="note">{sel.note}</p>{/if}
+        {#if sel.stack?.length}<p class="muted small">Pile de {sel.stack.length + 1} conteneurs : le principal, {sel.stack.join(' et ')}. Ils s'installent et se suppriment ensemble.</p>{/if}
 
         {#if sel.installed}
           <div class="actions">

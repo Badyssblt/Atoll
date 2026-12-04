@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.docker_client import DockerClient
 from app.main import create_app
-from app.store import LABEL, container_body, free_port, load_catalog
+from app.store import LABEL, ROLE, Secrets, container_body, free_port, load_catalog, sidecar_body
 
 from .conftest import BASE, container
 
@@ -37,10 +37,19 @@ def audit(c):
 def test_catalog_is_valid_and_safe():
     assert len(CATALOG) >= 5
     for a in CATALOG.values():
-        body = container_body(a, {p["container"]: p["default"] for p in a["ports"]}, a["id"], "/srv/apps", "100.64.0.1")
+        sec = Secrets(":memory:").ensure(a["id"], a.get("secrets", []))
+        body = container_body(a, {p["container"]: p["default"] for p in a["ports"]}, a["id"], "/srv/apps", "100.64.0.1", secrets=sec)
         hc = body["HostConfig"]
         assert hc["Privileged"] is False and "no-new-privileges:true" in hc["SecurityOpt"]
-        assert not {"CapAdd", "NetworkMode", "Devices", "PidMode"} & hc.keys()  # sans réseau demandé : jamais de NetworkMode
+        assert not {"CapAdd", "Devices", "PidMode"} & hc.keys()
+        # sans réseau demandé : jamais de NetworkMode ; une pile n'a que son réseau privé
+        assert hc.get("NetworkMode", f"atoll-{a['id']}") == f"atoll-{a['id']}" and ("NetworkMode" in hc) == bool(a.get("sidecars"))
+        for sc in a.get("sidecars", []):
+            sb = sidecar_body(a, sc, a["id"], "/srv/apps", sec)
+            assert sb["HostConfig"]["Privileged"] is False and sb["HostConfig"]["NetworkMode"] == f"atoll-{a['id']}"
+            assert "PortBindings" not in sb["HostConfig"] and not any("docker.sock" in b for b in sb["HostConfig"]["Binds"])
+            assert sb["Labels"][LABEL] == a["id"] and sb["Labels"][ROLE] == sc["name"]
+            assert all(b.startswith(f"/srv/apps/{a['id']}/") for b in sb["HostConfig"]["Binds"])
         # dossiers de données sous le dossier de l'app, ou volume Docker nommé en lecture seule (Traefik)
         assert all(b.startswith(f"/srv/apps/{a['id']}/") or (b.endswith(":ro") and not b.startswith("/")) for b in hc["Binds"])
         assert not any("docker.sock" in b for b in hc["Binds"])
@@ -259,3 +268,122 @@ def test_dns_apps_exclude_each_other_on_port_53(mock_docker):
     with TestClient(app_for()) as c:
         r = c.post("/api/store/adguard-home/install", json={})
         assert r.status_code == 409 and "53" in r.json()["detail"]
+
+
+# ---------- piles d'apps (Authentik : serveur + travailleur + base) ----------
+
+AUTH = CATALOG["authentik"]
+
+
+def stack_mocks(mock):
+    mock.get("/containers/json").mock(return_value=httpx.Response(200, json=[]))
+    mock.post("/images/create").mock(return_value=httpx.Response(200, content=b'{"status":"ok"}\n'))
+    net = mock.post("/networks/create").mock(return_value=httpx.Response(201, json={"Id": "n"}))
+    ids = iter("abcdef")
+    create = mock.post("/containers/create").mock(side_effect=lambda r: httpx.Response(201, json={"Id": next(ids) * 64}))
+    start = mock.post(url__regex=r".*/containers/\w+/start").mock(return_value=httpx.Response(204))
+    return net, create, start
+
+
+async def wait_done(app):
+    for _ in range(200):
+        if not app.state.store.jobs:
+            return
+        await asyncio.sleep(0.01)
+
+
+async def test_stack_install_creates_network_then_helpers_then_main(mock_docker, tmp_path):
+    net, create, start = stack_mocks(mock_docker)
+    app = app_for(db_path=str(tmp_path / "d.sqlite"))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            assert (await c.post("/api/store/authentik/install", json={})).status_code == 202
+            await wait_done(app)
+            assert json.loads(net.calls[0].request.content)["Name"] == "atoll-authentik"
+            names = [x.request.url.params["name"] for x in create.calls]
+            assert names == ["authentik-db", "authentik-worker", "authentik"] and start.call_count == 3  # le principal en dernier
+            db, worker, main = (json.loads(x.request.content) for x in create.calls)
+            for b in (db, worker, main):
+                assert b["HostConfig"]["NetworkMode"] == "atoll-authentik" and b["HostConfig"]["Privileged"] is False
+            assert "PortBindings" not in db["HostConfig"] and "PortBindings" not in worker["HostConfig"]
+            assert main["HostConfig"]["PortBindings"] == {"9000/tcp": [{"HostIp": "100.64.0.1", "HostPort": "9140"}]}
+            assert main["Cmd"] == ["server"] and worker["Cmd"] == ["worker"] and "Cmd" not in db
+            env = lambda b: dict(e.split("=", 1) for e in b["Env"])  # noqa: E731
+            # le même mot de passe aléatoire des deux côtés, jamais l'espace réservé du catalogue
+            pw = env(db)["POSTGRES_PASSWORD"]
+            assert len(pw) >= 40 and "{secret" not in pw
+            assert env(main)["AUTHENTIK_POSTGRESQL__PASSWORD"] == pw == env(worker)["AUTHENTIK_POSTGRESQL__PASSWORD"]
+            assert env(main)["AUTHENTIK_SECRET_KEY"] == env(worker)["AUTHENTIK_SECRET_KEY"] != pw
+            assert env(main)["AUTHENTIK_POSTGRESQL__HOST"] == "authentik-db"
+            # le travailleur partage les dossiers du serveur ; la base a le sien
+            assert worker["HostConfig"]["Binds"] == main["HostConfig"]["Binds"]
+            assert db["HostConfig"]["Binds"] == ["/srv/apps/authentik/database:/var/lib/postgresql/data"]
+            assert pw not in json.dumps((await c.get("/api/store")).json())
+            a = (await c.get("/api/audit")).json()["entries"][0]
+            assert a["outcome"] == "ok" and "3 conteneurs" in a["detail"] and pw not in json.dumps(a)
+
+
+async def test_stack_secrets_survive_a_reinstall(mock_docker, tmp_path):
+    net, create, start = stack_mocks(mock_docker)
+    app = app_for(db_path=str(tmp_path / "d.sqlite"))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            await c.post("/api/store/authentik/install", json={})
+            await wait_done(app)
+    first = json.loads(create.calls[0].request.content)["Env"]
+    app2 = app_for(db_path=str(tmp_path / "d.sqlite"))  # nouveau démarrage, même base : mêmes mots de passe, mêmes données
+    async with app2.router.lifespan_context(app2):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app2), base_url="http://t") as c:
+            await c.post("/api/store/authentik/install", json={})
+            await wait_done(app2)
+    assert json.loads(create.calls[3].request.content)["Env"] == first
+
+
+async def test_failed_stack_install_is_rolled_back(mock_docker, tmp_path):
+    net, create, start = stack_mocks(mock_docker)
+    ids = iter("abcdef")
+    def maybe(r):
+        if r.url.params["name"] == "authentik":
+            return httpx.Response(500, text="boum")
+        return httpx.Response(201, json={"Id": next(ids) * 64})
+    create.mock(side_effect=maybe)
+    stop = mock_docker.post(url__regex=r".*/containers/\w+/stop").mock(return_value=httpx.Response(204))
+    rm = mock_docker.delete(url__regex=r".*/containers/\w+").mock(return_value=httpx.Response(204))
+    rmnet = mock_docker.delete("/networks/atoll-authentik").mock(return_value=httpx.Response(204))
+    app = app_for(db_path=str(tmp_path / "d.sqlite"))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            await c.post("/api/store/authentik/install", json={})
+            for _ in range(200):
+                if app.state.store.jobs.get("authentik", {}).get("state") == "error":
+                    break
+                await asyncio.sleep(0.01)
+            assert app.state.store.jobs["authentik"]["state"] == "error"
+            # la base et le travailleur déjà créés sont retirés, et le réseau aussi : on peut réessayer
+            assert rm.call_count == 2 and rmnet.called
+
+
+async def test_stack_uninstall_removes_every_container_and_the_network(mock_docker, tmp_path):
+    L = {LABEL: "authentik"}
+    mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[
+        container("a", "authentik", labels=L, ports=[{"PublicPort": 9140, "PrivatePort": 9000, "Type": "tcp"}]),
+        container("b", "authentik-db", labels={**L, ROLE: "db"}), container("c", "authentik-worker", labels={**L, ROLE: "worker"})]))
+    mock_docker.get(url__regex=r".*/containers/\w+/(json|stats)").mock(return_value=httpx.Response(200, json={}))
+    stop = mock_docker.post(url__regex=r".*/containers/\w+/stop").mock(return_value=httpx.Response(204))
+    rm = mock_docker.delete(url__regex=r".*/containers/\w+").mock(return_value=httpx.Response(204))
+    rmnet = mock_docker.delete("/networks/atoll-authentik").mock(return_value=httpx.Response(204))
+    with TestClient(app_for(db_path=str(tmp_path / "d.sqlite"))) as c:
+        view = {a["id"]: a for a in c.get("/api/store").json()["apps"]}["authentik"]
+        assert view["installed"]["name"] == "authentik" and len(view["installed"]["members"]) == 2 and view["stack"] == ["db", "worker"]
+        assert c.post("/api/store/authentik/uninstall", json={"confirm": True}).status_code == 200
+        assert stop.call_count == 3 and rm.call_count == 3 and rmnet.called
+
+
+def test_bad_stack_catalog_rejected(tmp_path):
+    for bad in ({**AUTH, "secrets": ["DB_PASSWORD"]},  # AUTHENTIK_SECRET_KEY utilisé mais non déclaré
+                {**AUTH, "sidecars": [{"name": "db", "image": "postgres:16", "ports": [{"container": 5432, "default": 5432}]}]},
+                {**AUTH, "sidecars": [{"name": "Db!", "image": "postgres:16"}]},
+                {**AUTH, "sidecars": [{"name": "db", "image": "postgres:16", "volumes": [{"container": "/d", "sub": "../x"}]}]}):
+        (tmp_path / "c.json").write_text(json.dumps([bad]), encoding="utf-8")
+        with pytest.raises(AssertionError):
+            load_catalog(tmp_path / "c.json")

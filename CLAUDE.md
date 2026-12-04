@@ -34,7 +34,7 @@ Joignable uniquement par Tailscale.
 ## Commandes utiles (depuis la racine du dépôt)
 
 ```powershell
-.venv/Scripts/python -m pytest -q backend        # 348 passés, 3 ignorés (liens symboliques sous Windows), 1 échec connu : test_monitor::test_system_endpoint (route /api/system masquée)
+.venv/Scripts/python -m pytest -q backend        # 358 passés, 3 ignorés (liens symboliques sous Windows), 1 échec connu : test_monitor::test_system_endpoint (route /api/system masquée)
 npm --prefix frontend test                       # 90 tests (Vitest)
 npm --prefix frontend run build                  # build + contrôle du poids (≈ 275 Ko au démarrage)
 ```

@@ -70,12 +70,13 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 - Les chemins d'API sont relatifs à la racine de la portée. Les réponses indiquent `scope`, `root_name`, `places`, `writable`.
 - Règles de refus : voir [SECURITY.md](SECURITY.md).
 
-### Centre d'apps : schéma de `catalog.json` (43 apps)
+### Centre d'apps : schéma de `catalog.json` (44 apps)
 
 Champs : `id, name, category, icon, tint, summary, image, ports[{container, default, label, web?, udp?, fixed?}],
 volumes[{container, sub, label}], env, cmd, note, network?`. Validé par `load_catalog` au chargement (une erreur empêche le démarrage).
 Les données vont sous `STORE_DATA_ROOT/<id>/<sub>`. Les ports sont liés à l'IP Tailscale (`STORE_BIND_IP`).
 Port `fixed` : la valeur de l'utilisateur est ignorée, 409 si pris. Port `udp` : publié en tcp et udp.
+Pile d'apps : `sidecars[{name, image, env, cmd, volumes, inherit?}]` (conteneurs d'accompagnement : base, travailleur ; `inherit: true` reprend l'env et les dossiers du principal) et `secrets[NOM]` (mots de passe tirés au hasard, insérés par `{secret:NOM}` dans `env`/`cmd`, gardés dans la table `store_secrets` pour qu'une réinstallation retrouve les données). Les conteneurs d'une pile rejoignent le réseau `atoll-<id>` (créé à l'installation, supprimé à la désinstallation) et s'appellent `<id>-<name>` ; seul le principal publie des ports. Installation : réseau, conteneurs d'accompagnement, principal en dernier ; en cas d'échec, tout ce qui a été créé est retiré. Les accompagnants portent l'étiquette `homelab.role`.
 `network: true` : le conteneur rejoint le réseau `STORE_NETWORK` (`atoll-apps`, créé par `docker-compose.yml`) ; sans ce réglage (ancien compose), l'installation est refusée en 409. Traefik s'y connecte au proxy `docker-socket-proxy-ro`.
 
 ### Authentification

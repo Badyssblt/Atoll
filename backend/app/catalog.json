@@ -1343,5 +1343,76 @@
       "TZ": "Europe/Paris"
     },
     "note": "Connecte-toi avec le compte créé à la première visite."
+  },
+  {
+    "id": "authentik",
+    "name": "Authentik",
+    "category": "Sécurité",
+    "icon": "shield",
+    "tint": "#fd4b2d",
+    "summary": "Une seule connexion pour toutes tes apps : comptes de la famille, double authentification, accès choisi par app.",
+    "image": "ghcr.io/goauthentik/server:2026.8.3",
+    "ports": [
+      {
+        "container": 9000,
+        "default": 9140,
+        "label": "Interface web",
+        "web": true
+      }
+    ],
+    "cmd": [
+      "server"
+    ],
+    "secrets": [
+      "AUTHENTIK_SECRET_KEY",
+      "DB_PASSWORD"
+    ],
+    "volumes": [
+      {
+        "container": "/media",
+        "sub": "media",
+        "label": "Images et fichiers envoyés"
+      },
+      {
+        "container": "/templates",
+        "sub": "templates",
+        "label": "Modèles personnalisés"
+      }
+    ],
+    "env": {
+      "AUTHENTIK_SECRET_KEY": "{secret:AUTHENTIK_SECRET_KEY}",
+      "AUTHENTIK_POSTGRESQL__HOST": "authentik-db",
+      "AUTHENTIK_POSTGRESQL__USER": "authentik",
+      "AUTHENTIK_POSTGRESQL__NAME": "authentik",
+      "AUTHENTIK_POSTGRESQL__PASSWORD": "{secret:DB_PASSWORD}",
+      "AUTHENTIK_ERROR_REPORTING__ENABLED": "false"
+    },
+    "sidecars": [
+      {
+        "name": "db",
+        "image": "docker.io/library/postgres:16-alpine",
+        "env": {
+          "POSTGRES_USER": "authentik",
+          "POSTGRES_DB": "authentik",
+          "POSTGRES_PASSWORD": "{secret:DB_PASSWORD}"
+        },
+        "volumes": [
+          {
+            "container": "/var/lib/postgresql/data",
+            "sub": "database",
+            "label": "Base de données"
+          }
+        ]
+      },
+      {
+        "name": "worker",
+        "image": "ghcr.io/goauthentik/server:2026.8.3",
+        "cmd": [
+          "worker"
+        ],
+        "inherit": true
+      }
+    ],
+    "note": "Installe 3 conteneurs (serveur, travailleur, base Postgres) sur un réseau privé ; les mots de passe sont tirés au hasard et gardés par Atoll. Compte environ 1 Go de mémoire. Premier lancement : ouvre /if/flow/initial-setup/ (avec la barre oblique finale) pour choisir le mot de passe de l'administrateur akadmin. Ensuite, chaque app se raccorde dans Authentik (Applications), et Traefik peut protéger celles qui n'ont pas de mot de passe."
   }
 ]

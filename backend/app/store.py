@@ -4,10 +4,17 @@ Ce que l'utilisateur peut choisir est volontairement étroit : les ports publié
 et le nom du dossier de données (sous STORE_DATA_ROOT). Tout le reste vient du modèle relu :
 image, dossiers montés dans le conteneur, variables d'environnement. Jamais de mode privilégié,
 de capacités en plus, de réseau de l'hôte ni de socket Docker.
+
+Pile d'apps (« sidecars » dans le catalogue) : une app peut s'accompagner d'autres conteneurs (base de données,
+travailleur). Tous rejoignent un réseau privé `atoll-<id>`, créé à l'installation et supprimé à la désinstallation ;
+seul le conteneur principal publie des ports. Les mots de passe sont tirés au hasard à la première installation
+(`{secret:NOM}` dans le catalogue) et gardés dans la base d'Atoll pour qu'une réinstallation retrouve les données.
 """
 import asyncio
 import json
 import re
+import secrets as _secrets
+import sqlite3
 from pathlib import Path
 
 from .docker_client import DockerClient, DockerUnavailable
@@ -18,6 +25,9 @@ FOLDER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 SUB_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?$")
 PORT_MIN, PORT_MAX = 1024, 65535
+SECRET_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,40}$")
+TOKEN_RE = re.compile(r"\{secret:([A-Z][A-Z0-9_]*)\}")
+ROLE = "homelab.role"  # étiquette des conteneurs d'accompagnement d'une pile
 
 
 def slug(name: str) -> str:
@@ -25,10 +35,47 @@ def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:38].strip("-") or "app"
 
 
+def stack_network(app_id: str) -> str:
+    return f"atoll-{app_id}"
+
+
+class Secrets:
+    """Mots de passe tirés au hasard pour les piles, gardés dans la base d'Atoll (jamais renvoyés par l'API)."""
+
+    def __init__(self, db_path: str):
+        self._db = sqlite3.connect(db_path, check_same_thread=False)
+        self._db.execute("CREATE TABLE IF NOT EXISTS store_secrets (app TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (app, name))")
+        self._db.commit()
+
+    def ensure(self, app_id: str, names: list[str]) -> dict[str, str]:
+        out = {}
+        for n in names:
+            row = self._db.execute("SELECT value FROM store_secrets WHERE app = ? AND name = ?", (app_id, n)).fetchone()
+            if not row:
+                row = (_secrets.token_urlsafe(36),)
+                self._db.execute("INSERT INTO store_secrets (app, name, value) VALUES (?, ?, ?)", (app_id, n, row[0]))
+                self._db.commit()
+            out[n] = row[0]
+        return out
+
+
+def fill(text: str, domain: str = "", bind_ip: str = "", secrets: dict | None = None) -> str:
+    """Remplace {domain}, {bind_ip} et {secret:NOM} (le domaine est validé par traefik.py ; les secrets viennent d'Atoll)."""
+    text = text.replace("{domain}", domain).replace("{bind_ip}", bind_ip)
+    return TOKEN_RE.sub(lambda m: (secrets or {})[m.group(1)], text)
+
+
 class StoreError(Exception):
     def __init__(self, status: int, detail: str):
         super().__init__(detail)
         self.status, self.detail = status, detail
+
+
+def check_volumes(app_id: str, volumes: list[dict]) -> None:
+    for v in volumes:
+        # « sub » : dossier de données sous STORE_DATA_ROOT ; « volume » : volume Docker nommé, toujours en lecture seule
+        assert v["container"].startswith("/") and ":" not in v["container"], app_id
+        assert SUB_RE.match(v["sub"]) if "sub" in v else (SUB_RE.match(v.get("volume", "")) and v.get("ro") is True), app_id
 
 
 def load_catalog(path: str | Path) -> dict[str, dict]:
@@ -42,10 +89,19 @@ def load_catalog(path: str | Path) -> dict[str, dict]:
         for p in a["ports"]:
             # Seul un port « imposé » (fixed) peut être sous 1024 (DNS, par exemple) : l'utilisateur ne le choisit jamais.
             assert 1 <= int(p["container"]) <= 65535 and (PORT_MIN if not p.get("fixed") else 1) <= int(p["default"]) <= PORT_MAX, a["id"]
-        for v in a.get("volumes", []):
-            # « sub » : dossier de données sous STORE_DATA_ROOT ; « volume » : volume Docker nommé, toujours en lecture seule
-            assert v["container"].startswith("/") and ":" not in v["container"], a["id"]
-            assert SUB_RE.match(v["sub"]) if "sub" in v else (SUB_RE.match(v.get("volume", "")) and v.get("ro") is True), a["id"]
+        check_volumes(a["id"], a.get("volumes", []))
+        assert all(SECRET_RE.match(s) for s in a.get("secrets", [])), f"{a['id']} : secrets"
+        for sc in a.get("sidecars", []):
+            assert SUB_RE.match(sc["name"]) and IMAGE_RE.match(sc["image"]), f"{a['id']} : conteneur d'accompagnement {sc.get('name')}"
+            assert all(isinstance(c, str) for c in sc.get("cmd", [])) and isinstance(sc.get("inherit", False), bool), f"{a['id']} : {sc['name']}"
+            assert "ports" not in sc, f"{a['id']} : seul le conteneur principal publie des ports"
+            check_volumes(a["id"], sc.get("volumes", []))
+            for k in sc.get("env", {}):
+                assert re.match(r"^[A-Z_][A-Z0-9_]*$", k), f"{a['id']} : variable {k}"
+        texts = [*a.get("env", {}).values(), *a.get("cmd", [])]
+        for sc in a.get("sidecars", []):
+            texts += [*sc.get("env", {}).values(), *sc.get("cmd", [])]
+        assert all(n in a.get("secrets", []) for t in texts for n in TOKEN_RE.findall(t)), f"{a['id']} : secret non déclaré"
         for p in a["ports"]:
             assert isinstance(p.get("udp", False), bool) and isinstance(p.get("fixed", False), bool), a["id"]
         assert all(isinstance(c, str) for c in a.get("cmd", [])), f"{a['id']} : cmd"
@@ -74,37 +130,65 @@ def protos(app: dict, container_port: int) -> tuple[str, ...]:
     return ("tcp", "udp") if p.get("udp") else ("tcp",)
 
 
+def binds(volumes: list[dict], root: str, folder: str) -> list[str]:
+    return [f"{v['volume']}:{v['container']}:ro" if "volume" in v else f"{root.rstrip('/')}/{folder}/{v['sub']}:{v['container']}"
+            for v in volumes]
+
+
+def sidecar_body(app: dict, sc: dict, folder: str, data_root: str, secrets: dict) -> dict:
+    """Conteneur d'accompagnement d'une pile : même sécurité que le principal, aucun port publié, réseau de la pile."""
+    env = {**(app.get("env", {}) if sc.get("inherit") else {}), **sc.get("env", {})}
+    vols = [*(app.get("volumes", []) if sc.get("inherit") else []), *sc.get("volumes", [])]
+    cmd = [fill(c, secrets=secrets) for c in sc.get("cmd", [])]
+    return {
+        "Image": sc["image"],
+        "Env": [f"{k}={fill(v, secrets=secrets)}" for k, v in env.items()],
+        "Labels": {LABEL: app["id"], ROLE: sc["name"], "homelab.group": "Apps", "homelab.description": app["summary"][:120],
+                   "homelab.icon": app.get("icon", "box")},
+        **({"Cmd": cmd} if cmd else {}),
+        "HostConfig": {
+            "Binds": binds(vols, data_root, folder),
+            "RestartPolicy": {"Name": "unless-stopped"},
+            "SecurityOpt": ["no-new-privileges:true"],
+            "Privileged": False,
+            "NetworkMode": stack_network(app["id"]),
+        },
+    }
+
+
 def container_body(app: dict, ports: dict[int, int], folder: str, data_root: str, bind_ip: str, network: str = "",
-                   domain: str = "") -> dict:
+                   domain: str = "", secrets: dict | None = None) -> dict:
     root = data_root.rstrip("/")
-    # {domain} et {bind_ip} dans « cmd » : remplacés à l'installation (le domaine est validé par traefik.py)
-    cmd = [c.replace("{domain}", domain).replace("{bind_ip}", bind_ip) for c in app.get("cmd", [])]
+    # {domain}, {bind_ip} et {secret:NOM} dans « cmd » et « env » : remplacés à l'installation
+    cmd = [fill(c, domain, bind_ip, secrets) for c in app.get("cmd", [])]
     body = {
         "Image": app["image"],
-        "Env": [f"{k}={v}" for k, v in app.get("env", {}).items()],
+        "Env": [f"{k}={fill(v, domain, bind_ip, secrets)}" for k, v in app.get("env", {}).items()],
         "Labels": {LABEL: app["id"], "homelab.group": "Apps", "homelab.description": app["summary"][:120],
                    "homelab.icon": app.get("icon", "box")},
         **({"Cmd": cmd} if cmd else {}),
         "ExposedPorts": {f"{c}/{proto}": {} for c, _ in ports.items() for proto in protos(app, c)},
         "HostConfig": {
             "PortBindings": {f"{c}/{proto}": [{"HostIp": bind_ip, "HostPort": str(h)}] for c, h in ports.items() for proto in protos(app, c)},
-            "Binds": [f"{v['volume']}:{v['container']}:ro" if "volume" in v else f"{root}/{folder}/{v['sub']}:{v['container']}"
-                      for v in app.get("volumes", [])],
+            "Binds": binds(app.get("volumes", []), root, folder),
             "RestartPolicy": {"Name": "unless-stopped"},
             "SecurityOpt": ["no-new-privileges:true"],
             "Privileged": False,
         },
     }
+    if app.get("sidecars"):  # pile : réseau privé de l'app
+        body["HostConfig"]["NetworkMode"] = stack_network(app["id"])
     # Réseau réservé aux apps qui le demandent (« network »: true) : jamais celui d'Atoll ni du proxy Docker en écriture.
-    if app.get("network") and network:
+    elif app.get("network") and network:
         body["HostConfig"]["NetworkMode"] = network
     return body
 
 
 class AppStore:
     def __init__(self, docker: DockerClient, catalog: dict[str, dict], data_root: str, bind_ip: str,
-                 frame_offset: int = 0, frames_file: str | None = None, network: str = ""):
+                 frame_offset: int = 0, frames_file: str | None = None, network: str = "", secrets: Secrets | None = None):
         self.docker, self.catalog = docker, catalog
+        self.secrets = secrets or Secrets(":memory:")
         self.data_root, self.bind_ip, self.network = data_root, bind_ip, network
         # Relais d'encadrement (frame_proxy.py) : il lit frames.json et écoute sur port web + frame_offset.
         self.frame_offset, self.frames_file, self._frames = frame_offset, frames_file, None
@@ -117,13 +201,21 @@ class AppStore:
 
     async def installed(self) -> tuple[dict[str, dict], set[int]]:
         containers = await self.docker.list_containers()
-        mine = {}
+        mine, side = {}, {}
         for c in containers:
-            sid = (c.get("Labels") or {}).get(LABEL)
-            if sid:
-                mine[sid] = {"container": c["Id"][:12], "name": c["Names"][0].lstrip("/"), "state": c.get("State"),
-                             "ports": sorted({p["PublicPort"] for p in c.get("Ports") or [] if p.get("PublicPort")}),
-                             "map": {str(p["PrivatePort"]): p["PublicPort"] for p in c.get("Ports") or [] if p.get("PublicPort") and p.get("PrivatePort")}}
+            labels = c.get("Labels") or {}
+            sid = labels.get(LABEL)
+            if not sid:
+                continue
+            entry = {"container": c["Id"][:12], "name": c["Names"][0].lstrip("/"), "state": c.get("State"),
+                     "ports": sorted({p["PublicPort"] for p in c.get("Ports") or [] if p.get("PublicPort")}),
+                     "map": {str(p["PrivatePort"]): p["PublicPort"] for p in c.get("Ports") or [] if p.get("PublicPort") and p.get("PrivatePort")}}
+            if labels.get(ROLE):  # conteneur d'accompagnement : rattaché à l'app principale
+                side.setdefault(sid, []).append(entry)
+            else:
+                mine[sid] = entry
+        for sid, entry in mine.items():
+            entry["members"] = side.get(sid, [])
         return mine, used_ports(containers)
 
     async def view(self) -> list[dict]:
@@ -138,7 +230,8 @@ class AppStore:
             out.append({
                 "id": a["id"], "name": a["name"], "category": a["category"], "summary": a["summary"],
                 "icon": a.get("icon", "box"), "tint": a.get("tint", "#5d656d"), "image": a["image"], "note": a.get("note", ""),
-                "ports": ports, "volumes": a.get("volumes", []), "installed": inst,
+                "ports": ports, "volumes": [v for v in a.get("volumes", []) if "sub" in v], "installed": inst,
+                "stack": [sc["name"] for sc in a.get("sidecars", [])],
                 "web_port": web_port, "frame_port": frame,
                 "job": self.jobs.get(a["id"]),
             })
@@ -181,23 +274,53 @@ class AppStore:
 
         async def run():
             job = self.jobs[sid]
+            sidecars = app.get("sidecars", [])
+            made: list[str] = []  # conteneurs créés : retirés si l'installation échoue, pour qu'on puisse réessayer
             try:
-                async for status in self.docker.pull(app["image"]):
-                    if status:
-                        job["step"] = f"Téléchargement : {status}"[:90]
+                images = list(dict.fromkeys([app["image"], *(sc["image"] for sc in sidecars)]))
+                for img in images:
+                    async for status in self.docker.pull(img):
+                        if status:
+                            job["step"] = f"Téléchargement : {status}"[:90]
+                secrets = self.secrets.ensure(sid, app.get("secrets", []))
+                if sidecars:
+                    job["step"] = "Création du réseau de l'app"
+                    await self.docker.create_network(stack_network(sid), {LABEL: sid})
+                for sc in sidecars:  # d'abord la base de données et les travailleurs, le conteneur principal en dernier
+                    job["step"] = f"Démarrage : {sc['name']}"
+                    cid = await self.docker.create(f"{sid}-{sc['name']}", sidecar_body(app, sc, folder, self.data_root, secrets))
+                    made.append(cid)
+                    await self.docker.act(cid, "start")
                 job["step"] = "Création du conteneur"
-                cid = await self.docker.create(sid, container_body(app, ports, folder, self.data_root, self.bind_ip, self.network, domain))
+                cid = await self.docker.create(sid, container_body(app, ports, folder, self.data_root, self.bind_ip, self.network, domain, secrets))
+                made.append(cid)
                 job["step"] = "Démarrage"
                 await self.docker.act(cid, "start")
                 self.jobs.pop(sid, None)
-                await on_done(sid, "ok", f"ports {', '.join(map(str, ports.values()))}, dossier {folder}")
+                await on_done(sid, "ok", f"ports {', '.join(map(str, ports.values()))}, dossier {folder}"
+                                         + (f", {1 + len(sidecars)} conteneurs" if sidecars else ""))
             except (DockerUnavailable, KeyError) as e:
+                await self._rollback(made, stack_network(sid) if sidecars else "")
                 self.jobs[sid] = {"state": "error", "step": None, "error": str(e)[:300] or "Docker a refusé"}
                 await on_done(sid, "failed", str(e)[:200])
 
         t = asyncio.create_task(run())
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
+
+    async def _rollback(self, made: list[str], network: str) -> None:
+        """Retire ce qu'une installation ratée a créé (au mieux : une erreur ici ne doit pas masquer la vraie cause)."""
+        for cid in reversed(made):
+            for step in (lambda: self.docker.act(cid, "stop"), lambda: self.docker.remove(cid)):
+                try:
+                    await step()
+                except Exception:  # noqa: BLE001
+                    pass
+        if network:
+            try:
+                await self.docker.remove_network(network)
+            except Exception:  # noqa: BLE001
+                pass
 
     async def uninstall(self, sid: str) -> str:
         if sid not in self.catalog:
@@ -206,9 +329,13 @@ class AppStore:
         inst = mine.get(sid)
         if not inst:  # on ne supprime jamais un conteneur qui n'a pas été installé par le centre d'apps
             raise StoreError(404, "App non installée")
-        if inst["state"] == "running":
-            await self.docker.act(inst["container"], "stop")
-        await self.docker.remove(inst["container"])
+        # le conteneur principal d'abord (il cesse de répondre), puis ceux d'accompagnement
+        for c in [inst, *inst.get("members", [])]:
+            if c["state"] == "running":
+                await self.docker.act(c["container"], "stop")
+            await self.docker.remove(c["container"])
+        if self.catalog[sid].get("sidecars"):
+            await self.docker.remove_network(stack_network(sid))
         self.jobs.pop(sid, None)
         return inst["container"]
 
