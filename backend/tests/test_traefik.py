@@ -1,0 +1,134 @@
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.docker_client import DockerClient
+from app.main import create_app
+from app.store import LABEL
+
+from .conftest import BASE, container
+
+
+def app_for(tmp_path, **kw):
+    base = dict(docker_url=BASE, static_dir="/x", db_path=str(tmp_path / "db.sqlite"), store_data_root="/srv/apps",
+                store_bind_ip="100.64.0.1", store_network="atoll-apps", traefik_dir=str(tmp_path))
+    return create_app(Settings(**{**base, **kw}), docker=DockerClient(BASE), poll=False)
+
+
+def tcp(port, ip="0.0.0.0"):
+    return {"PublicPort": port, "Type": "tcp", "IP": ip}
+
+
+def containers(mock):
+    mock.get("/containers/json").mock(return_value=httpx.Response(200, json=[
+        container("a", "jellyfin", ports=[tcp(8096), tcp(8096, "::")]),
+        container("b", "minecraft", ports=[tcp(25565), tcp(25575)]),
+        container("c", "interne", ports=[tcp(9000, "127.0.0.1")]),
+        container("d", "docker-socket-proxy-1", ports=[tcp(2375)]),
+        container("e", "traefik", labels={LABEL: "traefik"}, ports=[tcp(8088)]),
+        container("f", "kuma", labels={LABEL: "uptime-kuma"}, ports=[tcp(3001, "100.64.0.1")]),
+    ]))
+    mock.get(url__regex=r".*/containers/\w+/(json|stats)").mock(return_value=httpx.Response(200, json={}))
+
+
+def written(tmp_path):
+    return json.loads((tmp_path / "atoll.yml").read_text(encoding="utf-8"))
+
+
+def test_view_lists_reachable_ports_only(mock_docker, tmp_path):
+    containers(mock_docker)
+    with TestClient(app_for(tmp_path)) as c:
+        v = c.get("/api/traefik").json()
+        assert v["installed"] is True and v["domain"] == "" and v["enabled"] is True
+        keys = {s["key"]: s for s in v["services"]}
+        # ni loopback, ni briques d'Atoll, ni Traefik lui-même ; IPv4 et IPv6 ne font qu'une ligne
+        assert set(keys) == {"jellyfin:8096", "minecraft:25565", "minecraft:25575", "kuma:3001"}
+        assert keys["jellyfin:8096"]["host"] == "jellyfin" and keys["minecraft:25565"]["host"] == "minecraft-25565"
+        assert keys["kuma:3001"]["store"] is True and not any(s["on"] for s in keys.values())
+
+
+def test_domain_then_routes_write_the_traefik_file(mock_docker, tmp_path):
+    containers(mock_docker)
+    with TestClient(app_for(tmp_path)) as c:
+        assert c.put("/api/traefik/routes", json={"routes": [{"key": "jellyfin:8096", "host": "film"}]}).status_code == 409
+        assert c.put("/api/traefik/domain", json={"domain": "Maison.FR"}).json() == {"domain": "maison.fr"}
+        assert written(tmp_path) == {}
+        r = c.put("/api/traefik/routes", json={"routes": [{"key": "jellyfin:8096", "host": "film"}, {"key": "kuma:3001", "host": "kuma"}]})
+        assert r.json() == {"routes": 2}
+        cfg = written(tmp_path)["http"]
+        assert cfg["routers"]["film"] == {"rule": "Host(`film.maison.fr`)", "service": "film", "entryPoints": ["web"]}
+        assert cfg["services"]["film"]["loadBalancer"]["servers"] == [{"url": "http://100.64.0.1:8096"}]
+        assert [s["on"] for s in c.get("/api/traefik").json()["services"] if s["key"] == "jellyfin:8096"] == [True]
+        assert c.put("/api/traefik/routes", json={"routes": []}).json() == {"routes": 0}
+        assert written(tmp_path) == {}
+        acts = [e["action"] for e in c.get("/api/audit").json()["entries"]]
+        assert "traefik-domain" in acts and acts.count("traefik-routes") == 2
+
+
+@pytest.mark.parametrize("domain", ["a", "maison", "mai son.fr", "x.fr`)||Host(`y", "-a.fr", "a..fr", "a.f"])
+def test_bad_domain_refused(mock_docker, tmp_path, domain):
+    containers(mock_docker)
+    with TestClient(app_for(tmp_path)) as c:
+        assert c.put("/api/traefik/domain", json={"domain": domain}).status_code == 400
+        assert not (tmp_path / "atoll.yml").read_text(encoding="utf-8").strip().strip("{}")
+
+
+@pytest.mark.parametrize("item", [
+    {"key": "jellyfin:8096", "host": "Film`)"}, {"key": "jellyfin:8096", "host": "a.b"}, {"key": "jellyfin:8096", "host": "-x"},
+    {"key": "inconnu:80", "host": "x"}, {"key": "interne:9000", "host": "x"}, {"key": "../etc:1", "host": "x"}])
+def test_bad_routes_refused(mock_docker, tmp_path, item):
+    containers(mock_docker)
+    with TestClient(app_for(tmp_path)) as c:
+        c.put("/api/traefik/domain", json={"domain": "maison.fr"})
+        assert c.put("/api/traefik/routes", json={"routes": [item]}).status_code == 400
+        assert written(tmp_path) == {}
+
+
+def test_duplicate_names_refused(mock_docker, tmp_path):
+    containers(mock_docker)
+    with TestClient(app_for(tmp_path)) as c:
+        c.put("/api/traefik/domain", json={"domain": "maison.fr"})
+        r = c.put("/api/traefik/routes", json={"routes": [{"key": "jellyfin:8096", "host": "x"}, {"key": "kuma:3001", "host": "x"}]})
+        assert r.status_code == 400
+
+
+def test_read_only_and_disabled(mock_docker, tmp_path):
+    containers(mock_docker)
+    with TestClient(app_for(tmp_path, read_only=True)) as c:
+        assert c.put("/api/traefik/domain", json={"domain": "maison.fr"}).status_code == 403
+    with TestClient(app_for(tmp_path, traefik_dir="")) as c:
+        assert c.get("/api/traefik").json()["enabled"] is False
+        assert c.put("/api/traefik/domain", json={"domain": "maison.fr"}).status_code == 403
+
+
+def test_install_with_traefik_adds_and_uninstall_removes_the_route(mock_docker, tmp_path):
+    containers(mock_docker)
+    mock_docker.post("/images/create").mock(return_value=httpx.Response(200, content=b'{"status":"ok"}\n'))
+    mock_docker.post("/containers/create").mock(return_value=httpx.Response(201, json={"Id": "f" * 64}))
+    mock_docker.post(f"/containers/{'f' * 64}/start").mock(return_value=httpx.Response(204))
+    with TestClient(app_for(tmp_path)) as c:
+        # sans domaine : refusé, rien n'est installé
+        assert c.post("/api/store/memos/install", json={"traefik": True}).status_code == 409
+        c.put("/api/traefik/domain", json={"domain": "maison.fr"})
+        r = c.post("/api/store/memos/install", json={"traefik": True, "ports": {"5230": 5299}})
+        assert r.status_code == 202
+        assert written(tmp_path)["http"]["services"]["memos"]["loadBalancer"]["servers"] == [{"url": "http://100.64.0.1:5299"}]
+        # la route de jellyfin, renommée « memos », survit à la désinstallation de l'app memos
+        c.put("/api/traefik/routes", json={"routes": [{"key": "jellyfin:8096", "host": "memos"}]})
+        mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[
+            container("a", "memos", labels={LABEL: "memos"}, ports=[tcp(5299, "100.64.0.1")])]))
+        mock_docker.post(url__regex=r".*/containers/\w+/stop").mock(return_value=httpx.Response(204))
+        mock_docker.delete(url__regex=r".*/containers/\w+").mock(return_value=httpx.Response(204))
+        assert c.post("/api/store/memos/uninstall", json={"confirm": True}).status_code == 200
+        assert "memos" in written(tmp_path)["http"]["routers"]
+
+
+def test_add_makes_a_taken_name_unique(tmp_path):
+    from app.traefik import Routes
+    r = Routes(":memory:", str(tmp_path / "atoll.yml"), "100.64.0.1")
+    assert r.add("a:8000", "web") == "web" and r.add("b:8001", "web") == "web-8001"
+    r.drop_name("a")
+    assert r.routes() == {"b:8001": "web-8001"}

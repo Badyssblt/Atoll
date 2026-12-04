@@ -1,12 +1,13 @@
 """Routes des sessions Claude Code et des demandes de permission."""
+import asyncio
 import json
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from .audit import Audit
-from .claude import ClaudeSessions, clean_text, pick_panes
+from .claude import PAGE, ClaudeSessions, clean_text, pick_panes
 from .permissions import PermissionBroker, token_ok
 from .terminal import Tmux
 
@@ -16,7 +17,7 @@ HOOK_MAX_WAIT = 600.0
 
 async def session_stream(sessions: ClaudeSessions, path):
     """Flux SSE d'une session : l'historique récent d'abord, puis chaque ajout au transcript."""
-    h = sessions.history(path)
+    h = await asyncio.to_thread(sessions.history, path)
     yield f"event: history\ndata: {json.dumps({**h, 'meta': sessions.meta(path)})}\n\n"
     async for events, _ in sessions.follow(path, h["offset"]):
         yield f"data: {json.dumps({'events': events, 'meta': sessions.meta(path)})}\n\n"
@@ -48,13 +49,26 @@ def make_router(sessions: ClaudeSessions, broker: PermissionBroker, tmux: Tmux, 
 
     @r.get("/claude/sessions")
     async def list_sessions():
-        return {"configured": sessions.configured, "read_only": read_only, "sessions": sessions.list()}
+        return {"configured": sessions.configured, "read_only": read_only, "sessions": await asyncio.to_thread(sessions.list)}
 
     @r.get("/claude/sessions/{sid}/stream")
     async def stream(sid: str):
         path = need_session(sid)
 
         return StreamingResponse(session_stream(sessions, path), media_type="text/event-stream", headers=SSE_HEADERS)
+
+    @r.get("/claude/sessions/{sid}/events")
+    async def earlier(sid: str, before: int, limit: int = PAGE):
+        """Messages plus anciens que l'index `before` (le début de la conversation se charge par morceaux)."""
+        path = need_session(sid)
+        return await asyncio.to_thread(sessions.history, path, max(1, min(limit, 1000)), max(0, before))
+
+    @r.get("/claude/sessions/{sid}/images/{uuid}/{index}")
+    async def image(sid: str, uuid: str, index: int):
+        found = await asyncio.to_thread(sessions.image, need_session(sid), uuid, index)
+        if not found:
+            raise HTTPException(404, "Image introuvable")
+        return Response(found[0], media_type=found[1], headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"})
 
     @r.get("/claude/sessions/{sid}/panes")
     async def panes(sid: str):

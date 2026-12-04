@@ -15,7 +15,7 @@ from .audit import Audit
 from .collector import Collector
 from .config import Settings
 from .alerts import Alerts
-from .system import make_router as system_router
+from .system import UpdateWatch, make_router as system_router
 from .terminal import Tmux, make_router as terminal_router
 from .auth import Auth, make_router as auth_router
 from .files import FileStore, make_admin_scope, make_router as files_router, make_scope
@@ -30,6 +30,8 @@ from .claude_api import make_router as claude_router
 from .permissions import PermissionBroker
 from .prefs import Prefs, make_router as settings_router, set_timezone
 from .store import AppStore, load_catalog, make_router as store_router
+from .tailnet import Access, make_router as tailnet_router
+from .traefik import Routes, make_router as traefik_router
 
 DESTRUCTIVE = ("stop", "restart")
 
@@ -71,6 +73,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
                                        else str(Path(settings.db_path).parent / "trash"))
     trash = Trash(settings.db_path, trash_dir, settings.trash_days)
     shares = Shares(settings.db_path)
+    updates = UpdateWatch(ctl_dir=settings.ctl_dir)
     monitor = monitor or SystemMonitor(settings.host_proc, settings.host_sys, settings.disks,
                                        interval=settings.monitor_interval, nvidia_smi=settings.nvidia_smi,
                                        smart_dir=str(Path(settings.ctl_dir) / "smart") if settings.ctl_dir else "")
@@ -88,14 +91,17 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
                     await asyncio.to_thread(trash.purge_old)
                     await asyncio.to_thread(shares.purge_expired)
                 await asyncio.sleep(30)
-        chores = None
+        chores = watcher = None
         if poll:
             collector.start()
             monitor.start()
             chores = asyncio.create_task(housekeeping())
+            watcher = asyncio.create_task(updates.run())
         yield
         if chores:
             chores.cancel()
+        if watcher:
+            watcher.cancel()
         await backups.wait_idle(5)  # laisse finir une sauvegarde en cours avant de fermer les bases
         await collector.stop()
         await monitor.stop()
@@ -164,23 +170,31 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     tmux = tmux or Tmux(settings.tmux_socket, settings.tmux_bin)
     admin_scope = make_admin_scope(scope, auth)
     app.include_router(system_router(settings.files_host_root, ctl_dir=settings.ctl_dir, audit=audit, read_only=settings.read_only,
-                                     guard=lambda request: admin_scope(request)[1]))
+                                     watch=updates, guard=lambda request: admin_scope(request)[1]))
     app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
     claude = claude or ClaudeSessions(settings.claude_home)
     broker = broker or PermissionBroker()
     frames = str(Path(settings.db_path).parent / "frames.json") if settings.frame_offset and settings.db_path != ":memory:" else None
     apps = AppStore(docker, load_catalog(settings.store_catalog), settings.store_data_root, settings.store_bind_ip,
-                    settings.frame_offset, frames)
+                    settings.frame_offset, frames, settings.store_network)
     app.state.store = apps
     app.include_router(settings_router(prefs, current_prefs, apply_pref, settings_info, scope, auth, audit, settings.read_only))
-    app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh))
+    routes = Routes(settings.db_path, str(Path(settings.traefik_dir) / "atoll.yml") if settings.traefik_dir else "", settings.store_bind_ip)
+    routes.render()  # le fichier suit la base dès le démarrage (domaine ou noms changés hors de l'interface)
+    app.state.routes = routes
+    app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh, routes))
+    app.include_router(traefik_router(routes, docker, audit, actor_of, settings.read_only))
+    app.include_router(tailnet_router(Access(settings.db_path), routes, audit, actor_of, settings.read_only,
+                                      guard=lambda request: admin_scope(request)[1], login_enabled=lambda: auth.enabled,
+                                      api_url=settings.tailscale_api_url))
     app.include_router(claude_router(claude, broker, tmux, audit, actor_of, settings.read_only,
                                      settings.hook_token, settings.hook_wait))
 
     @app.get("/api/live")
     async def live():
         return StreamingResponse(
-            merged({"services": collector.stream, "system": monitor.stream, "permissions": broker.stream}),
+            merged({"services": collector.stream, "system": monitor.stream, "permissions": broker.stream,
+                    "update": updates.stream}),
             media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/health")

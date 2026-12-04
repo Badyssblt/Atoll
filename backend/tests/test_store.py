@@ -40,8 +40,9 @@ def test_catalog_is_valid_and_safe():
         body = container_body(a, {p["container"]: p["default"] for p in a["ports"]}, a["id"], "/srv/apps", "100.64.0.1")
         hc = body["HostConfig"]
         assert hc["Privileged"] is False and "no-new-privileges:true" in hc["SecurityOpt"]
-        assert not {"CapAdd", "NetworkMode", "Devices", "PidMode"} & hc.keys()
-        assert all(b.startswith(f"/srv/apps/{a['id']}/") for b in hc["Binds"])
+        assert not {"CapAdd", "NetworkMode", "Devices", "PidMode"} & hc.keys()  # sans réseau demandé : jamais de NetworkMode
+        # dossiers de données sous le dossier de l'app, ou volume Docker nommé en lecture seule (Traefik)
+        assert all(b.startswith(f"/srv/apps/{a['id']}/") or (b.endswith(":ro") and not b.startswith("/")) for b in hc["Binds"])
         assert not any("docker.sock" in b for b in hc["Binds"])
         assert all(x[0]["HostIp"] == "100.64.0.1" for x in hc["PortBindings"].values())
         assert body["Labels"][LABEL] == a["id"]
@@ -200,3 +201,50 @@ def test_fixed_ports_ignore_user_choice_and_report_conflicts(mock_docker):
             container("a", "autre", ports=[{"PublicPort": 21116, "Type": "tcp"}])]))
         r = c.post("/api/store/rustdesk-server/install", json={"ports": {"21116": 30000}})
         assert r.status_code == 409 and "21116" in r.json()["detail"]
+
+
+TRAEFIK = CATALOG["traefik"]
+
+
+def test_network_is_opt_in_and_dedicated():
+    ports = {p["container"]: p["default"] for p in TRAEFIK["ports"]}
+    assert container_body(TRAEFIK, ports, "t", "/srv/apps", "100.64.0.1", "atoll-apps")["HostConfig"]["NetworkMode"] == "atoll-apps"
+    assert "NetworkMode" not in container_body(TRAEFIK, ports, "t", "/srv/apps", "100.64.0.1")["HostConfig"]
+    # une app qui ne le demande pas ne rejoint jamais ce réseau, même s'il est configuré
+    assert "NetworkMode" not in container_body(KUMA, {3001: 3001}, "k", "/srv/apps", "100.64.0.1", "atoll-apps")["HostConfig"]
+    assert [a["id"] for a in CATALOG.values() if a.get("network")] == ["traefik"]
+
+
+def test_traefik_is_safe_and_reads_docker_through_the_readonly_proxy():
+    body = container_body(TRAEFIK, {p["container"]: p["default"] for p in TRAEFIK["ports"]}, "traefik", "/srv/apps", "100.64.0.1", "atoll-apps")
+    assert not any("docker.sock" in b for b in body["HostConfig"]["Binds"])
+    cmd = body["Cmd"]
+    assert "--providers.docker.endpoint=tcp://docker-socket-proxy-ro:2375" in cmd
+    assert "--providers.docker.exposedbydefault=false" in cmd and "--providers.docker.network=atoll-apps" in cmd
+    # 80 et 443 de l'hôte restent libres : le centre d'apps ne publie que sur 1024-65535
+    assert all(int(p["default"]) >= 1024 for p in TRAEFIK["ports"])
+
+
+def test_network_app_refused_until_compose_creates_the_network(mock_docker):
+    mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[]))
+    with TestClient(app_for()) as c:  # STORE_NETWORK vide : ancien docker-compose.yml
+        r = c.post("/api/store/traefik/install", json={})
+        assert r.status_code == 409 and "atoll update" in r.json()["detail"]
+        assert audit(c)[0]["outcome"] == "refused"
+
+
+def test_dns_app_substitutes_domain_and_publishes_port_53_on_the_tailnet_ip_only():
+    dns = CATALOG["dns-tailnet"]
+    body = container_body(dns, {53: 53}, "dns", "/srv/apps", "100.64.0.1", "", "maison.lan")
+    assert body["Cmd"][0] == "--address=/maison.lan/100.64.0.1"
+    assert body["HostConfig"]["PortBindings"] == {"53/tcp": [{"HostIp": "100.64.0.1", "HostPort": "53"}],
+                                                  "53/udp": [{"HostIp": "100.64.0.1", "HostPort": "53"}]}
+    # seul un port imposé peut être sous 1024
+    assert all(p.get("fixed") for a in CATALOG.values() for p in a["ports"] if p["default"] < 1024)
+
+
+def test_dns_app_needs_a_domain_first(mock_docker, tmp_path):
+    mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[]))
+    with TestClient(app_for(db_path=str(tmp_path / "d.sqlite"), traefik_dir=str(tmp_path))) as c:
+        r = c.post("/api/store/dns-tailnet/install", json={})
+        assert r.status_code == 409 and "domaine" in r.json()["detail"]

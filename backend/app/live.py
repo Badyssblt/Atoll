@@ -1,8 +1,8 @@
-"""Un seul flux SSE pour les trois flux permanents (services, système, demandes de permission).
+"""Un seul flux SSE pour les flux permanents (services, système, demandes de permission, mises à jour d'Atoll).
 
 Les navigateurs n'ouvrent que 6 connexions HTTP/1.1 par serveur : avec trois flux par onglet, deux onglets
 suffisaient à bloquer toutes les autres requêtes. Ici chaque événement porte le nom de son flux d'origine
-(`event: services`, `event: system`, `event: permissions`).
+(`event: services`, `event: system`, `event: permissions`, `event: update`).
 """
 import asyncio
 from collections.abc import AsyncIterator, Callable

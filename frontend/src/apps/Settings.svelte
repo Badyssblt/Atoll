@@ -2,6 +2,8 @@
   import { session } from '../lib/auth.svelte.js'
   import { store } from '../lib/store.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
+  import { update } from '../lib/update.svelte.js'
+  import TailnetAccess from '../components/TailnetAccess.svelte'
   import { timezones, hookSnippet, MIN_PASSWORD } from '../lib/settings.js'
 
   let values = $state(null)    // valeurs effectives { trash_days, timezone, host_write }
@@ -124,12 +126,14 @@
       </section>
     {/if}
 
+    {#if allowed}<TailnetAccess />{/if}
+
     <section>
       <h2>Serveur</h2>
       <dl>
         {#if sys}
           <dt>Version d’Atoll</dt>
-          <dd>{sys.version}{#if sys.update_available} · <b>{sys.latest} disponible</b> : lance <code>atoll update</code> sur le serveur{:else if sys.update_available === false} · à jour{/if}</dd>
+          <dd>{update.info?.version ?? sys.version}{#if (update.info ?? sys).update_available} · <b>{(update.info ?? sys).latest} disponible</b>{#if sys.power && !update.card} <button class="btn" onclick={() => update.ask()}>Mettre à jour…</button>{:else if !sys.power} : lance <code>atoll update</code> sur le serveur{/if}{:else if (update.info ?? sys).update_available === false} · à jour{/if}</dd>
           {#if sys.os}
             <dt>Système</dt>
             <dd>{sys.os}{#if sys.os_updates != null} · {sys.os_updates} mise{sys.os_updates > 1 ? 's' : ''} à jour en attente{/if}{#if sys.reboot_required} · <b>redémarrage requis</b>{/if}</dd>

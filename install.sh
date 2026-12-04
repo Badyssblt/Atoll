@@ -205,6 +205,43 @@ ExecStart=/usr/local/sbin/atoll-power
 UNIT
     systemctl daemon-reload && systemctl enable --now atoll-power.path >/dev/null 2>&1 \
       || warn "Le service atoll-power n'a pas démarré : « Redémarrer / Éteindre » restera indisponible dans Réglages."
+    # Mettre à jour Atoll depuis l'interface : Atoll dépose seulement un numéro de version (X.Y.Z) dans /run/atoll/update ; ce service (root)
+    # vérifie le format, lance « atoll update --version X.Y.Z » (qui remplace le conteneur d'Atoll : d'où un service sur l'hôte) et note la
+    # progression dans /run/atoll/update.status, que l'interface lit. Le journal complet est dans /run/atoll/update.log.
+    cat > /usr/local/sbin/atoll-update <<'UPDATE'
+#!/bin/sh
+d=/run/atoll
+v="$(head -c 32 "$d/update" 2>/dev/null | tr -d '\n')"
+rm -f "$d/update"
+printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || exit 0
+state() {
+  printf '{"state":"%s","version":"%s"}\n' "$1" "$v" > "$d/update.status.tmp" && chmod 644 "$d/update.status.tmp" \
+    && mv "$d/update.status.tmp" "$d/update.status"
+}
+state running
+if /usr/local/bin/atoll update --version "$v" > "$d/update.log" 2>&1; then state done; else state failed; fi
+UPDATE
+    chmod 755 /usr/local/sbin/atoll-update
+    cat > /etc/systemd/system/atoll-update.path <<'UNIT'
+[Unit]
+Description=Demande de mise à jour venant d'Atoll
+
+[Path]
+PathExists=/run/atoll/update
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    cat > /etc/systemd/system/atoll-update.service <<'UNIT'
+[Unit]
+Description=Mettre à jour Atoll à la demande de l'interface
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/atoll-update
+UNIT
+    systemctl daemon-reload && systemctl enable --now atoll-update.path >/dev/null 2>&1 \
+      || warn "Le service atoll-update n'a pas démarré : « Mettre à jour » restera indisponible dans l'interface (atoll update sur le serveur)."
     # Santé des disques (SMART) : le conteneur ne touche à aucun disque. Ce service (root) relève chaque disque avec smartctl toutes les
     # 10 minutes et dépose le résultat en lecture seule dans /run/atoll/smart ; Atoll le lit (Moniteur, alertes ntfy).
     command -v smartctl >/dev/null || apt-get install -y smartmontools >/dev/null 2>&1 \

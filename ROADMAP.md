@@ -62,6 +62,10 @@ Non vérifié sur une vraie installation (testé seulement avec des fausses donn
 - « Changer de mode » envoie Maj+Tab ; le raccourci et l'ordre des modes dépendent de la version ;
 - le format des transcripts n'est pas une interface documentée : il peut changer.
 
+## Mise à jour depuis l'interface
+
+Non vérifié sur une vraie installation (testé avec des fichiers simulés) : l'unité `atoll-update.path`/`.service`, le lancement de `atoll update` depuis systemd (PATH, droits), le remplacement du conteneur pendant que la page est ouverte (reconnexion du flux et rechargement), l'interrogation de l'API GitHub depuis le serveur.
+
 ## Centre d'apps
 
 - N'installe que les apps de `backend/app/catalog.json`. Pour en ajouter une : y ajouter un modèle (image, ports, dossiers, variables), le relire, commiter. Le catalogue est vérifié au démarrage.
@@ -83,4 +87,7 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 - Installateur (`install.sh`, commande `atoll`) et workflow de publication : jamais exécutés pour de vrai (seulement `--dry-run`, et un `docker build` local). Voir la fin de [docs/INSTALL.md](docs/INSTALL.md).
 - Sauvegardes, corbeille et liens de partage : testés avec de faux fichiers seulement. À vérifier sur le serveur : grosses sauvegardes (durée, espace disque, mémoire), corbeille entre deux disques (copie au lieu de renommage), liens publics derrière `tailscale serve` (adresse du client, en-têtes), heure locale du conteneur pour les horaires (`TZ`).
 - Les 25 nouvelles apps : images et étiquettes non vérifiées contre les registres (pas d'accès réseau pendant le développement), seul le chargeur du catalogue les valide. Les images qui tournent sans être root (Grafana, etc.) ont été écartées car les dossiers de données sont créés par Docker en root.
+- Traefik (centre d'apps) : image `traefik:v3.2`, proxy `docker-socket-proxy-ro` et réseau `atoll-apps` jamais lancés pour de vrai. À vérifier : que Traefik n'a pas besoin d'autres routes Docker que celles ouvertes (conteneurs, événements, réseaux, version, ping), que `atoll update` recrée bien le réseau et le second proxy, et que Traefik joint les conteneurs. Pas encore fait : mettre les apps du catalogue sur `atoll-apps` avec leurs étiquettes `traefik.*` (il faut d'abord choisir un nom de domaine), logo officiel de Traefik.
+- Adresses Traefik : jamais vues sur un vrai serveur. À vérifier : que le conteneur Traefik joint `IP-Tailscale:port` (port publié, retour par l'hôte), que le volume `atoll-traefik-dynamic` est bien accessible en écriture par `APP_UID` (chown dans `entrypoint.sh`) et que Traefik recharge le fichier à chaud. Pas de HTTPS ni d'authentification devant les noms.
+- Tailnet (API Tailscale) : jamais essayé avec une vraie clé. À vérifier : les chemins de l'API (`/tailnet/-/devices`, `/tailnet/-/dns/split-dns`, `/device/{id}/authorized`), la forme de la réponse, que `PATCH` avec `null` retire bien un domaine, et que dnsmasq (image `4km3/dnsmasq`, option `--address`) tourne sans droit en plus et que le port 53 se publie sur l'IP Tailscale. Non géré : ACL, clés, routes annoncées.
 - RustDesk : image `rustdesk-server-s6` (hbbs + hbbr dans un conteneur). Ports 21115-21119 imposés, 21116 aussi en UDP.

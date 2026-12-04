@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 
@@ -78,10 +79,66 @@ def test_list_and_meta(home):
 
 def test_list_skips_old_and_unconfigured(home, tmp_path):
     f = next(home.glob("projects/*/*.jsonl"))
-    old = f.stat().st_mtime - 10 * 86400
+    old = f.stat().st_mtime - 30 * 86400
     os.utime(f, (old, old))
     assert ClaudeSessions(str(home)).list() == []
     assert ClaudeSessions("").list() == [] and ClaudeSessions(str(tmp_path / "rien")).configured is False
+
+
+def session_file(home, sid, records, folder="-home-u-projet"):
+    d = home / "projects" / folder
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{sid}.jsonl").write_text("".join(line(**r) for r in records), encoding="utf-8")
+
+
+def convo(uuid="u1", first="Corrige le bug", extra=()):
+    return [dict(type="user", uuid=uuid, timestamp="2026-12-03T10:00:00Z", cwd=CWD, message={"role": "user", "content": first}),
+            dict(type="assistant", uuid=uuid + "a", timestamp="2026-12-03T10:00:05Z",
+                 message={"role": "assistant", "content": [{"type": "text", "text": "Fait."}]}), *extra]
+
+
+def test_title_is_the_generated_one_not_the_first_message(home):
+    other = "22222222-2222-3333-4444-555555555555"
+    session_file(home, other, [dict(type="ai-title", aiTitle="Corriger le bug du menu", sessionId=other), *convo("v1")])
+    m = next(x for x in ClaudeSessions(str(home)).list() if x["id"] == other)
+    assert m["title"] == "Corriger le bug du menu" and m["renamed"] is False
+
+
+def test_renamed_title_beats_generated_title(home):
+    other = "22222222-2222-3333-4444-555555555555"
+    session_file(home, other, [dict(type="ai-title", aiTitle="Titre IA"), *convo("v1"), dict(type="custom-title", customTitle="Mon nom")])
+    m = next(x for x in ClaudeSessions(str(home)).list() if x["id"] == other)
+    assert m["title"] == "Mon nom" and m["renamed"] is True
+
+
+def test_title_and_first_message_come_from_the_start_of_a_long_session(home):
+    """Le titre IA est écrit une seule fois, au début : un fichier plus long que la zone lue en fin ne doit pas le perdre."""
+    other = "22222222-2222-3333-4444-555555555555"
+    filler = [dict(type="user", uuid=f"f{i}", message={"role": "user", "content": "message intermédiaire " + "x" * 400}) for i in range(1500)]
+    session_file(home, other, [dict(type="ai-title", aiTitle="Titre du début"), *convo("v1", "Premier message"), *filler])
+    m = next(x for x in ClaudeSessions(str(home)).list() if x["id"] == other)
+    assert m["title"] == "Titre du début"
+    session_file(home, other, [*convo("v1", "Premier message"), *filler])  # sans titre : le vrai premier message, pas un du milieu
+    assert next(x for x in ClaudeSessions(str(home)).list() if x["id"] == other)["title"] == "Premier message"
+
+
+def test_resumed_session_is_listed_once(home):
+    """--resume recopie l'historique dans un nouveau fichier : une seule entrée (la plus récente), avec le nombre de reprises."""
+    old, new = "22222222-2222-3333-4444-555555555555", "33333333-2222-3333-4444-555555555555"
+    session_file(home, old, convo("r1"))
+    session_file(home, new, [*convo("r1"), dict(type="user", uuid="r2", message={"role": "user", "content": "Et ensuite ?"})])
+    t = next(home.glob(f"projects/*/{old}.jsonl")).stat().st_mtime
+    os.utime(next(home.glob(f"projects/*/{old}.jsonl")), (t - 100, t - 100))
+    ids = [m["id"] for m in ClaudeSessions(str(home)).list()]
+    assert ids.count(new) == 1 and old not in ids
+    assert next(m for m in ClaudeSessions(str(home)).list() if m["id"] == new)["resumed"] == 1
+
+
+def test_files_without_a_real_conversation_are_hidden(home):
+    for i, records in enumerate([[dict(type="last-prompt", lastPrompt="x")],  # rien d'autre
+                                 [dict(type="user", uuid="s1", message={"role": "user", "content": "Bonjour"})]]):  # aucune réponse
+        session_file(home, f"4444444{i}-2222-3333-4444-555555555555", records)
+    assert [m["id"] for m in ClaudeSessions(str(home)).list()] == [SID]
 
 
 @pytest.mark.parametrize("sid", ["../etc/passwd", "x", SID + "/..", SID.replace("1", "g")])
@@ -93,6 +150,90 @@ def test_history_limits_and_offset(home):
     s = ClaudeSessions(str(home))
     h = s.history(s.find(SID), limit=2)
     assert len(h["events"]) == 2 and h["offset"] == s.find(SID).stat().st_size
+
+
+def long_session(home, n=1200):
+    """Une longue conversation : bien plus que ce qu'une lecture de la fin du fichier ramènerait."""
+    sid = "77777777-2222-3333-4444-555555555555"
+    records = []
+    for i in range(n):
+        records.append(dict(type="user", uuid=f"q{i}", timestamp="2026-12-03T10:00:00Z", cwd=CWD,
+                            message={"role": "user", "content": f"question {i} " + "x" * 300}))
+        records.append(dict(type="assistant", uuid=f"r{i}",
+                            message={"role": "assistant", "content": [{"type": "text", "text": f"réponse {i}"}]}))
+    session_file(home, sid, records)
+    return ClaudeSessions(str(home)), sid
+
+
+def test_history_reaches_the_very_first_message_by_pages(home):
+    s, sid = long_session(home)
+    path = s.find(sid)
+    assert path.stat().st_size > 600_000
+    h = s.history(path, limit=200)
+    assert h["total"] == 2400 and h["start"] == 2200 and h["events"][-1]["text"] == "réponse 1199"
+    texts, before = [], h["start"]
+    while before > 0:  # on remonte page par page jusqu'au début
+        page = s.history(path, limit=500, before=before)
+        texts = [e["text"] for e in page["events"]] + texts
+        before = page["start"]
+    assert texts[0].startswith("question 0 ") and len(texts) == 2200
+    assert s.history(path, limit=10, before=0)["events"] == []  # rien avant le début
+
+
+def test_history_only_rereads_what_was_appended(home):
+    s, sid = long_session(home, 20)
+    path = s.find(sid)
+    first = s.history(path)
+    with open(path, "a", encoding="utf-8", newline="") as f:
+        f.write(line(type="assistant", uuid="nouveau", message={"role": "assistant", "content": [{"type": "text", "text": "ajout"}]}))
+        f.write('{"type": "assistant", "uuid": "coupe"')  # ligne en cours d'écriture : pas encore comptée
+    again = s.history(path)
+    assert again["total"] == first["total"] + 1 and again["events"][-1]["text"] == "ajout"
+    assert again["offset"] < path.stat().st_size  # la ligne partielle sera lue par le suivi, une fois complète
+
+
+PNG_BYTES = bytes([137, 80, 78, 71, 13, 10, 26, 10]) + b"image"
+PNG = base64.b64encode(PNG_BYTES).decode()
+IMG_UUID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+
+def image_session(home, media="image/png", data=PNG):
+    session_file(home, SID2, [dict(type="user", uuid=IMG_UUID, message={"role": "user", "content": [
+        {"type": "text", "text": "Regarde"}, {"type": "image", "source": {"type": "base64", "media_type": media, "data": data}}]}),
+        *convo("v9")[1:]])
+
+
+SID2 = "88888888-2222-3333-4444-555555555555"
+
+
+def test_images_are_events_and_served_from_the_transcript(home):
+    image_session(home)
+    s = ClaudeSessions(str(home))
+    events = s.history(s.find(SID2))["events"]
+    (img,) = [e for e in events if e["kind"] == "image"]
+    assert img == {"id": f"{IMG_UUID}:1", "ts": None, "kind": "image", "uuid": IMG_UUID, "index": 1, "media": "image/png"}  # pas de base64 dans l'événement
+    assert s.image(s.find(SID2), IMG_UUID, 1) == (base64.b64decode(PNG), "image/png")
+    c = TestClient(app_for(home, FakeTmux(PANES)))
+    r = c.get(f"/api/claude/sessions/{SID2}/images/{IMG_UUID}/1")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == PNG_BYTES
+    assert c.get(f"/api/claude/sessions/{SID2}/images/{IMG_UUID}/0").status_code == 404  # le bloc 0 est du texte
+    assert c.get(f"/api/claude/sessions/{SID2}/images/{IMG_UUID}/9").status_code == 404
+    assert c.get(f"/api/claude/sessions/{SID2}/images/..%2Fx/1").status_code == 404
+
+
+def test_unsafe_image_types_are_ignored(home):
+    image_session(home, media="image/svg+xml")
+    s = ClaudeSessions(str(home))
+    assert not [e for e in s.history(s.find(SID2))["events"] if e["kind"] == "image"]
+    assert s.image(s.find(SID2), IMG_UUID, 1) is None
+
+
+def test_earlier_endpoint(home):
+    s, sid = long_session(home, 50)
+    c = TestClient(app_for(home, FakeTmux(PANES)))
+    r = c.get(f"/api/claude/sessions/{sid}/events", params={"before": 40, "limit": 10})
+    assert r.status_code == 200 and r.json()["start"] == 30 and len(r.json()["events"]) == 10
+    assert c.get("/api/claude/sessions/{}/events".format("../x"), params={"before": 1}).status_code == 404
 
 
 async def test_follow_yields_appended_and_waits_for_full_line(home):

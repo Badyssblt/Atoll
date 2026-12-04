@@ -5,15 +5,19 @@ Le chemin d'un transcript n'est jamais construit depuis l'entrée de l'utilisate
 l'identifiant dans la liste des fichiers existants.
 """
 import asyncio
+import base64
 import json
 import os
 import re
 import time
 from pathlib import Path
 
+IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}  # pas de SVG : il peut contenir du script
 SESSION_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
 TAIL_BYTES = 262_144
-HISTORY_BYTES = 1_572_864
+HEAD_BYTES = 131_072  # le titre généré par Claude (« ai-title ») et le premier message sont écrits au début du fichier
+CHUNK_BYTES = 4_194_304
+PAGE = 200  # événements envoyés d'un coup ; les plus anciens se chargent à la demande
 ACTIVE_SECONDS = 600
 SHELLS = {"bash", "zsh", "fish", "sh", "dash", "tmux"}
 TEST_RE = re.compile(r"\b(pytest|vitest|jest|npm (run )?test|pnpm (run )?test|yarn test|cargo test|go test|dotnet test|unittest)\b")
@@ -72,6 +76,11 @@ def events_from(obj: dict) -> list[dict]:
             if not text or text.startswith(NOISE_PREFIXES):
                 continue
             out.append({"id": eid, "ts": ts, "kind": "user" if typ == "user" else "assistant", "text": clip(text, 6000)})
+        elif kind == "image":
+            src = b.get("source") or {}
+            if src.get("type") == "base64" and src.get("media_type") in IMAGE_TYPES and base:
+                # L'image (base64, lourde) reste dans le fichier : on n'envoie qu'une référence, voir ClaudeSessions.image().
+                out.append({"id": eid, "ts": ts, "kind": "image", "uuid": base, "index": i, "media": src["media_type"]})
         elif kind == "tool_use":
             out.append({"id": eid, "ts": ts, "kind": "tool", "tool_use_id": b.get("id"),
                         **tool_summary(b.get("name", ""), b.get("input"))})
@@ -83,8 +92,13 @@ def events_from(obj: dict) -> list[dict]:
 
 def meta_from(obj: dict) -> dict:
     m = {}
+    # Deux titres : « custom-title » (session renommée par l'utilisateur) l'emporte sur « ai-title » (titre généré par Claude Code).
     if obj.get("type") == "custom-title" and obj.get("customTitle"):
-        m["title"] = obj["customTitle"]
+        m["custom_title"] = obj["customTitle"]
+    if obj.get("type") == "ai-title" and obj.get("aiTitle"):
+        m["ai_title"] = obj["aiTitle"]
+    if obj.get("type") == "summary" and obj.get("summary"):
+        m["summary"] = obj["summary"]  # anciens transcripts
     if obj.get("type") == "last-prompt" and obj.get("lastPrompt"):
         m["last_prompt"] = obj["lastPrompt"]
     if obj.get("type") == "mode" and obj.get("mode"):
@@ -113,6 +127,11 @@ def parse_lines(raw: bytes, drop_first: bool) -> list[dict]:
     return out
 
 
+def read_head(path: Path, n: int) -> bytes:
+    with open(path, "rb") as f:
+        return f.read(n)
+
+
 def read_tail(path: Path, n: int) -> tuple[bytes, bool, int]:
     size = path.stat().st_size
     with open(path, "rb") as f:
@@ -125,6 +144,7 @@ class ClaudeSessions:
         self.projects = Path(home) / "projects" if home else None
         self.clock = clock
         self._cache: dict = {}
+        self._hist: dict = {}  # transcripts déjà lus en entier (3 au plus)
 
     @property
     def configured(self) -> bool:
@@ -140,40 +160,111 @@ class ClaudeSessions:
         key = (str(path), st.st_mtime_ns, st.st_size)
         if (hit := self._cache.get(key)) is not None:
             return hit
-        raw, partial, _ = read_tail(path, TAIL_BYTES)
-        meta, preview, first = {}, "", ""
-        for obj in parse_lines(raw, partial):
+        tail, partial, size = read_tail(path, TAIL_BYTES)
+        # Début du fichier (titre IA, vrai premier message, identité de la conversation) puis fin (renommage, dernier message, mode).
+        objs = parse_lines(read_head(path, HEAD_BYTES), False)
+        head_len = len(objs)
+        if size > TAIL_BYTES + HEAD_BYTES:
+            objs += parse_lines(tail, partial)
+        elif size > HEAD_BYTES:  # les deux zones se recouvrent : on lit simplement tout ce qui dépasse la tête
+            objs = parse_lines(read_head(path, size), False)
+            head_len = len(objs)
+        meta, preview, first, replies, root = {}, "", "", 0, None
+        for i, obj in enumerate(objs):
             meta.update(meta_from(obj))
+            if root is None and obj.get("type") in ("user", "assistant") and obj.get("uuid") and not obj.get("isMeta"):
+                root = obj["uuid"]  # une reprise (--resume) recopie l'historique : même racine que la session d'origine
             for e in events_from(obj):
                 if e["kind"] in ("user", "assistant"):
                     preview = e["text"]
-                if e["kind"] == "user" and not first:
+                    replies += e["kind"] == "assistant"
+                if e["kind"] == "user" and not first and i < head_len:
                     first = e["text"]
-        title = meta.get("title") or first or meta.get("last_prompt") or Path(meta.get("cwd", path.parent.name)).name
-        res = {"id": path.stem, "title": clip(title, 70), "cwd": meta.get("cwd"), "branch": meta.get("branch"),
-               "mode": meta.get("mode"), "mode_label": MODE_LABELS.get(meta.get("mode"), meta.get("mode")),
-               "last_activity": meta.get("last_activity"), "preview": clip(preview, 140),
+        title = (meta.get("custom_title") or meta.get("ai_title") or meta.get("summary") or first or meta.get("last_prompt")
+                 or Path(meta.get("cwd", path.parent.name)).name)
+        res = {"id": path.stem, "title": clip(title, 70), "renamed": bool(meta.get("custom_title")), "cwd": meta.get("cwd"),
+               "branch": meta.get("branch"), "mode": meta.get("mode"), "mode_label": MODE_LABELS.get(meta.get("mode"), meta.get("mode")),
+               "last_activity": meta.get("last_activity"), "preview": clip(preview, 140), "root": root,
+               "real": bool(first and replies),  # une vraie conversation : un message de l'utilisateur et une réponse de Claude
                "active": self.clock() - st.st_mtime < ACTIVE_SECONDS}
         if len(self._cache) > 500:
             self._cache.clear()
         self._cache[key] = res
         return res
 
-    def list(self, days: float = 3, limit: int = 30) -> list[dict]:
+    def list(self, days: float = 14, limit: int = 60) -> list[dict]:
+        """Sessions récentes, la plus récente d'abord : sans les fichiers vides ou sans réponse, et une seule entrée par conversation
+        (une session reprise avec --resume est un nouveau fichier qui recopie l'ancien : on garde le plus récent)."""
         if not self.configured:
             return []
         cutoff = self.clock() - days * 86400
         files = [(p.stat().st_mtime, p) for p in self.projects.glob("*/*.jsonl")]
-        files = sorted((f for f in files if f[0] >= cutoff), key=lambda f: f[0], reverse=True)[:limit]
-        return [self.meta(p) for _, p in files]
+        files = sorted((f for f in files if f[0] >= cutoff), key=lambda f: f[0], reverse=True)
+        out, roots = [], {}
+        for _, p in files:
+            m = self.meta(p)
+            if not m["real"]:
+                continue
+            if m["root"] and m["root"] in roots:
+                roots[m["root"]]["resumed"] += 1
+                continue
+            m = {**m, "resumed": 0}
+            if m["root"]:
+                roots[m["root"]] = m
+            out.append(m)
+            if len(out) >= limit:
+                break
+        return out
 
-    def history(self, path: Path, limit: int = 150) -> dict:
-        raw, partial, size = read_tail(path, HISTORY_BYTES)
-        events, meta = [], {}
-        for obj in parse_lines(raw, partial):
-            meta.update(meta_from(obj))
-            events += events_from(obj)
-        return {"events": events[-limit:], "offset": size, "meta": meta}
+    def image(self, path: Path, uuid: str, index: int) -> tuple[bytes, str] | None:
+        """Octets et type de l'image n°`index` du message `uuid` (relue dans le transcript, jamais mise en mémoire)."""
+        if not SESSION_RE.match(uuid):
+            return None
+        needle = uuid.encode()
+        with open(path, "rb") as f:
+            for raw in f:
+                if needle not in raw:
+                    continue
+                for obj in parse_lines(raw, False):
+                    content = (obj.get("message") or {}).get("content")
+                    if obj.get("uuid") == uuid and isinstance(content, list) and 0 <= index < len(content):
+                        b = content[index]
+                        src = b.get("source") or {} if isinstance(b, dict) and b.get("type") == "image" else {}
+                        if src.get("type") == "base64" and src.get("media_type") in IMAGE_TYPES:
+                            try:
+                                return base64.b64decode(src.get("data") or "", validate=True), src["media_type"]
+                            except ValueError:
+                                return None
+        return None
+
+    def _load(self, path: Path) -> dict:
+        """Tous les événements du transcript, du début à la dernière ligne complète. Relu seulement depuis la fin déjà lue."""
+        size = path.stat().st_size
+        st = self._hist.get(str(path))
+        if st is None or st["offset"] > size:  # première lecture, ou fichier remplacé / tronqué
+            st = {"offset": 0, "events": []}
+        with open(path, "rb") as f:
+            f.seek(st["offset"])
+            buf = b""
+            while chunk := f.read(CHUNK_BYTES):
+                buf += chunk
+                *whole, buf = buf.split(b"\n")
+                for obj in parse_lines(b"\n".join(whole), False):
+                    st["events"] += events_from(obj)
+                st["offset"] += sum(len(x) + 1 for x in whole)
+        if len(self._hist) >= 3:
+            self._hist.pop(next(iter(self._hist)))
+        self._hist[str(path)] = st
+        return st
+
+    def history(self, path: Path, limit: int = PAGE, before: int | None = None) -> dict:
+        """Les `limit` événements qui précèdent l'index `before` (par défaut : les derniers). `start` = index du premier renvoyé :
+        les index ne changent pas quand la conversation s'allonge, on s'en sert pour charger la suite vers le début."""
+        st = self._load(path)
+        events = st["events"]
+        end = len(events) if before is None else max(0, min(before, len(events)))
+        start = max(0, end - limit)
+        return {"events": events[start:end], "offset": st["offset"], "start": start, "total": len(events)}
 
     async def follow(self, path: Path, offset: int, interval: float = 1.0):
         """Produit (événements, méta) à chaque ajout dans le fichier. Gère la ligne partielle de fin."""

@@ -32,6 +32,8 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 | `claude.py`, `claude_api.py` | Sessions Claude Code : transcripts sous `CLAUDE_HOME`, envoi de texte par `tmux send-keys -l`, changement de mode par Maj+Tab (BTab). |
 | `permissions.py` | File des demandes de permission du hook (long-polling, jeton `HOOK_TOKEN`). |
 | `store.py` + `catalog.json` | Centre d'apps : installation/désinstallation de conteneurs étiquetés. |
+| `tailnet.py` | Gestion du tailnet (`/api/tailnet`) par l'API Tailscale : appareils, DNS fractionné, test DNS. Désactivé par défaut, clé en base. |
+| `traefik.py` | Adresses Traefik (`/api/traefik`) : domaine + noms par service, écrits dans `atoll.yml` (fournisseur « file »). |
 | `scripts/`, `install.sh`, `.github/workflows/` | Installation et publication : `install.sh` (extrait `/dist` de l'image), commande `atoll`, `entrypoint.sh` (UID de l'hôte), workflow de publication sur ghcr.io. |
 | `auth.py` | Compte admin, scrypt, sessions, verrouillage, code d'installation (assistant de première connexion), changement de mot de passe. |
 | `prefs.py` | Réglages modifiables depuis l'interface (corbeille, fuseau, écriture sur le disque) : table SQLite, validation, application à chaud. |
@@ -51,7 +53,7 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 - `backups` (GET, POST), `backups/{id}` (PUT, DELETE avec confirmation), `backups/{id}/run` (202), `backups/{id}/runs`, `backups/runs/{id}/restore`, `backups/runs/{id}` (DELETE avec confirmation)
 - `store` (GET), `store/{id}/install` (202, asynchrone), `store/{id}/uninstall` (confirmation requise)
 - `claude/*`, `hook/permission` (en-tête `x-hook-token`)
-- `live` : **le** flux SSE, événements nommés `services`, `system`, `permissions`.
+- `live` : **le** flux SSE, événements nommés `services`, `system`, `permissions`, `update` (version disponible et progression d'une mise à jour d'Atoll, `system.py::UpdateWatch`).
   Les anciens flux par fonctionnalité existent encore (utilisés par les tests).
 
 ### Sauvegardes, corbeille, partage
@@ -68,12 +70,13 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 - Les chemins d'API sont relatifs à la racine de la portée. Les réponses indiquent `scope`, `root_name`, `places`, `writable`.
 - Règles de refus : voir [SECURITY.md](SECURITY.md).
 
-### Centre d'apps : schéma de `catalog.json` (31 apps)
+### Centre d'apps : schéma de `catalog.json` (32 apps)
 
 Champs : `id, name, category, icon, tint, summary, image, ports[{container, default, label, web?, udp?, fixed?}],
-volumes[{container, sub, label}], env, cmd, note`. Validé par `load_catalog` au chargement (une erreur empêche le démarrage).
+volumes[{container, sub, label}], env, cmd, note, network?`. Validé par `load_catalog` au chargement (une erreur empêche le démarrage).
 Les données vont sous `STORE_DATA_ROOT/<id>/<sub>`. Les ports sont liés à l'IP Tailscale (`STORE_BIND_IP`).
 Port `fixed` : la valeur de l'utilisateur est ignorée, 409 si pris. Port `udp` : publié en tcp et udp.
+`network: true` : le conteneur rejoint le réseau `STORE_NETWORK` (`atoll-apps`, créé par `docker-compose.yml`) ; sans ce réglage (ancien compose), l'installation est refusée en 409. Traefik s'y connecte au proxy `docker-socket-proxy-ro`.
 
 ### Authentification
 

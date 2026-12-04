@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { ago, baseName, mergeEvents, modeTone, summarize, MAX_EVENTS } from './claude.js'
+import { prependEvents, ago, baseName, mergeEvents, modeTone, summarize, MAX_EVENTS, dayLabel, groupSessions, groupEvents, toolsSummary, renderMarkdown } from './claude.js'
 
 const tool = (id, category, target, extra = {}) => ({ id, kind: 'tool', tool_use_id: id, category, target, ...extra })
+
+describe('prependEvents', () => {
+  it('place les anciens avant, sans doublon', () => {
+    expect(prependEvents([{ id: '3' }, { id: '4' }], [{ id: '1' }, { id: '2' }, { id: '3' }]).map((e) => e.id)).toEqual(['1', '2', '3', '4'])
+  })
+})
 
 describe('mergeEvents', () => {
   it('ignore les doublons et borne la liste', () => {
@@ -41,4 +47,79 @@ it('baseName, modeTone, ago', () => {
   expect(ago('2026-12-03T11:57:00Z', now)).toBe('il y a 3 min')
   expect(ago('2026-12-01T12:00:00Z', now)).toBe('il y a 2 j')
   expect(ago('nope', now)).toBe('')
+})
+
+describe('barre latérale des sessions', () => {
+  const now = Date.parse('2026-12-04T15:00:00')
+  const mk = (title, cwd, last, extra = {}) => ({ title, cwd, last_activity: last, preview: '', branch: null, ...extra })
+  const list = [
+    mk('Pull depuis main', '/home/u/atoll', '2026-12-04T10:00:00'),
+    mk('Lancer le serveur', '/home/u/atoll', '2026-12-03T23:00:00'),
+    mk('Ergonomie', '/home/u/cuix', '2026-12-01T10:00:00'),
+    mk('Vieux sujet', '/home/u/cuix', '2026-10-01T10:00:00', { branch: 'claude/vieux' }),
+  ]
+  it('classe par date', () => {
+    expect(dayLabel('2026-12-04T01:00:00', now)).toBe("Aujourd'hui")
+    expect(dayLabel('2026-12-03T23:59:00', now)).toBe('Hier')
+    expect(dayLabel('2026-12-01T10:00:00', now)).toBe('7 derniers jours')
+    expect(dayLabel('2026-10-01T10:00:00', now)).toBe('Plus ancien')
+    expect(dayLabel('nimporte quoi', now)).toBe('Plus ancien')
+  })
+  it('groupe par date en gardant l’ordre', () => {
+    const g = groupSessions(list, { now })
+    expect(g.map((x) => x.label)).toEqual(["Aujourd'hui", 'Hier', '7 derniers jours', 'Plus ancien'])
+    expect(g[0].items[0].title).toBe('Pull depuis main')
+  })
+  it('groupe par dossier', () => {
+    const g = groupSessions(list, { by: 'project', now })
+    expect(g.map((x) => [x.label, x.items.length])).toEqual([['atoll', 2], ['cuix', 2]])
+  })
+  it('filtre par titre, dossier ou branche', () => {
+    expect(groupSessions(list, { query: 'serveur', now }).flatMap((g) => g.items)).toHaveLength(1)
+    expect(groupSessions(list, { query: 'CUIX', now }).flatMap((g) => g.items)).toHaveLength(2)
+    expect(groupSessions(list, { query: 'claude/vieux', now }).flatMap((g) => g.items)).toHaveLength(1)
+    expect(groupSessions(list, { query: 'zzz', now })).toEqual([])
+  })
+})
+
+describe('conversation', () => {
+  const tool = (id, category, target, extra = {}) => ({ id, kind: 'tool', tool_use_id: id, tool: 'X', category, target, ...extra })
+  it('replie les outils consécutifs en une série', () => {
+    const blocks = groupEvents([
+      { id: 'u', kind: 'user', text: 'Salut' }, tool('t1', 'read', '/a'), tool('t2', 'read', '/b'), tool('t3', 'command', 'ls'),
+      { id: 'a', kind: 'assistant', text: 'Fini' }, tool('t4', 'edit', '/a'),
+    ])
+    expect(blocks.map((b) => b.type)).toEqual(['user', 'tools', 'assistant', 'tools'])
+    expect(blocks[1].items).toHaveLength(3)
+    expect(toolsSummary(blocks[1].items)).toBe('Lit 2 fichiers, exécute 1 commande')
+  })
+  it('garde les images comme blocs à part', () => {
+    const blocks = groupEvents([{ id: 'u:1', kind: 'image', uuid: 'u', index: 1 }, { id: 'a', kind: 'assistant', text: 'Vu' }])
+    expect(blocks).toEqual([{ type: 'image', id: 'u:1', uuid: 'u', index: 1 }, { type: 'assistant', id: 'a', text: 'Vu', ts: undefined }])
+  })
+  it('garde seulement les échecs, rattachés à leur série', () => {
+    const blocks = groupEvents([
+      tool('t1', 'command', 'pytest'), { id: 'r1', kind: 'result', tool_use_id: 't1', ok: false, text: '1 failed' },
+      { id: 'r2', kind: 'result', tool_use_id: 't1', ok: true, text: 'ok' },
+    ])
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0].failures).toEqual([{ id: 'r1', tool: 'pytest', text: '1 failed' }])
+  })
+})
+
+describe('texte de Claude', () => {
+  it('échappe le HTML', () => {
+    expect(renderMarkdown('<img src=x onerror=alert(1)> & "q"')).toBe('<p>&lt;img src=x onerror=alert(1)&gt; &amp; &quot;q&quot;</p>')
+    expect(renderMarkdown('`<b>`')).toBe('<p><code>&lt;b&gt;</code></p>')
+  })
+  it('met en forme code, gras, listes et paragraphes', () => {
+    expect(renderMarkdown('Un **gras** et `code`\nsuite\n\nAutre')).toBe('<p>Un <strong>gras</strong> et <code>code</code><br>suite</p><p>Autre</p>')
+    expect(renderMarkdown('- a\n- b\n\n1. c')).toBe('<ul><li>a</li><li>b</li></ul><ol><li>c</li></ol>')
+    expect(renderMarkdown('```js\nif (a < b) {}\n```')).toBe('<pre><code>if (a &lt; b) {}</code></pre>')
+    expect(renderMarkdown('## Titre')).toBe('<p class="h">Titre</p>')
+  })
+  it('supporte un bloc de code non fermé et le texte vide', () => {
+    expect(renderMarkdown('```\nx')).toBe('<pre><code>x</code></pre>')
+    expect(renderMarkdown('')).toBe('')
+  })
 })

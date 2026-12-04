@@ -38,6 +38,9 @@ class Settings:
     hook_wait: float = 540.0
     store_data_root: str = ""  # chemin SUR L'HÔTE des données des apps installées ; vide : installation désactivée
     store_bind_ip: str = ""    # IP où publier les ports des apps (l'IP Tailscale) ; vide : installation désactivée
+    store_network: str = ""    # réseau Docker réservé aux apps qui le demandent (ex. Traefik) ; vide : ces apps sont refusées
+    tailscale_api_url: str = "https://api.tailscale.com/api/v2"  # API de Tailscale (changée seulement par les tests)
+    traefik_dir: str = ""      # dossier où écrire la configuration de Traefik (volume partagé) ; vide : adresses désactivées
     store_catalog: str = str(Path(__file__).with_name("catalog.json"))
     frame_offset: int = 0      # relais d'encadrement (frame_proxy.py) : apps ouvertes sur port + décalage ; 0 : désactivé
     ntfy_url: str = ""  # adresse du sujet ntfy (ex. https://ntfy.sh/mon-sujet) ; vide : pas d'alertes
@@ -73,6 +76,9 @@ class Settings:
             hook_wait=float(os.getenv("HOOK_WAIT", cls.hook_wait)),
             store_data_root=os.getenv("STORE_DATA_ROOT", cls.store_data_root),
             store_bind_ip=os.getenv("STORE_BIND_IP", cls.store_bind_ip),
+            store_network=os.getenv("STORE_NETWORK", cls.store_network),
+            tailscale_api_url=os.getenv("TAILSCALE_API_URL", cls.tailscale_api_url),
+            traefik_dir=os.getenv("TRAEFIK_DIR", cls.traefik_dir),
             store_catalog=os.getenv("STORE_CATALOG", cls.store_catalog),
             frame_offset=int(os.getenv("FRAME_OFFSET", cls.frame_offset)),
             ntfy_url=os.getenv("NTFY_URL", cls.ntfy_url),

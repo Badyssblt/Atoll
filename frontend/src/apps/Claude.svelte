@@ -1,6 +1,6 @@
 <script>
   import Icon from '../components/Icon.svelte'
-  import { ago, baseName, mergeEvents, modeTone, summarize, TOOL_LABELS } from '../lib/claude.js'
+  import { ago, baseName, groupEvents, groupSessions, mergeEvents, prependEvents, modeTone, renderMarkdown, summarize, toolsSummary, TOOL_LABELS } from '../lib/claude.js'
   const TONE = { ok: 'ok', info: '', off: '', warn: 'warn', danger: 'bad' }
 
   let info = $state(null)
@@ -8,12 +8,17 @@
   let selected = $state(null)
   let meta = $state(null)
   let events = $state([])
+  let start = $state(0)         // index du premier message chargé : au-dessus, il en reste dans le fichier
+  let loadingOlder = $state(false)
   let panes = $state(null)
   let text = $state('')
   let sending = $state(false)
   let note = $state('')
   let feed = $state()
   let es
+  let query = $state('')
+  let by = $state(localStorage.getItem('homelab.claude.group') === 'project' ? 'project' : 'date') // regroupement de la barre latérale
+  const setBy = (v) => { by = v; localStorage.setItem('homelab.claude.group', v) }
 
   async function refresh() {
     try {
@@ -31,12 +36,14 @@
     selected = s.id
     meta = s
     events = []
+    start = 0
     panes = null
     note = ''
     es = new EventSource(`/api/claude/sessions/${s.id}/stream`)
     es.addEventListener('history', (e) => {
       const d = JSON.parse(e.data)
       events = d.events
+      start = d.start
       meta = d.meta
       scroll()
     })
@@ -47,6 +54,23 @@
       scroll()
     }
     loadPanes(s.id)
+  }
+
+  async function loadOlder() {
+    if (loadingOlder || !start) return
+    loadingOlder = true
+    const id = selected
+    try {
+      const r = await fetch(`/api/claude/sessions/${id}/events?before=${start}&limit=300`)
+      if (!r.ok || selected !== id) throw new Error()
+      const d = await r.json()
+      const el = feed
+      const from = el?.scrollHeight ?? 0
+      events = prependEvents(events, d.events)
+      start = d.start
+      await Promise.resolve()
+      requestAnimationFrame(() => { if (el) el.scrollTop += el.scrollHeight - from }) // la vue ne saute pas : on reste sur le même message
+    } catch { note = "Les messages précédents n'ont pas pu être chargés." } finally { loadingOlder = false }
   }
 
   function close() {
@@ -96,8 +120,20 @@
     } catch (e) { note = e.message }
   }
 
-  const onKey = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }
+  // Entrée envoie ; Maj+Entrée (natif) et Ctrl+Entrée font un retour à la ligne. Pas d'envoi pendant une saisie par IME.
+  function onKey(e) {
+    if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return
+    e.preventDefault()
+    if (e.ctrlKey || e.metaKey) {
+      const t = e.currentTarget
+      const { selectionStart: a, selectionEnd: b } = t
+      text = text.slice(0, a) + '\n' + text.slice(b)
+      requestAnimationFrame(() => { t.selectionStart = t.selectionEnd = a + 1 })
+    } else send()
+  }
 
+  const groups = $derived(groupSessions(info?.sessions ?? [], { by, query }))
+  const blocks = $derived(groupEvents(events))
   const sum = $derived(summarize(events))
   const sendable = $derived(panes?.sendable ?? false)
   const whyNot = $derived(
@@ -116,18 +152,29 @@
   {:else if info}
     <div class="split" class:detail={selected}>
       <nav class="list" aria-label="Sessions">
-        <h3>Sessions des 3 derniers jours</h3>
-        {#each info.sessions as s (s.id)}
-          <button class="item" class:on={s.id === selected} onclick={() => open(s)} aria-current={s.id === selected ? 'true' : undefined}>
-            <span class="row1"><b>{s.title}</b><time>{ago(s.last_activity)}</time></span>
-            <span class="row2">
-              <span class="state {s.active ? 'ok' : ''}">{baseName(s.cwd)}</span>
-              {#if s.branch}<span class="br">{s.branch}</span>{/if}
-            </span>
-            <span class="prev">{s.preview}</span>
-          </button>
+        <div class="find">
+          <input class="field" type="search" bind:value={query} placeholder="Chercher une session" aria-label="Chercher une session" />
+          <div class="seg" role="group" aria-label="Regrouper">
+            <button class:on={by === 'date'} aria-pressed={by === 'date'} onclick={() => setBy('date')}>Date</button>
+            <button class:on={by === 'project'} aria-pressed={by === 'project'} onclick={() => setBy('project')}>Dossier</button>
+          </div>
+        </div>
+        {#each groups as g (g.label)}
+          <h3>{g.label}</h3>
+          {#each g.items as s (s.id)}
+            <button class="item" class:on={s.id === selected} onclick={() => open(s)} aria-current={s.id === selected ? 'true' : undefined}>
+              <span class="row1">
+                {#if s.active}<span class="live" title="Active ces 10 dernières minutes" aria-label="Active"></span>{/if}
+                <b>{s.title}</b><time>{ago(s.last_activity)}</time>
+              </span>
+              <span class="row2">
+                {#if by === 'date'}<span>{baseName(s.cwd)}</span>{/if}
+                {#if s.branch}<span class="br">{s.branch}</span>{/if}
+              </span>
+            </button>
+          {/each}
         {:else}
-          <p class="hint">Aucune session ces 3 derniers jours.</p>
+          <p class="hint">{query ? 'Aucune session ne correspond.' : 'Aucune session ces 14 derniers jours.'}</p>
         {/each}
       </nav>
 
@@ -137,31 +184,52 @@
             <button class="tool back" onclick={close} aria-label="Retour aux sessions">
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
             <span class="where"><b>{meta.title}</b><small>{meta.cwd}{meta.branch ? ` sur ${meta.branch}` : ''}</small></span>
-            <span class="mode">Mode <span class="state {TONE[modeTone(meta.mode)]}">{meta.mode_label ?? 'inconnu'}</span></span>
-            <button class="tool" onclick={nextMode} disabled={!sendable}
-                    title={sendable ? 'Envoie Maj+Tab à Claude Code (dépend de ta version : non vérifié)' : whyNot}>Changer de mode</button>
           </div>
 
           <div class="feed view" bind:this={feed} role="log" aria-live="off">
-            {#each events as e (e.id)}
-              {#if e.kind === 'user'}
-                <div class="msg user"><span class="who">Toi</span><p>{e.text}</p></div>
-              {:else if e.kind === 'assistant'}
-                <div class="msg"><span class="who">Claude</span><p>{e.text}</p></div>
-              {:else if e.kind === 'tool'}
-                <div class="op {e.category}" class:test={e.test}><span>{TOOL_LABELS[e.category] ?? e.tool}</span><code>{e.target || e.tool}</code></div>
-              {:else if e.kind === 'result' && !e.ok}
-                <div class="op fail"><span>Échec</span><code>{e.text}</code></div>
+            {#if start > 0}
+              <button class="older" onclick={loadOlder} disabled={loadingOlder}>
+                {loadingOlder ? 'Chargement…' : `Afficher les messages précédents (${start} de plus)`}
+              </button>
+            {/if}
+            {#each blocks as b (b.id)}
+              {#if b.type === 'user'}
+                <div class="msg user"><p>{b.text}</p></div>
+              {:else if b.type === 'image'}
+                <a class="shot" href={`/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}`} target="_blank" rel="noopener">
+                  <img src={`/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}`} alt="Image envoyée dans la conversation" loading="lazy" />
+                </a>
+              {:else if b.type === 'assistant'}
+                <div class="msg claude"><div class="md">{@html renderMarkdown(b.text)}</div></div>
+              {:else}
+                <details class="tools" class:fail={b.failures.length}>
+                  <summary><span>{toolsSummary(b.items)}</span>{#if b.failures.length}<em>{b.failures.length} échec{b.failures.length > 1 ? 's' : ''}</em>{/if}</summary>
+                  {#each b.items as e (e.id)}
+                    <div class="op {e.category}" class:test={e.test}><span>{TOOL_LABELS[e.category] ?? e.tool}</span><code>{e.target || e.tool}</code></div>
+                  {/each}
+                  {#each b.failures as f (f.id)}
+                    <div class="op fail"><span>Échec</span><code>{f.text || f.tool}</code></div>
+                  {/each}
+                </details>
               {/if}
             {:else}
               <p class="hint">Aucun message pour l'instant.</p>
             {/each}
           </div>
 
-          <form class="send" onsubmit={(ev) => { ev.preventDefault(); send() }}>
+          <form class="composer" onsubmit={(ev) => { ev.preventDefault(); send() }}>
             <textarea class="field" bind:value={text} onkeydown={onKey} rows="2" disabled={!sendable} aria-label="Message pour Claude"
-                      placeholder={sendable ? 'Écrire à Claude (Ctrl+Entrée pour envoyer)' : whyNot}></textarea>
-            <button class="btn primary" disabled={!sendable || sending || !text.trim()}>Envoyer</button>
+                      placeholder={sendable ? 'Répondre à Claude…' : whyNot}></textarea>
+            <div class="bar">
+              <button type="button" class="chip" onclick={nextMode} disabled={!sendable}
+                      title={sendable ? 'Passe au mode suivant (Maj+Tab dans Claude Code)' : whyNot}>
+                <span class="dot {TONE[modeTone(meta.mode)]}"></span>{meta.mode_label ?? 'Mode inconnu'}
+              </button>
+              <span class="spacer">{sendable ? 'Entrée pour envoyer · Ctrl+Entrée pour un retour à la ligne' : ''}</span>
+              <button class="send" disabled={!sendable || sending || !text.trim()} aria-label="Envoyer">
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
           </form>
           {#if note}<p class="note" role="status">{note}</p>{/if}
 
@@ -186,40 +254,67 @@
 <style>
   .split { flex: 1; min-height: 0; display: flex; }
   .list { width: 290px; flex: none; overflow-y: auto; padding: 48px 6px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); }
-  h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
-  .item { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 7px 8px; margin-bottom: 2px; border: 1px solid transparent;
-          border-radius: 6px; background: transparent; text-align: left; cursor: default; }
+  .find { display: flex; flex-direction: column; gap: 6px; padding: 0 2px 4px; }
+  .find .field { width: 100%; }
+  .seg { display: flex; padding: 2px; border-radius: 999px; background: rgba(0,0,0,.06); }
+  .seg button { flex: 1; height: 22px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; }
+  .seg button.on { background: var(--win); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+  h3 { margin: 12px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .item { width: 100%; display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; margin-bottom: 1px; border: 1px solid transparent;
+          border-radius: 8px; background: transparent; text-align: left; cursor: default; }
   .item:hover { background: rgba(0,0,0,.05); }
-  .item.on { background: rgba(0,0,0,.1); border-color: transparent; }
-  .row1 { display: flex; gap: 8px; align-items: baseline; }
-  .row1 b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  time, .br, .prev { color: var(--muted); font-size: 12px; }
-  .row2 { display: flex; gap: 10px; font-size: 12px; min-width: 0; }
-  .br { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .prev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item.on { background: rgba(0,0,0,.1); }
+  .row1 { display: flex; gap: 6px; align-items: center; }
+  .row1 b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .live { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #2fa84f); }
+  time, .br { color: var(--muted); font-size: 11.5px; flex: none; }
+  .row2 { display: flex; gap: 8px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+  .row2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .conv { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .conv .toolbar { padding-top: 0; gap: 10px; }
   .back { display: none; }
   .where { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
   .where b, .where small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .where small { color: var(--muted); font-size: 12px; }
-  .mode { color: var(--muted); display: flex; gap: 6px; white-space: nowrap; } .mode .state { color: var(--text); }
-  .feed { padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
-  .msg { padding: 2px 0 6px; max-width: 72ch; }
-  .msg + .msg, .op + .msg { margin-top: 6px; }
-  .who { font-size: 12px; font-weight: 600; color: #c25a12; }
-  .msg.user .who { color: var(--accent); }
-  .msg p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-  .op { display: flex; gap: 8px; align-items: baseline; min-width: 0; padding-left: 12px; border-left: 2px solid var(--line); font-size: 12.5px; }
+  .feed { padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .older { align-self: center; height: 26px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(0,0,0,.06); color: var(--muted); font-size: 12px; }
+  .older:hover:not(:disabled) { background: rgba(0,0,0,.1); }
+  .msg { max-width: min(74ch, 100%); }
+  .msg.user { align-self: flex-end; background: var(--accent-soft, rgba(47,125,225,.12)); border-radius: 16px 16px 4px 16px; padding: 8px 13px; }
+  .msg.user p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+  .shot { align-self: flex-end; max-width: min(360px, 100%); border-radius: 12px; overflow: hidden; box-shadow: var(--glass-rim); line-height: 0; }
+  .shot img { display: block; max-width: 100%; max-height: 300px; object-fit: contain; background: rgba(0,0,0,.04); }
+  .md { line-height: 1.55; overflow-wrap: anywhere; }
+  .md :global(p) { margin: 0 0 8px; } .md :global(p:last-child) { margin-bottom: 0; }
+  .md :global(p.h) { font-weight: 600; margin-top: 10px; }
+  .md :global(ul), .md :global(ol) { margin: 0 0 8px; padding-left: 22px; }
+  .md :global(code) { font-family: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 12px; background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; }
+  .md :global(pre) { margin: 4px 0 8px; padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,.06); overflow-x: auto; }
+  .md :global(pre code) { background: none; padding: 0; white-space: pre; }
+  .tools { align-self: flex-start; max-width: 100%; border-radius: 10px; background: rgba(0,0,0,.04); font-size: 12.5px; }
+  .tools summary { display: flex; gap: 8px; align-items: center; padding: 5px 11px; cursor: default; color: var(--muted); list-style: none; }
+  .tools summary::-webkit-details-marker { display: none; }
+  .tools summary::before { content: '›'; transition: transform .12s; } .tools[open] summary::before { transform: rotate(90deg); }
+  .tools summary em { font-style: normal; color: #d1343b; }
+  .tools[open] { padding-bottom: 6px; }
+  .op { display: flex; gap: 8px; align-items: baseline; min-width: 0; margin: 0 11px; padding: 1px 0 1px 10px; border-left: 2px solid var(--line); }
   .op span { flex: none; width: 64px; color: var(--muted); }
   .op code { font-family: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .op.edit, .op.write { border-left-color: var(--warn); } .op.edit span, .op.write span { color: #a34d00; }
   .op.test { border-left-color: var(--accent); }
   .op.fail { border-left-color: var(--bad); } .op.fail span, .op.fail code { color: #d1343b; }
-  .send { flex: none; display: flex; gap: 6px; align-items: stretch; padding: 8px; background: var(--win); border-top: 1px solid var(--line); }
-  textarea.field { flex: 1; height: auto; padding: 6px 8px; resize: none; }
-  .send .btn { height: auto; }
-  .note { margin: 0; padding: 0 10px 6px; background: var(--win); color: var(--muted); font-size: 12.5px; }
+  .composer { flex: none; margin: 0 14px 8px; padding: 8px 10px 6px; border-radius: 18px; background: var(--win); box-shadow: var(--glass-rim), 0 1px 6px rgba(0,0,0,.08); }
+  .composer textarea.field { width: 100%; height: auto; padding: 4px 2px; resize: none; border: 0; background: transparent; box-shadow: none; outline: none; }
+  .bar { display: flex; align-items: center; gap: 8px; }
+  .spacer { flex: 1; color: var(--muted); font-size: 11.5px; text-align: right; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: rgba(0,0,0,.06); font-size: 12px; }
+  .chip:hover:not(:disabled) { background: rgba(0,0,0,.1); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: #2fa84f; } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .send { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+  .send:disabled { background: rgba(0,0,0,.15); }
+  .note { margin: 0; padding: 0 20px 6px; color: var(--muted); font-size: 12.5px; }
+  .statusbar { margin: 0; }
   .pick { flex: 1; text-align: center; padding-top: 80px; background: var(--view); }
   @media (max-width: 767px) {
     .list { width: 100%; border-right: 0; }

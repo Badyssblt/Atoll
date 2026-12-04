@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte'
   import { permissions as p } from '../lib/permissions.svelte.js'
   import { store } from '../lib/store.svelte.js'
+  import { update as u } from '../lib/update.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
   import { baseName, TOOL_LABELS } from '../lib/claude.js'
 
@@ -20,6 +21,37 @@
       <span>{t.text}</span>
     </div>
   {/each}
+  {#if u.card}
+    {@const c = u.card}
+    <article class="ask" role={c.kind === 'running' ? 'status' : 'alert'}>
+      <header>
+        <Icon name="download" size={15} color="#2f7de1" />
+        {#if c.kind === 'running'}
+          <b>Mise à jour d’Atoll en cours…</b>
+        {:else}
+          <b>Atoll {c.latest} est disponible</b>
+        {/if}
+      </header>
+      {#if c.kind === 'running'}
+        <p class="detail">Atoll va redémarrer quelques secondes, puis la page se rechargera toute seule{c.target ? ` en version ${c.target}` : ''}.</p>
+      {:else if c.kind === 'manual'}
+        <p class="detail">Tu as la version {c.version}. Lance <code>atoll update</code> sur le serveur (ou relance la commande d’installation pour pouvoir mettre à jour d’ici).</p>
+        <footer><button class="btn" onclick={() => u.later()}>Plus tard</button></footer>
+      {:else if c.kind === 'ask'}
+        <p class="detail">Atoll {c.version} → {c.latest}. Atoll redémarre quelques secondes ; tes services et tes données ne sont pas touchés.</p>
+        <footer>
+          <button class="btn" disabled={u.busy} onclick={() => u.later()}>Annuler</button>
+          <button class="btn primary" disabled={u.busy} onclick={() => u.install()}>Mettre à jour maintenant</button>
+        </footer>
+      {:else}
+        <p class="detail">Tu as la version {c.version}.</p>
+        <footer>
+          <button class="btn" onclick={() => u.later()}>Plus tard</button>
+          <button class="btn primary" onclick={() => u.ask()}>Mettre à jour…</button>
+        </footer>
+      {/if}
+    </article>
+  {/if}
   {#if p.error}<div class="note err" role="status"><Icon name="shield" size={14} color="#e5484d" /><span>{p.error}</span></div>{/if}
   {#each p.pending as r (r.id)}
     <article class="ask" role="alert">

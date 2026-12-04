@@ -21,6 +21,28 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [internal]
 
+  # Proxy Docker en LECTURE SEULE, pour Traefik (centre d'apps) : il découvre les conteneurs, sans rien pouvoir créer
+  # ni modifier. Réseau « atoll-apps » seulement : ni Atoll ni le proxy en écriture n'y sont. Attention : les conteneurs
+  # de ce réseau lisent la liste des conteneurs (variables d'environnement comprises) ; seules les apps du catalogue
+  # marquées « network » y entrent (aujourd'hui : Traefik).
+  docker-socket-proxy-ro:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      EVENTS: 1
+      NETWORKS: 1
+      VERSION: 1
+      PING: 1
+      POST: 0
+      IMAGES: 0
+      VOLUMES: 0
+      EXEC: 0
+      INFO: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [apps]
+
   atoll:
     image: ${ATOLL_IMAGE:-ghcr.io/badyssblt/atoll:latest}   # téléchargée ; docker-compose.build.yml la construit sur place
     restart: unless-stopped
@@ -56,6 +78,8 @@ services:
       # sont visibles dans l'app Fichiers), et IP où publier leurs ports. Vide : installation désactivée.
       STORE_DATA_ROOT: ${STORE_DATA_ROOT:-}
       STORE_BIND_IP: ${TAILSCALE_IP:-}
+      TRAEFIK_DIR: /traefik                      # adresses Traefik : Atoll y écrit atoll.yml, Traefik le lit (volume atoll-traefik-dynamic)
+      STORE_NETWORK: atoll-apps                  # réseau des apps qui le demandent (Traefik), créé plus bas
       FRAME_OFFSET: "10000"                      # apps ouvertes via le relais frame-proxy (port + 10000) ; "0" : directement
       NTFY_URL: ${NTFY_URL:-}                    # alertes (disque plein, conteneur tombé, sauvegarde échouée) vers ce sujet ntfy ; vide : désactivées
       DISK_ALERT_PERCENT: ${DISK_ALERT_PERCENT:-90}
@@ -64,6 +88,7 @@ services:
       - "${BIND_IP:-${TAILSCALE_IP:-127.0.0.1}}:${ATOLL_PORT:-8080}:8000"
     volumes:
       - homelab-ui-data:/data
+      - traefik-dynamic:/traefik
       - ${SHARE_DIR:-./share}:/files            # le dossier partagé (jamais plus que ça)
       - /run/atoll:/ctl                         # boîte aux lettres vers l'hôte : redémarrer / éteindre depuis Réglages (voir install.sh)
       - /tmp/tmux-${APP_UID:-1000}:/tmux        # socket tmux de l'hôte : donne accès aux sessions
@@ -92,6 +117,10 @@ services:
 
 volumes:
   homelab-ui-data: {}
+  traefik-dynamic:
+    name: atoll-traefik-dynamic   # nom fixe : le catalogue le monte, en lecture seule, dans Traefik
 
 networks:
   internal: {}
+  apps:
+    name: atoll-apps   # nom fixe : Traefik et le centre d'apps y font référence

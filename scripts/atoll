@@ -105,9 +105,10 @@ case "$cmd" in
       [ "$ok" = "oui" ] || die "annulé."
       compose down -v
       command -v tailscale >/dev/null && tailscale serve reset >/dev/null 2>&1 || true
-      systemctl disable --now atoll-power.path atoll-tmux.service >/dev/null 2>&1 || true
-      rm -f /usr/local/bin/atoll /etc/tmpfiles.d/atoll.conf "$DIR/.env" /usr/local/sbin/atoll-power \
-            /etc/systemd/system/atoll-power.path /etc/systemd/system/atoll-power.service /etc/systemd/system/atoll-tmux.service
+      systemctl disable --now atoll-power.path atoll-update.path atoll-tmux.service >/dev/null 2>&1 || true
+      rm -f /usr/local/bin/atoll /etc/tmpfiles.d/atoll.conf "$DIR/.env" /usr/local/sbin/atoll-power /usr/local/sbin/atoll-update \
+            /etc/systemd/system/atoll-power.path /etc/systemd/system/atoll-power.service /etc/systemd/system/atoll-tmux.service \
+            /etc/systemd/system/atoll-update.path /etc/systemd/system/atoll-update.service
       echo "Atoll est désinstallé. Ses fichiers dans $DIR et le dossier partagé n'ont pas été touchés."
     else
       compose down

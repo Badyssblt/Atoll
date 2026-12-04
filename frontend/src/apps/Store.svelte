@@ -1,6 +1,9 @@
 <script>
   import Icon from '../components/Icon.svelte'
   import CatalogIcon from '../components/CatalogIcon.svelte'
+  import TraefikRoutes from '../components/TraefikRoutes.svelte'
+  import { traefik } from '../lib/traefik.svelte.js'
+  import { slug } from '../lib/traefik.js'
   import { appStore as s, openApp } from '../lib/apps.svelte.js'
   import { store } from '../lib/store.svelte.js'
   import { appUrl, categories, filterApps, stateOf, validateInstall, CATEGORY_ALL } from '../lib/apps.js'
@@ -13,9 +16,12 @@
   let touched = $state(false)
   let busy = $state(false)
   let formError = $state('')
+  let viaTraefik = $state(false)
   let dlg = $state()
 
-  $effect(() => { s.refresh() })
+  $effect(() => { s.refresh(); traefik.refresh() })
+  const hasTraefik = $derived(!!s.apps.find((a) => a.id === 'traefik')?.installed)
+  const canRoute = $derived(hasTraefik && traefik.enabled && !!traefik.domain && !!sel?.ports.some((p) => p.web))
   const cats = $derived(categories(s.apps))
   const list = $derived(filterApps(s.apps, category, query))
   const sel = $derived(s.apps.find((a) => a.id === selId) ?? null)
@@ -29,6 +35,7 @@
     folder = a.id
     touched = false
     formError = ''
+    viaTraefik = false
   }
 
   async function install() {
@@ -37,7 +44,7 @@
     busy = true
     formError = ''
     try {
-      await s.post(sel.id, 'install', { ports: Object.fromEntries(Object.entries(ports).map(([k, v]) => [k, Number(v)])), folder })
+      await s.post(sel.id, 'install', { ports: Object.fromEntries(Object.entries(ports).map(([k, v]) => [k, Number(v)])), folder, traefik: canRoute && viaTraefik })
       store.toast(`Installation de ${sel.name} lancée`)
     } catch (e) { formError = e.message } finally { busy = false }
   }
@@ -116,6 +123,7 @@
             <dt>Ports</dt><dd>{sel.installed.ports.join(', ') || 'aucun'}</dd>
           </dl>
           <p class="muted small">Démarrer, arrêter et lire les journaux : app Services, groupe « Apps ».</p>
+          {#if sel.id === 'traefik'}<TraefikRoutes httpPort={sel.installed.map?.['80']} />{/if}
         {:else if sel.job?.state === 'installing'}
           <p class="progress" role="status"><span class="spin" aria-hidden="true"></span>{sel.job.step}</p>
         {:else}
@@ -123,6 +131,11 @@
           <form onsubmit={(e) => { e.preventDefault(); install() }}>
             <div class="actions"><button class="btn primary" disabled={!s.enabled || busy}>Installer {sel.name}</button></div>
             {#if formError}<p class="err" role="alert">{formError}</p>{/if}
+            {#if canRoute}
+              <label class="check"><input type="checkbox" bind:checked={viaTraefik} disabled={!s.enabled || busy}><span>Lui donner une adresse avec Traefik : <span class="mono">{slug(sel.id)}.{traefik.domain}</span></span></label>
+            {:else if sel.ports.some((p) => p.web) && !hasTraefik}
+              <p class="muted small">Installe Traefik pour donner un nom à cette app au lieu d'un port.</p>
+            {/if}
             <p class="muted small">Port {sel.ports.map((p) => ports[p.container]).join(', ')}, données dans <span class="mono">{s.dataRoot || '…'}/{folder}</span>.</p>
             <details open={touched && Object.keys(errors).length > 0}>
             <summary>Options</summary>
@@ -139,11 +152,11 @@
               <input class="field" bind:value={folder} disabled={!s.enabled} aria-invalid={touched && !!errors.folder} onblur={() => (touched = true)}>
               {#if touched && errors.folder}<small class="err">{errors.folder}</small>{/if}
             </label>
-            {#if sel.volumes.length}
+            {#if sel.volumes.some((v) => v.sub)}
               <table>
                 <caption>Dossiers créés sur le serveur</caption>
                 <tbody>
-                  {#each sel.volumes as v}<tr><td>{v.label}</td><td class="mono">{path(v)}</td></tr>{/each}
+                  {#each sel.volumes.filter((v) => v.sub) as v}<tr><td>{v.label}</td><td class="mono">{path(v)}</td></tr>{/each}
                 </tbody>
               </table>
             {/if}
@@ -200,6 +213,7 @@
   label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
   label .field { width: 100%; }
   .field[aria-invalid=true] { border-color: var(--bad); }
+  label.check { flex-direction: row; align-items: flex-start; gap: 8px; margin: 8px 0; font-size: 12px; }
   .err { color: #d1343b; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 8px; }
   caption { text-align: left; color: var(--muted); padding-bottom: 4px; }

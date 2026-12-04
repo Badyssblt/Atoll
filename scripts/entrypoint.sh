@@ -6,6 +6,7 @@ set -e
 uid="${APP_UID:-1000}"
 if [ "$(id -u)" = "0" ]; then
   chown "$uid:$uid" /data 2>/dev/null || true
+  [ -d /traefik ] && chown "$uid:$uid" /traefik 2>/dev/null || true
   exec setpriv --reuid="$uid" --regid="$uid" --clear-groups -- "$@"
 fi
 exec "$@"

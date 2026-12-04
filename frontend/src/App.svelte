@@ -2,6 +2,7 @@
   import { store } from './lib/store.svelte.js'
   import { system } from './lib/system.svelte.js'
   import { permissions } from './lib/permissions.svelte.js'
+  import { update } from './lib/update.svelte.js'
   import { session } from './lib/auth.svelte.js'
   import { wm } from './lib/wm.svelte.js'
   import { APPS, LAUNCHABLE } from './lib/wm.js'
@@ -35,8 +36,8 @@
   const onask = (service, action) => (ask = { service, action })
 
   $effect(() => {
-    store.start(); system.start(); permissions.start(); session.refresh()
-    return () => { store.stop(); system.stop(); permissions.stop() }
+    store.start(); system.start(); permissions.start(); update.start(); session.refresh()
+    return () => { store.stop(); system.stop(); permissions.stop(); update.stop() }
   })
 
   const top = $derived(wm.focused)

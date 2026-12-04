@@ -250,6 +250,82 @@
     "note": "Les ports 21115 à 21119 sont ceux que les clients RustDesk attendent : ils ne se changent pas. Dans RustDesk, indique l'adresse Tailscale du serveur comme serveur d'identifiants et de relais, puis colle la clé publique du fichier id_ed25519.pub (dossier de données)."
   },
   {
+    "id": "traefik",
+    "name": "Traefik",
+    "category": "Réseau et accès",
+    "icon": "shield",
+    "tint": "#24a1c1",
+    "summary": "Proxy inverse : donne une adresse à tes services et les découvre tout seul dans Docker.",
+    "image": "traefik:v3.2",
+    "network": true,
+    "ports": [
+      {
+        "container": 8080,
+        "default": 8186,
+        "label": "Tableau de bord",
+        "web": true
+      },
+      {
+        "container": 80,
+        "default": 8088,
+        "label": "Entrée HTTP"
+      },
+      {
+        "container": 443,
+        "default": 8443,
+        "label": "Entrée HTTPS"
+      }
+    ],
+    "volumes": [
+      {
+        "container": "/etc/traefik/dynamic",
+        "volume": "atoll-traefik-dynamic",
+        "ro": true,
+        "label": "Adresses des services (écrites par Atoll)"
+      }
+    ],
+    "cmd": [
+      "--api.dashboard=true",
+      "--api.insecure=true",
+      "--providers.docker=true",
+      "--providers.docker.endpoint=tcp://docker-socket-proxy-ro:2375",
+      "--providers.docker.exposedbydefault=false",
+      "--providers.docker.network=atoll-apps",
+      "--providers.file.directory=/etc/traefik/dynamic",
+      "--providers.file.watch=true",
+      "--entrypoints.web.address=:80",
+      "--entrypoints.websecure.address=:443",
+      "--log.level=INFO"
+    ],
+    "note": "Traefik lit la liste des conteneurs par un proxy Docker en lecture seule, sur un réseau réservé aux apps (atoll-apps). Il ne publie un conteneur que s'il porte l'étiquette traefik.enable=true. Les ports 80 et 443 de l'hôte sont réservés : Traefik écoute ici sur 8088 et 8443. Les certificats HTTPS ne sont pas configurés."
+  },
+  {
+    "id": "dns-tailnet",
+    "name": "DNS du tailnet",
+    "category": "Réseau et accès",
+    "icon": "shield",
+    "tint": "#6b7a8f",
+    "summary": "Un DNS pour ton serveur : jellyfin.maison.lan au lieu d'une IP et d'un port, sur tous tes appareils Tailscale.",
+    "image": "4km3/dnsmasq:latest",
+    "needs_domain": true,
+    "ports": [
+      {
+        "container": 53,
+        "default": 53,
+        "label": "DNS",
+        "fixed": true,
+        "udp": true
+      }
+    ],
+    "cmd": [
+      "--address=/{domain}/{bind_ip}",
+      "--no-resolv",
+      "--no-hosts",
+      "--log-facility=-"
+    ],
+    "note": "Concrètement, c'est le DNS de ton serveur : il associe tous les noms finissant par ton domaine (jellyfin.maison.lan, films.maison.lan…) à l'adresse Tailscale du serveur. Avec Traefik, tu tapes un nom au lieu d'une IP et d'un port. Il ne répond que pour ce domaine : le reste d'Internet n'est pas touché. Le domaine est celui choisi dans Traefik (panneau Adresses) ; si tu le changes, réinstalle cette app. Dernière étape : dire à Tailscale d'utiliser ce DNS pour ce domaine, en un clic dans Réglages › Tailnet, ou à la main dans la console Tailscale (DNS › Add nameserver › Custom, limité au domaine). Le port 53 n'est publié que sur l'adresse Tailscale."
+  },
+  {
     "id": "vaultwarden",
     "name": "Vaultwarden",
     "category": "Sécurité",
