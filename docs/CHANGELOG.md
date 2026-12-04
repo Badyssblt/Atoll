@@ -4,6 +4,7 @@ Un commit = une entrée, la plus récente en haut. À compléter à chaque commi
 
 | Commit | Changement |
 |---|---|
+| (image) | **Image amd64 seulement** : le build arm64 passait par l'émulation QEMU et allongeait la publication de plusieurs minutes. |
 | (encadrement) | **Apps affichables dans une fenêtre même si elles l'interdisent** (Stirling PDF : `X-Frame-Options: DENY`). Nouveau service compose `frame-proxy` (`app/frame_proxy.py`, réseau de l'hôte, même image) : il écoute sur port de l'app + `FRAME_OFFSET` (10000) pour chaque app web du centre d'apps et retire seulement `X-Frame-Options` et `frame-ancestors`. Un port par app, donc une origine par app. Atoll écrit la liste des ports dans `/data/frames.json` et donne `frame_port` à chaque app ; la fenêtre l'utilise, le lien « ouvrir dans un onglet » garde l'adresse directe. Pas de WebSocket via le relais. Tests : `test_frame_proxy.py`, `test_store.py`. |
 | (tmux) | **Terminal : même version de tmux que l'hôte.** Un client et un serveur tmux de versions différentes ne se parlent pas (« server exited unexpectedly ») : l'image compile maintenant tmux 3.6 (`TMUX_VERSION` dans le Dockerfile ; le `tmux -V` de la construction vérifie qu'il démarre). Atoll affiche la vraie réponse de tmux quand il ne liste rien (`error` dans `/api/terminal/sessions`, message de création). 1 test serveur. |
 | (CI) | Le workflow `image.yml` ne lance plus les tests (plus de 5 minutes, un test serveur bloquait) : on les lance en local avant de tagger (`CLAUDE.md`). |

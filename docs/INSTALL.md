@@ -30,7 +30,7 @@ Lancé depuis une **copie des sources** (le dossier contient `Dockerfile`), le s
 ## Publier l'image (côté développeur)
 
 Le workflow [`.github/workflows/image.yml`](../.github/workflows/image.yml) construit et publie (les tests ne tournent pas dans la CI : les lancer en local avant de tagger) : construction
-`linux/amd64` et `linux/arm64`, puis publication sur `ghcr.io/badyssblt/atoll`.
+`linux/amd64` seulement (plus rapide ; remettre `linux/arm64` dans `image.yml` pour un serveur ARM), puis publication sur `ghcr.io/badyssblt/atoll`.
 
 ```bash
 git tag v1.0.0 && git push origin v1.0.0     # publie 1.0.0 et latest (« latest » seulement pour une version sans suffixe : pas v1.0.0-rc1)

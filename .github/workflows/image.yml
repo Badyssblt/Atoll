@@ -1,5 +1,5 @@
 # Les tests ne tournent PAS ici (trop longs) : les lancer en local avant de tagger (voir CLAUDE.md « Commandes utiles »).
-# Construit l'image d'Atoll et la publie sur ghcr.io (amd64 + arm64) à chaque tag de version (v1.2.0).
+# Construit l'image d'Atoll et la publie sur ghcr.io (amd64) à chaque tag de version (v1.2.0).
 # Les serveurs n'ont ensuite plus besoin du code source : l'image contient aussi install.sh, docker-compose.yml et la commande `atoll`.
 # À faire une seule fois après la première publication : rendre le paquet public
 #   (github.com → ton profil → Packages → atoll → Package settings → Change visibility → Public).
@@ -51,7 +51,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: true
           tags: ${{ steps.v.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
