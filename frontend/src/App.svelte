@@ -16,6 +16,7 @@
   import Notifications from './components/Notifications.svelte'
   import ConfirmDialog from './components/ConfirmDialog.svelte'
   import LoginDialog from './components/LoginDialog.svelte'
+  import Dashboard from './apps/Dashboard.svelte'
   import Services from './apps/Services.svelte'
   import Monitor from './apps/Monitor.svelte'
   import Files from './apps/Files.svelte'
@@ -44,7 +45,8 @@
 </script>
 
 {#snippet body(win)}
-  {#if win.app === 'services'}<Services {onask} />
+  {#if win.app === 'accueil'}<Dashboard />
+  {:else if win.app === 'services'}<Services {onask} />
   {:else if win.app === 'moniteur'}<Monitor />
   {:else if win.app === 'fichiers'}<Files />
   {:else if win.app === 'terminal'}<Terminal />

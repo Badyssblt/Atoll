@@ -7,6 +7,7 @@ export const MIN_W = 340
 export const MIN_H = 220
 
 export const APPS = {
+  accueil: { title: 'Accueil', icon: 'home', tint: '#e0653a', about: "Vue d'ensemble : ce qui va bien et ce qui demande de l'attention", w: 860, h: 580 },
   services: { title: 'Services', icon: 'layers', tint: '#2f7de1', about: 'Conteneurs Docker : état, démarrage, journaux', w: 900, h: 580 },
   moniteur: { title: "Moniteur d'activité", short: 'Moniteur', icon: 'pulse', tint: '#1d9a5b', about: 'Processeur, mémoire, GPU, températures, disques', w: 860, h: 600 },
   fichiers: { title: 'Fichiers', icon: 'folder', tint: '#3d8fd9', about: 'Dossier partagé du serveur', w: 820, h: 540 },
