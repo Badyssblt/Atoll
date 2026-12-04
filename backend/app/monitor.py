@@ -8,6 +8,7 @@ import json
 import os
 import shlex
 import shutil
+import time
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -136,6 +137,30 @@ def read_disks(disks: list[tuple[str, str]]) -> list[dict]:
     return out
 
 
+def read_drives(path: str, max_age: float = 3600) -> list[dict]:
+    """Santé des disques : fichiers `smartctl --json` déposés par l'hôte (install.sh, atoll-smart). Vide si absent ou périmé."""
+    out = []
+    for f in sorted(Path(path).glob("*.json")) if path else []:
+        try:
+            if time.time() - f.stat().st_mtime > max_age:
+                continue
+            j = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        nvme = j.get("nvme_smart_health_information_log") or {}
+        ata = {a["id"]: a["raw"]["value"] for a in (j.get("ata_smart_attributes") or {}).get("table", [])}
+        errors = nvme.get("media_errors") if nvme else ata.get(5, 0) + ata.get(197, 0)  # ATA 5 : secteurs réalloués, 197 : en attente
+        out.append({
+            "device": (j.get("device") or {}).get("name") or f.stem,
+            "model": j.get("model_name"),
+            "passed": (j.get("smart_status") or {}).get("passed"),
+            "temperature": (j.get("temperature") or {}).get("current"),
+            "wear": nvme.get("percentage_used"),  # NVMe seulement ; shortcut: SATA SSD (attribut 177/231) pas lu
+            "errors": errors,
+        })
+    return out
+
+
 async def run_command(cmd: tuple[str, ...], timeout: float = 3.0) -> str | None:
     """Exécute une commande fixe (jamais construite depuis une entrée utilisateur)."""
     try:
@@ -152,10 +177,11 @@ async def run_command(cmd: tuple[str, ...], timeout: float = 3.0) -> str | None:
 class SystemMonitor:
     def __init__(self, proc: str = "/proc", sys: str = "/sys",
                  disks: list[tuple[str, str]] | None = None, runner=run_command, interval: float = 3.0,
-                 nvidia_smi: str = "nvidia-smi"):
+                 nvidia_smi: str = "nvidia-smi", smart_dir: str = ""):
         self.nvidia_cmd = (*shlex.split(nvidia_smi), *NVIDIA_ARGS)
         self.proc, self.sys = Path(proc), Path(sys)
         self.disks = disks or [("/", "Système")]
+        self.smart_dir = smart_dir
         self.runner = runner
         self.interval = interval
         self.snapshot: dict | None = None
@@ -189,6 +215,7 @@ class SystemMonitor:
             "memory": parse_meminfo(mem_txt) if mem_txt else None,
             "temperatures": temps,
             "disks": read_disks(self.disks),
+            "drives": read_drives(self.smart_dir),
             "uptime": int(float(up.split()[0])) if up else None,
         }
 

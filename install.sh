@@ -205,6 +205,43 @@ ExecStart=/usr/local/sbin/atoll-power
 UNIT
     systemctl daemon-reload && systemctl enable --now atoll-power.path >/dev/null 2>&1 \
       || warn "Le service atoll-power n'a pas démarré : « Redémarrer / Éteindre » restera indisponible dans Réglages."
+    # Santé des disques (SMART) : le conteneur ne touche à aucun disque. Ce service (root) relève chaque disque avec smartctl toutes les
+    # 10 minutes et dépose le résultat en lecture seule dans /run/atoll/smart ; Atoll le lit (Moniteur, alertes ntfy).
+    command -v smartctl >/dev/null || apt-get install -y smartmontools >/dev/null 2>&1 \
+      || warn "smartmontools n'a pas pu être installé : la santé des disques restera vide (apt install smartmontools)."
+    cat > /usr/local/sbin/atoll-smart <<'SMART'
+#!/bin/sh
+d=/run/atoll/smart
+mkdir -p "$d" && chmod 755 "$d"
+find "$d" -name '*.json' -mmin +30 -delete
+smartctl --scan | while read -r dev rest; do
+  n="$(basename "$dev")"
+  smartctl --json -H -A -i "$dev" > "$d/$n.tmp" 2>/dev/null   # le code de sortie signale un disque en défaut, pas une erreur : on garde le JSON
+  chmod 644 "$d/$n.tmp" && mv "$d/$n.tmp" "$d/$n.json"
+done
+SMART
+    chmod 755 /usr/local/sbin/atoll-smart
+    cat > /etc/systemd/system/atoll-smart.service <<'UNIT'
+[Unit]
+Description=Relevé SMART des disques pour Atoll
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/atoll-smart
+UNIT
+    cat > /etc/systemd/system/atoll-smart.timer <<'UNIT'
+[Unit]
+Description=Relevé SMART des disques toutes les 10 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target
+UNIT
+    systemctl daemon-reload && systemctl enable --now atoll-smart.timer >/dev/null 2>&1 \
+      || warn "Le service atoll-smart n'a pas démarré : la santé des disques restera vide dans le Moniteur."
   fi
 fi
 CLAUDE_DIR="$RUN_HOME/.claude"

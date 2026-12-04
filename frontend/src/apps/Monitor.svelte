@@ -56,6 +56,26 @@
             </tbody>
           </table>
 
+          <h3>Santé des disques</h3>
+          {#if d.drives?.length}
+            <table>
+              <thead><tr><th>Disque</th><th>SMART</th><th class="num">Temp.</th><th class="num">Usure</th><th class="num">Erreurs</th></tr></thead>
+              <tbody>
+                {#each d.drives as k}
+                  <tr>
+                    <td><b>{k.model ?? k.device}</b> <span class="muted">{k.device}</span></td>
+                    <td><span class="state {k.passed === false ? 'bad' : k.passed ? 'ok' : ''}">{k.passed === false ? 'Échec' : k.passed ? 'Bon' : '—'}</span></td>
+                    <td class="num">{formatTemp(k.temperature)}</td>
+                    <td class="num">{k.wear != null ? `${k.wear} %` : '—'}</td>
+                    <td class="num"><span class="state {k.errors > 0 ? 'bad' : ''}">{k.errors ?? '—'}</span></td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {:else}
+            <p class="muted">Pas de relevé SMART : relance l'installation (install.sh) pour activer le service atoll-smart.</p>
+          {/if}
+
           <h3>Carte graphique</h3>
           {#if gpu}
             <dl>

@@ -56,6 +56,7 @@ et les actions destructives demandent une confirmation.
 ## Redémarrer / éteindre
 
 - `POST /api/system/power` : administrateur seulement (si la connexion existe), `confirm: true`, mode lecture seule refusé, journalisé avant l'envoi. Atoll ne reçoit aucun droit : il écrit `reboot` ou `poweroff` dans `/run/atoll/power` (dossier 0700 de `APP_UID`). Le service root `atoll-power` de l'hôte ne reconnaît que ces deux mots. Quiconque peut écrire dans ce dossier (l'utilisateur `APP_UID` de l'hôte, et Atoll) peut donc redémarrer ou éteindre le serveur, rien de plus.
+- Santé des disques : le service root `atoll-smart` de l'hôte lance `smartctl --json` (commande fixe, aucun argument venant d'Atoll) et écrit des fichiers lisibles dans `/run/atoll/smart`. Atoll les lit seulement ; un fichier forgé par `APP_UID` ne peut que fausser l'affichage et les alertes.
 
 ## Terminal et Claude Code
 

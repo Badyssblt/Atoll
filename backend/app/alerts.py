@@ -1,4 +1,4 @@
-"""Alertes : disque presque plein, conteneur tombé, sauvegarde échouée → une notification ntfy.
+"""Alertes : disque presque plein ou en mauvaise santé (SMART), processeur trop chaud, conteneur tombé, sauvegarde échouée → une notification ntfy.
 
 Une alerte n'est envoyée qu'à son apparition (pas à chaque passage) ; si le problème disparaît puis revient, elle repart.
 """
@@ -6,10 +6,11 @@ import time
 
 import httpx
 
+DRIVE_TEMP, DRIVE_WEAR = 65, 90  # °C et % d'usure NVMe ; shortcut: constantes, à passer en réglage si besoin
 
 class Alerts:
-    def __init__(self, url: str, disk_percent: float, monitor, collector, backups, send=None):
-        self.url, self.disk_percent = url, disk_percent
+    def __init__(self, url: str, disk_percent: float, monitor, collector, backups, send=None, temp_celsius: float = 85.0):
+        self.url, self.disk_percent, self.temp_celsius = url, disk_percent, temp_celsius
         self.monitor, self.collector, self.backups = monitor, collector, backups
         self.send = send or self._post
         self.active: set[str] = set()
@@ -27,6 +28,20 @@ class Alerts:
         for d in (self.monitor.snapshot or {}).get("disks", []):
             if not d["error"] and (d["percent"] or 0) >= self.disk_percent:
                 found[f"disk:{d['path']}"] = f"Disque {d['label']} plein à {d['percent']} %"
+        snap = self.monitor.snapshot or {}
+        cpu = (snap.get("cpu") or {}).get("temperature")
+        if cpu is not None and cpu >= self.temp_celsius:
+            found["temp:cpu"] = f"Processeur à {cpu} °C"
+        for d in snap.get("drives", []):
+            name, key = d["model"] or d["device"], d["device"]
+            if d["passed"] is False:
+                found[f"smart:{key}"] = f"Disque {name} : le contrôle SMART est en échec, sauvegarde-le sans attendre"
+            if (d["errors"] or 0) > 0:  # compteur cumulé du disque : alerte une fois à l'apparition, puis après un redémarrage d'Atoll
+                found[f"errors:{key}"] = f"Disque {name} : {d['errors']} erreur(s) de média ou secteur(s) défectueux"
+            if (d["wear"] or 0) >= DRIVE_WEAR:
+                found[f"wear:{key}"] = f"Disque {name} usé à {d['wear']} %"
+            if (d["temperature"] or 0) >= DRIVE_TEMP:
+                found[f"dtemp:{key}"] = f"Disque {name} à {d['temperature']} °C"
         for s in (self.collector.snapshot or {}).get("services", []):
             if s["status"] in ("stopped", "warning"):  # shortcut: un conteneur arrêté exprès alerte aussi, à ajouter : liste d'exceptions
                 found[f"svc:{s['name']}"] = f"Conteneur {s['name']} : {'arrêté' if s['status'] == 'stopped' else 'en erreur'}"

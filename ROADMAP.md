@@ -73,6 +73,8 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 
 ## Fichiers de l'administrateur et nouvelles apps : points non vérifiés
 
+- Santé des disques : `atoll-smart` et le format JSON de `smartctl` ne sont testés qu'avec des fichiers d'exemple. Non vérifié sur le vrai serveur (NVMe Intel) : installation de smartmontools, droits de `/run/atoll/smart`, valeurs lues.
+
 - Relais `frame-proxy` : testé à la main contre le vrai Stirling PDF (en-tête retiré, page servie), mais pas encore déployé via compose ni vu dans une fenêtre d'Atoll. Apps à WebSocket non prises en charge par le relais.
 
 - La connexion ne protège **que** les Fichiers. Les actions Docker, le terminal et le centre d'apps restent ouverts à toute personne qui atteint l'app par Tailscale (comportement d'origine) : à étendre aux rôles si besoin.

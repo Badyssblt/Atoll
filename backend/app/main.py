@@ -72,7 +72,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     trash = Trash(settings.db_path, trash_dir, settings.trash_days)
     shares = Shares(settings.db_path)
     monitor = monitor or SystemMonitor(settings.host_proc, settings.host_sys, settings.disks,
-                                       interval=settings.monitor_interval, nvidia_smi=settings.nvidia_smi)
+                                       interval=settings.monitor_interval, nvidia_smi=settings.nvidia_smi,
+                                       smart_dir=str(Path(settings.ctl_dir) / "smart") if settings.ctl_dir else "")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -153,7 +154,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
                 "hook": {"configured": bool(settings.hook_token), "token": settings.hook_token if logged else None}}
     backups = Backups(settings.db_path, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})}, audit)
     app.state.backups = backups
-    alerts = Alerts(settings.ntfy_url, settings.disk_alert_percent, monitor, collector, backups) if settings.ntfy_url else None
+    alerts = (Alerts(settings.ntfy_url, settings.disk_alert_percent, monitor, collector, backups, temp_celsius=settings.temp_alert_celsius)
+              if settings.ntfy_url else None)
     app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of, trash=trash))
     app.include_router(trash_router(trash, scope, audit, settings.read_only))
     app.include_router(backups_router(backups, scope, auth, audit, settings.read_only))

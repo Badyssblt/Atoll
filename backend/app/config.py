@@ -42,6 +42,7 @@ class Settings:
     frame_offset: int = 0      # relais d'encadrement (frame_proxy.py) : apps ouvertes sur port + décalage ; 0 : désactivé
     ntfy_url: str = ""  # adresse du sujet ntfy (ex. https://ntfy.sh/mon-sujet) ; vide : pas d'alertes
     disk_alert_percent: float = 90.0
+    temp_alert_celsius: float = 85.0  # alerte quand le processeur atteint cette température
 
     @property
     def disks(self) -> list[tuple[str, str]]:
@@ -76,6 +77,7 @@ class Settings:
             frame_offset=int(os.getenv("FRAME_OFFSET", cls.frame_offset)),
             ntfy_url=os.getenv("NTFY_URL", cls.ntfy_url),
             disk_alert_percent=float(os.getenv("DISK_ALERT_PERCENT", cls.disk_alert_percent)),
+            temp_alert_celsius=float(os.getenv("TEMP_ALERT_CELSIUS", cls.temp_alert_celsius)),
             max_upload_mb=int(os.getenv("MAX_UPLOAD_MB", cls.max_upload_mb)),
             admin_user=os.getenv("ADMIN_USER", cls.admin_user),
             admin_password=os.getenv("ADMIN_PASSWORD", cls.admin_password),

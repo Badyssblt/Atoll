@@ -1,4 +1,6 @@
 import json
+import os
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +10,7 @@ from app.docker_client import DockerClient
 from app.main import create_app
 from app.monitor import (
     SystemMonitor, cpu_percent, parse_cpu_times, parse_meminfo, parse_nvidia,
-    pick_cpu_temp, read_disks, read_temperatures,
+    pick_cpu_temp, read_disks, read_drives, read_temperatures,
 )
 
 from .conftest import BASE
@@ -155,3 +157,26 @@ def test_system_endpoint(fake_host):
         r = c.get("/api/system")
         assert r.status_code == 200
         assert r.json()["gpus"][0]["name"].startswith("NVIDIA")
+
+
+NVME = {"device": {"name": "/dev/nvme0"}, "model_name": "INTEL SSD", "smart_status": {"passed": True},
+        "temperature": {"current": 38}, "nvme_smart_health_information_log": {"percentage_used": 4, "media_errors": 0}}
+SATA = {"device": {"name": "/dev/sda"}, "smart_status": {"passed": False}, "temperature": {"current": 45},
+        "ata_smart_attributes": {"table": [{"id": 5, "raw": {"value": 8}}, {"id": 197, "raw": {"value": 2}}]}}
+
+
+def test_read_drives_nvme_sata_stale_and_broken(tmp_path):
+    (tmp_path / "nvme0.json").write_text(json.dumps(NVME))
+    (tmp_path / "sda.json").write_text(json.dumps(SATA))
+    (tmp_path / "bad.json").write_text("{pas du json")
+    old = tmp_path / "old.json"
+    old.write_text(json.dumps(NVME))
+    os.utime(old, (time.time() - 7200,) * 2)
+    by = {d["device"]: d for d in read_drives(str(tmp_path))}
+    assert set(by) == {"/dev/nvme0", "/dev/sda"}  # périmé et illisible ignorés
+    assert by["/dev/nvme0"] == {"device": "/dev/nvme0", "model": "INTEL SSD", "passed": True, "temperature": 38, "wear": 4, "errors": 0}
+    assert by["/dev/sda"]["passed"] is False and by["/dev/sda"]["errors"] == 10 and by["/dev/sda"]["wear"] is None
+
+
+def test_read_drives_without_directory():
+    assert read_drives("") == [] and read_drives("/n/existe/pas") == []

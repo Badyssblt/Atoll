@@ -76,3 +76,26 @@ def test_send_failure_is_retried():
     tick(a)
     tick(a)
     assert len(sent) == 2  # l'envoi a échoué : l'alerte reste « nouvelle »
+
+
+def drive(**kw):
+    return {"device": "/dev/nvme0", "model": "INTEL SSD", "passed": True, "temperature": 40, "wear": 3, "errors": 0, **kw}
+
+
+def test_healthy_drive_and_cool_cpu_are_quiet():
+    a, monitor, _, sent, _ = build()
+    monitor.snapshot = {"disks": [], "cpu": {"temperature": 60}, "drives": [drive()]}
+    tick(a)
+    assert sent == []
+
+
+def test_drive_and_cpu_problems():
+    a, monitor, _, sent, _ = build()
+    monitor.snapshot = {"disks": [], "cpu": {"temperature": 91.5},
+                        "drives": [drive(passed=False, errors=2, wear=95, temperature=70)]}
+    tick(a)
+    assert len(sent) == 1
+    for part in ("Processeur à 91.5 °C", "SMART est en échec", "2 erreur(s)", "usé à 95 %", "à 70 °C"):
+        assert part in sent[0]
+    tick(a)
+    assert len(sent) == 1  # pas de répétition tant que ça dure
