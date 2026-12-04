@@ -22,6 +22,7 @@ it("formulaire d'installation", () => {
   expect(e[8096]).toMatch(/1024/)
   expect(e.folder).toBeTruthy()
   expect(validateInstall(jelly, { 8096: 9000, 7359: 9000 }, 'j')[7359]).toMatch(/Déjà/)
+  expect(validateInstall({ ports: [{ container: 53, fixed: true }] }, { 53: 53 }, 'dns')).toEqual({})  // port imposé sous 1024
 })
 
 it('état affiché', () => {

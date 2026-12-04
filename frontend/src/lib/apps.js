@@ -24,7 +24,8 @@ export function validateInstall(app, ports, folder) {
   const seen = new Set()
   for (const p of app.ports) {
     const v = Number(ports[p.container])
-    if (!Number.isInteger(v) || v < 1024 || v > 65535) errors[p.container] = 'Entre 1024 et 65535'
+    // Un port imposé par l'app (fixed, ex. 53 pour le DNS) peut être sous 1024 : le serveur l'accepte, l'utilisateur ne le choisit pas.
+    if (!p.fixed && (!Number.isInteger(v) || v < 1024 || v > 65535)) errors[p.container] = 'Entre 1024 et 65535'
     else if (seen.has(v)) errors[p.container] = 'Déjà choisi pour un autre port'
     seen.add(v)
   }
