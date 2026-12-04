@@ -7,17 +7,20 @@ services installés à la main, tant qu'ils publient un port TCP sur l'IP Tailsc
 Le fichier est du JSON (valide en YAML), produit par `json.dumps` : un nom ou un domaine ne peut jamais y injecter
 de configuration, et ils sont de toute façon validés par expression régulière avant d'être enregistrés.
 """
+import asyncio
 import json
 import os
 import re
 import sqlite3
 from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from .docker_client import DockerClient, DockerUnavailable
 from .store import LABEL, slug
+from .tailnet import dns_lookup
 
 LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$")
 DOMAIN_RE = re.compile(r"^(?=.{4,100}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
@@ -115,6 +118,26 @@ async def candidates(docker: DockerClient, bind_ip: str) -> tuple[dict[str, dict
     return found, traefik
 
 
+async def traefik_port(docker: DockerClient) -> int | None:
+    """Port de l'hôte où Traefik écoute en HTTP (celui de son port 80), s'il est installé."""
+    for c in await docker.list_containers():
+        if (c.get("Labels") or {}).get(LABEL) == "traefik":
+            return next((p["PublicPort"] for p in c.get("Ports") or [] if p.get("PrivatePort") == 80 and p.get("PublicPort")), None)
+    return None
+
+
+async def probe(ip: str, port: int, host: str) -> int | None:
+    """Code HTTP que Traefik renvoie pour ce nom (None : il ne répond pas). Seule la cible est fixe : l'IP vient de la configuration."""
+    try:
+        async with httpx.AsyncClient(timeout=3) as c:
+            return (await c.get(f"http://{ip}:{port}/", headers={"Host": host})).status_code
+    except httpx.HTTPError:
+        return None
+
+
+PRIVATE_TLDS = {"lan", "home", "internal", "local", "test", "arpa", "localhost"}
+
+
 def default_host(info: dict, siblings: int) -> str:
     return slug(info["name"]) if siblings == 1 else f"{slug(info['name'])}-{info['port']}"
 
@@ -149,6 +172,50 @@ def make_router(routes: Routes, docker: DockerClient, audit, actor_of, read_only
                     for k, info in sorted(found.items())]
         return {"enabled": routes.enabled and not read_only, "read_only": read_only, "installed": installed,
                 "domain": routes.domain, "services": services}
+
+    @r.get("/check")
+    async def check():
+        """Vérifie chaque maillon (domaine, Traefik, DNS, adresses) ; le réglage côté Tailscale ne se voit pas d'ici."""
+        try:
+            found, installed = await candidates(docker, routes.bind_ip)
+            port = await traefik_port(docker)
+        except DockerUnavailable:
+            raise HTTPException(503, "Docker est injoignable")
+        domain, ip = routes.domain, routes.bind_ip
+        steps = []
+
+        def step(id, ok, detail="", warning=""):
+            steps.append({"id": id, "ok": ok, "detail": detail, "warning": warning})
+
+        warn = "" if not domain or domain.rsplit(".", 1)[-1] in PRIVATE_TLDS else (
+            f"« {domain} » existe peut-être sur Internet : ses vrais sites ne seraient plus joignables depuis tes appareils Tailscale. "
+            "Préfère un domaine privé comme maison.lan ou home.arpa.")
+        step("domain", bool(domain), "" if domain else "Choisis un domaine dans le champ ci-dessus.", warn)
+        addresses = []
+        if not domain or not ip:
+            return {"domain": domain, "server_ip": ip, "port": port, "steps": steps, "addresses": addresses}
+        if not installed or port is None:
+            step("traefik", False, "Installe Traefik depuis le centre d'apps." if not installed else "Traefik n'expose pas son port HTTP.")
+        else:
+            code = await probe(ip, port, f"verif.{domain}")
+            step("traefik", code is not None, "" if code is not None else f"Traefik ne répond pas sur {ip}:{port} : est-il démarré ?")
+        try:
+            answers = await asyncio.to_thread(dns_lookup, f"test.{domain}", ip)
+            dns_ok, dns_detail = ip in answers, "" if ip in answers else "Le DNS répond, mais pas avec l'adresse du serveur : réinstalle l'app « DNS du tailnet » (le domaine a changé ?)."
+        except (OSError, TimeoutError):
+            dns_ok, dns_detail = False, "Le DNS ne répond pas : installe l'app « DNS du tailnet » et vérifie qu'elle est démarrée."
+        step("dns", dns_ok, dns_detail)
+        for key, host in routes.routes().items():
+            if key in found and port is not None:
+                code = await probe(ip, port, f"{host}.{domain}")
+                addresses.append({"name": found[key]["name"], "host": f"{host}.{domain}", "url": f"http://{host}.{domain}:{port}/",
+                                  "status": code, "ok": code is not None and code < 400})
+        bad = [a["host"] for a in addresses if not a["ok"]]
+        step("routes", not bad if addresses else None,
+             ("Aucune adresse choisie : coche des services ci-dessous." if not addresses else f"Ne répond pas : {', '.join(bad)}") if not addresses or bad else "")
+        step("tailscale", None, f"À faire une fois sur login.tailscale.com/admin/dns : Add nameserver › Custom › {ip}, cocher « Restrict to domain » "
+                                f"et saisir {domain}. Test depuis ton appareil : nslookup test.{domain}")
+        return {"domain": domain, "server_ip": ip, "port": port, "steps": steps, "addresses": addresses}
 
     @r.put("/domain")
     async def domain(body: DomainBody, request: Request):

@@ -132,3 +132,57 @@ def test_add_makes_a_taken_name_unique(tmp_path):
     assert r.add("a:8000", "web") == "web" and r.add("b:8001", "web") == "web-8001"
     r.drop_name("a")
     assert r.routes() == {"b:8001": "web-8001"}
+
+
+def check_containers(mock):
+    mock.get("/containers/json").mock(return_value=httpx.Response(200, json=[
+        container("a", "jellyfin", ports=[tcp(8096)]),
+        container("e", "traefik", labels={LABEL: "traefik"}, ports=[{"PublicPort": 8088, "PrivatePort": 80, "Type": "tcp", "IP": "100.64.0.1"}]),
+    ]))
+    mock.get(url__regex=r".*/containers/\w+/(json|stats)").mock(return_value=httpx.Response(200, json={}))
+
+
+def test_check_reports_each_link(mock_docker, tmp_path, monkeypatch):
+    from app import traefik
+    check_containers(mock_docker)
+    seen = []
+
+    async def fake_probe(ip, port, host):
+        seen.append((ip, port, host))
+        return 200 if host.startswith("film") else 404
+
+    monkeypatch.setattr(traefik, "probe", fake_probe)
+    monkeypatch.setattr(traefik, "dns_lookup", lambda name, server, timeout=2.0: ["100.64.0.1"])
+    with TestClient(app_for(tmp_path)) as c:
+        v = c.get("/api/traefik/check").json()
+        assert [s["id"] for s in v["steps"]] == ["domain"] and v["steps"][0]["ok"] is False  # sans domaine, on s'arrête là
+        c.put("/api/traefik/domain", json={"domain": "maison.fr"})
+        c.put("/api/traefik/routes", json={"routes": [{"key": "jellyfin:8096", "host": "film"}]})
+        v = c.get("/api/traefik/check").json()
+        by = {s["id"]: s for s in v["steps"]}
+        assert by["domain"]["ok"] and "maison.fr" in by["domain"]["warning"]  # peut exister sur Internet
+        assert by["traefik"]["ok"] and by["dns"]["ok"] and by["routes"]["ok"] and by["tailscale"]["ok"] is None
+        assert v["addresses"] == [{"name": "jellyfin", "host": "film.maison.fr", "url": "http://film.maison.fr:8088/", "status": 200, "ok": True}]
+        assert ("100.64.0.1", 8088, "film.maison.fr") in seen
+        c.put("/api/traefik/domain", json={"domain": "maison.lan"})
+        assert c.get("/api/traefik/check").json()["steps"][0]["warning"] == ""  # domaine privé : pas d'avertissement
+
+
+def test_check_flags_dead_dns_and_unreachable_traefik(mock_docker, tmp_path, monkeypatch):
+    from app import traefik
+    check_containers(mock_docker)
+
+    async def down(ip, port, host):
+        return None
+
+    def no_dns(name, server, timeout=2.0):
+        raise TimeoutError
+
+    monkeypatch.setattr(traefik, "probe", down)
+    monkeypatch.setattr(traefik, "dns_lookup", no_dns)
+    with TestClient(app_for(tmp_path)) as c:
+        c.put("/api/traefik/domain", json={"domain": "maison.lan"})
+        c.put("/api/traefik/routes", json={"routes": [{"key": "jellyfin:8096", "host": "film"}]})
+        by = {s["id"]: s for s in c.get("/api/traefik/check").json()["steps"]}
+        assert by["traefik"]["ok"] is False and by["dns"]["ok"] is False and by["routes"]["ok"] is False
+        assert "film.maison.lan" in by["routes"]["detail"]

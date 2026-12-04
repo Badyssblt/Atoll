@@ -25,6 +25,13 @@ class TraefikState {
     await this.refresh()
   }
 
+  /** Vérifie domaine, Traefik, DNS et adresses côté serveur ; renvoie { steps, addresses }. */
+  async check() {
+    const r = await fetch('/api/traefik/check')
+    if (!r.ok) throw new Error(r.status === 503 ? 'Docker ne répond pas.' : 'La vérification a échoué.')
+    return r.json()
+  }
+
   setDomain(domain) { return this.#put('domain', { domain }) }
   saveRoutes(payload) { return this.#put('routes', payload) }
 }

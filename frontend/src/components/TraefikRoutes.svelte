@@ -10,6 +10,8 @@
   let busy = $state(false)
   let err = $state('')
   let touched = $state(false)
+  let report = $state(null)
+  let checking = $state(false)
 
   $effect(() => { t.refresh() })
   // Les lignes locales suivent le serveur ; on ne les écrase pas pendant l'édition.
@@ -25,6 +27,12 @@
     busy = true; err = ''
     try { await t.setDomain(domain.trim().toLowerCase()); store.toast('Domaine enregistré') } catch (e) { err = e.message } finally { busy = false }
   }
+  const LABELS = { domain: 'Domaine choisi', traefik: 'Traefik répond', dns: 'DNS du tailnet répond', routes: 'Adresses servies par Traefik',
+                   tailscale: 'Tailscale envoie ce domaine au DNS (à faire dans la console Tailscale)' }
+  async function verify() {
+    checking = true; err = ''
+    try { report = await t.check() } catch (e) { err = e.message } finally { checking = false }
+  }
   async function apply() {
     touched = true
     if (Object.keys(errors).length) return
@@ -35,7 +43,7 @@
 
 <section aria-label="Adresses">
   <h3>Adresses</h3>
-  <p class="muted small">Traefik donne un nom à chaque service, au lieu d'un port à retenir. Chez ton hébergeur DNS, crée un enregistrement <span class="mono">*.{domain || 'ton-domaine.fr'}</span> qui pointe vers l'adresse Tailscale du serveur.</p>
+  <p class="muted small">Traefik donne un nom à chaque service, au lieu d'un port à retenir. Il faut aussi l'app « DNS du tailnet » (qui répond à <span class="mono">*.{domain || 'maison.lan'}</span>) et un réglage Tailscale : le bouton « Vérifier » dit ce qui manque.</p>
   {#if t.error}<p class="err" role="alert">{t.error}</p>{/if}
 
   <form onsubmit={(e) => { e.preventDefault(); saveDomain() }}>
@@ -77,6 +85,27 @@
     {#if err}<p class="err" role="alert">{err}</p>{/if}
     <div class="actions"><button class="btn primary" disabled={!t.enabled || busy || !dirty} onclick={apply}>Appliquer</button></div>
     <p class="muted small">Les ports restent ouverts sur l'adresse Tailscale : les noms s'ajoutent, ils ne les remplacent pas. Une adresse n'est servie qu'en HTTP.</p>
+
+    <h3>Vérification</h3>
+    <div class="actions"><button class="btn" onclick={verify} disabled={checking}>{checking ? 'Vérification…' : 'Vérifier'}</button></div>
+    {#if report}
+      <ul class="steps">
+        {#each report.steps as s (s.id)}
+          <li>
+            <span class="mark {s.ok === true ? 'ok' : s.ok === false ? 'ko' : 'todo'}" aria-hidden="true">{s.ok === true ? '✓' : s.ok === false ? '✗' : '•'}</span>
+            <span>{LABELS[s.id]}{#if s.detail}<small class="detail"> {s.detail}</small>{/if}{#if s.warning}<small class="warn"> {s.warning}</small>{/if}</span>
+          </li>
+        {/each}
+      </ul>
+      {#if report.addresses.length}
+        <p class="muted small">Adresses prêtes (HTTP, port {report.port}) :</p>
+        <ul class="steps">
+          {#each report.addresses as a (a.host)}
+            <li><span class="mark {a.ok ? 'ok' : 'ko'}" aria-hidden="true">{a.ok ? '✓' : '✗'}</span><a href={a.url} target="_blank" rel="noopener">{a.url}</a><small class="muted"> {a.name}</small></li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
   {/if}
 </section>
 
@@ -93,5 +122,10 @@
   td { padding: 4px 6px 4px 0; border-top: 1px solid #eceef0; vertical-align: top; }
   .host { width: 110px; }
   .actions { display: flex; gap: 6px; margin: 10px 0; }
+  .steps { list-style: none; margin: 4px 0 8px; padding: 0; font-size: 12px; line-height: 1.5; }
+  .steps li { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; overflow-wrap: anywhere; }
+  .mark { flex: none; width: 14px; text-align: center; font-weight: 700; }
+  .mark.ok { color: var(--ok); } .mark.ko { color: var(--bad); } .mark.todo { color: var(--muted); }
+  .detail { color: var(--muted); } .warn { color: #b25e09; display: block; }
   .mono { font-family: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 11.5px; overflow-wrap: anywhere; }
 </style>
