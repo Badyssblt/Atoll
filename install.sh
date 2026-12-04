@@ -147,7 +147,8 @@ if [ "$DRY" = 0 ]; then
   systemd-tmpfiles --create /etc/tmpfiles.d/atoll.conf 2>/dev/null || install -d -m 700 -o "$RUN_USER" "/tmp/tmux-$APP_UID" /run/atoll
 fi
 # Serveur tmux de l'hôte : le terminal d'Atoll ouvre ses shells dedans. Il doit tourner en permanence (sinon « Nouveau shell » refuse
-# de démarrer un tmux dans le conteneur). `-A` : ne fait rien de plus si la session « main » existe déjà.
+# de démarrer un tmux dans le conteneur). Ne fait rien si la session « main » existe déjà (`new-session -A` essaierait alors
+# de s'y attacher et échouerait sans terminal).
 if [ "$DRY" = 0 ]; then
   if ! command -v tmux >/dev/null; then
     say "Installation de tmux…"
@@ -162,7 +163,7 @@ After=systemd-tmpfiles-setup.service
 [Service]
 Type=forking
 User=$RUN_USER
-ExecStart=$(command -v tmux) new-session -Ad -s main
+ExecStart=/bin/sh -c '$(command -v tmux) has-session -t main 2>/dev/null || exec $(command -v tmux) new-session -d -s main'
 
 [Install]
 WantedBy=multi-user.target
