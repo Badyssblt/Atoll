@@ -9,7 +9,7 @@ export const MIN_H = 220
 export const APPS = {
   accueil: { title: 'Accueil', icon: 'home', tint: '#e0653a', about: "Vue d'ensemble : ce qui va bien et ce qui demande de l'attention", w: 860, h: 580 },
   services: { title: 'Services', icon: 'layers', tint: '#2f7de1', about: 'Conteneurs Docker : état, démarrage, journaux', w: 920, h: 580, unified: true },
-  moniteur: { title: "Moniteur d'activité", short: 'Moniteur', icon: 'pulse', tint: '#1d9a5b', about: 'Processeur, mémoire, GPU, températures, disques', w: 860, h: 600 },
+  moniteur: { title: "Moniteur d'activité", short: 'Moniteur', icon: 'pulse', tint: '#1d9a5b', about: 'Processeur, mémoire, GPU, températures, disques', w: 860, h: 600, unified: true },
   fichiers: { title: 'Fichiers', icon: 'folder', tint: '#3d8fd9', about: 'Dossier partagé du serveur', w: 860, h: 560, unified: true },
   sauvegardes: { title: 'Sauvegardes', icon: 'box', tint: '#1d9a5b', about: 'Archives planifiées du dossier partagé, restauration', w: 900, h: 560, unified: true },
   terminal: { title: 'Terminal', icon: 'terminal', tint: '#31363b', about: 'Sessions tmux du serveur', w: 820, h: 520 },
@@ -18,7 +18,7 @@ export const APPS = {
   unity: { title: 'Unity', icon: 'game', tint: '#2b3138', about: "L'éditeur Unity du serveur, affiché dans une fenêtre (démarre à la demande)", w: 1180, h: 760, unified: true },
   journaux: { title: 'Journaux', icon: 'logs', tint: '#5d656d', about: "Notifications, actions d'Atoll et journal du système", w: 900, h: 600, unified: true },
   store: { title: "Centre d'apps", icon: 'store', tint: '#16a085', about: 'Installer des apps choisies pour le serveur', w: 940, h: 600, unified: true },
-  reglages: { title: 'Réglages', icon: 'shield', tint: '#6f7885', about: 'Compte, fuseau horaire, corbeille, Claude Code, état du serveur', w: 760, h: 560 },
+  reglages: { title: 'Réglages', icon: 'shield', tint: '#6f7885', about: 'Apparence, Dock, réseau, sécurité, stockage, mises à jour, Claude Code', w: 900, h: 620, unified: true },
   logs: { title: 'Journaux', icon: 'logs', tint: '#5d656d', w: 720, h: 460, hidden: true },
   webapp: { title: 'App', icon: 'store', tint: '#16a085', w: 1040, h: 660, hidden: true },
   apercu: { title: 'Aperçu', icon: 'image', tint: '#7a4fb3', w: 760, h: 560, hidden: true },

@@ -35,7 +35,9 @@ export function validateInstall(app, ports, folder) {
 
 export function stateOf(app) {
   if (app.job?.state === 'installing') return { label: app.job.step ?? 'Installation…', tone: '' }
-  if (app.job?.state === 'error') return { label: "L'installation a échoué", tone: 'bad' }
+  if (app.job?.state === 'updating') return { label: app.job.step ?? 'Mise à jour…', tone: '' }
+  if (app.job?.state === 'error') return { label: app.installed ? 'La mise à jour a échoué' : "L'installation a échoué", tone: 'bad' }
   if (!app.installed) return null
+  if (app.update) return { label: 'Mise à jour disponible', tone: 'warn' }
   return app.installed.state === 'running' ? { label: 'En marche', tone: 'ok' } : { label: 'Arrêtée', tone: '' }
 }

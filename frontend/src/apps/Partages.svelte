@@ -252,9 +252,9 @@
   section { margin-top: 22px; }
   h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
   .sub { margin: 4px 0 8px; color: var(--muted); font-size: 12.5px; }
-  .banner { margin: 14px 0 0; padding: 10px 14px; border-radius: var(--radius-card); background: var(--soft); box-shadow: inset 0 0 0 .5px var(--frame); display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+  .banner { margin: 14px 0 0; padding: 10px 14px; border-radius: 22px; background: var(--soft); display: flex; gap: 12px; align-items: center; justify-content: space-between; }
   .empty { color: var(--muted); padding: 14px 4px; }
-  .card { background: var(--view); border-radius: var(--radius-card); box-shadow: inset 0 0 0 .5px var(--frame); padding: 14px 16px; margin-bottom: 10px; }
+  .card { background: var(--soft); border-radius: 22px; padding: 16px 18px; margin-bottom: 10px; }
   .card header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
   .card header div { display: flex; flex-direction: column; min-width: 0; }
   .card header b { font-size: 14px; }
@@ -267,14 +267,14 @@
   .copy code { font-family: ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
   .copy em { font-style: normal; color: var(--accent); font-size: 12px; }
   footer { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
-  .users { list-style: none; margin: 0 0 10px; padding: 0; background: var(--view); border-radius: var(--radius-card); box-shadow: inset 0 0 0 .5px var(--frame); }
+  .users { list-style: none; margin: 0 0 10px; padding: 0; background: var(--soft); border-radius: 22px; overflow: hidden; }
   .users li { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-top: .5px solid var(--line); }
   .users li:first-child { border-top: 0; }
   .users span { flex: 1; font-weight: 500; }
   .add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .add .field { flex: 1; min-width: 150px; }
   .err { color: var(--bad); margin: 8px 0 0; }
-  .lan { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; background: var(--view); border-radius: var(--radius-card); box-shadow: inset 0 0 0 .5px var(--frame); }
+  .lan { display: flex; gap: 10px; align-items: flex-start; padding: 14px 18px; background: var(--soft); border-radius: 22px; }
   .lan span { display: flex; flex-direction: column; }
   .help { margin: 0; padding-left: 18px; color: var(--text); line-height: 1.6; }
   .help code { font-family: ui-monospace, Menlo, monospace; background: var(--soft); padding: 1px 5px; border-radius: 6px; }

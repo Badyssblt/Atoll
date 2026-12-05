@@ -493,7 +493,7 @@
   .think { margin: 0; padding-left: 12px; border-left: 1.5px solid var(--line); color: var(--muted); font-size: 12.5px; font-style: italic; line-height: 1.5; overflow-wrap: anywhere; }
   .think span { display: block; font-style: normal; font-weight: 600; font-size: 11.5px; margin-bottom: 2px; }
 
-  .agent { display: flex; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--soft); box-shadow: inset 0 0 0 .5px rgba(0,0,0,.07); font-size: 12.5px; }
+  .agent { display: flex; gap: 10px; padding: 12px 14px; border-radius: 18px; background: var(--soft); font-size: 12.5px; }
   .agent .ic { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 11px; font-weight: 700; }
   .agent.done .ic { background: rgba(40,167,69,.15); color: #1f8a3b; } .agent.error .ic { background: rgba(229,72,77,.15); color: #d1343b; }
   .agent div { min-width: 0; display: flex; flex-direction: column; gap: 1px; }

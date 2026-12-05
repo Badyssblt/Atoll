@@ -8,6 +8,7 @@
   import { store } from '../lib/store.svelte.js'
   import { appStore, openApp } from '../lib/apps.svelte.js'
   import { appUrl } from '../lib/apps.js'
+  import { SETTINGS_PANES } from '../lib/settings.js'
 
   let query = $state('')
   let sel = $state(0)
@@ -15,16 +16,37 @@
   $effect(() => { input?.focus(); appStore.refresh() })
   $effect(() => { query; sel = 0 })
 
-  // Résultats : applications, services Docker (ouvrent leurs journaux), apps installées.
+  // Fichiers : recherche par nom côté serveur (même API que l'app Fichiers), après une courte pause de frappe.
+  let files = $state([])
+  $effect(() => {
+    const q = query.trim()
+    files = []
+    if (q.length < 2) return
+    const ctl = new AbortController()
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/files/search?path=&q=${encodeURIComponent(q)}`, { signal: ctl.signal })
+        if (r.ok) files = (await r.json()).results.slice(0, 6)
+      } catch { /* abandon ou serveur injoignable : pas de fichiers */ }
+    }, 250)
+    return () => { clearTimeout(t); ctl.abort() }
+  })
+
+  // Résultats : applications, réglages, services Docker (ouvrent leurs journaux), apps installées, fichiers.
   const results = $derived.by(() => {
     const q = query.trim().toLowerCase()
     if (!q) return []
     const out = filterApps(q).map((k) => ({ kind: 'app', key: k, label: APPS[k].title, sub: APPS[k].about, run: () => wm.activate(k) }))
+    for (const p of SETTINGS_PANES.filter((p) => (p.label + ' ' + p.words).toLowerCase().includes(q)).slice(0, 3))
+      out.push({ kind: 'set', key: 'r' + p.id, label: p.label, sub: 'Réglages', icon: p.icon, run: () => wm.open('reglages', { pane: p.id }) })
     for (const s of store.services.filter((s) => s.name.toLowerCase().includes(q)).slice(0, 5))
       out.push({ kind: 'svc', key: 's' + s.name, label: s.name, sub: `Service · ${s.state === 'running' ? 'en marche' : 'arrêté'} · ouvrir les journaux`,
                  run: () => wm.open('logs', { name: s.name, title: `Journaux : ${s.name}` }, 'logs:' + s.name) })
     for (const a of appStore.installed.filter((a) => appUrl(a) && a.name.toLowerCase().includes(q)))
       out.push({ kind: 'web', key: 'w' + a.id, label: a.name, sub: 'App installée', run: () => openApp(a), app: a })
+    for (const f of files)
+      out.push({ kind: 'file', key: 'f' + f.parent + '/' + f.name, label: f.name, sub: 'Fichiers · ' + (f.parent || '/'), icon: f.dir ? 'folder' : 'file',
+                 run: () => wm.open('fichiers', { goto: f.dir ? { path: (f.parent ? f.parent + '/' : '') + f.name } : { path: f.parent, name: f.name } }) })
     return out
   })
   const go = (r) => { shell.spotlight = false; r.run() }
@@ -41,7 +63,7 @@
 <div class="spot" role="dialog" aria-label="Recherche" tabindex="-1" onkeydown={keys}>
   <label class="q">
     <Icon name="search" size={20} color="#6e6e73" />
-    <input bind:this={input} bind:value={query} placeholder="Recherche" aria-label="Rechercher une app ou un service" role="combobox" aria-expanded={results.length > 0} aria-controls="sp-list">
+    <input bind:this={input} bind:value={query} placeholder="Recherche" aria-label="Rechercher une app, un réglage, un service ou un fichier" role="combobox" aria-expanded={results.length > 0} aria-controls="sp-list">
   </label>
   {#if results.length}
     <ul id="sp-list" role="listbox">
@@ -50,6 +72,7 @@
           <button class:sel={i === sel} onclick={() => go(r)} onpointerenter={() => (sel = i)}>
             {#if r.kind === 'app'}<AppIcon app={r.key} size={28} />
             {:else if r.kind === 'svc'}<span class="tile" style:background="#5d656d"><Icon name="layers" size={15} color="#fff" /></span>
+            {:else if r.kind === 'set' || r.kind === 'file'}<span class="tile plain"><Icon name={r.icon} size={16} /></span>
             {:else}<CatalogIcon app={r.app} size={28} />{/if}
             <span class="t"><b>{r.label}</b><small>{r.sub}</small></span>
           </button>
@@ -75,6 +98,7 @@
   button.sel small { color: rgba(255,255,255,.8); }
   .t { display: flex; flex-direction: column; min-width: 0; }
   small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile.plain { background: var(--soft); color: var(--text); }
   .tile { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
   .none { margin: 0; padding: 14px 20px; border-top: .5px solid rgba(0,0,0,.08); color: var(--muted); }
 </style>

@@ -36,3 +36,9 @@ it('une app http ne peut pas être encadrée par Atoll en https (contenu mixte)'
   expect(embeddable('http://homelab:3001/', 'https:')).toBe(false)
   expect(embeddable('https://homelab:3001/', 'https:')).toBe(true)
 })
+
+it('mise à jour disponible ou en cours', () => {
+  expect(stateOf({ ...kuma, update: true })).toEqual({ label: 'Mise à jour disponible', tone: 'warn' })
+  expect(stateOf({ ...kuma, update: true, job: { state: 'updating', step: 'Arrêt de la version précédente' } }).label).toBe('Arrêt de la version précédente')
+  expect(stateOf({ ...kuma, job: { state: 'error', error: 'x' } }).label).toBe('La mise à jour a échoué')
+})

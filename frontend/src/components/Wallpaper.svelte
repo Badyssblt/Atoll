@@ -1,6 +1,13 @@
+<script>
+  import { prefs } from '../lib/prefs.svelte.js'
+</script>
+
 <!-- Fond d'écran : seul endroit où les dégradés libres sont autorisés. Dunes bleues sous un ciel clair, dessin original
      (dans l'esprit de macOS Tahoe, sans reprendre son image). Le haut reste sombre pour la barre de menus en texte blanc. -->
-<svg class="wp" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+{#if prefs.custom}
+  <img class="wp" src={prefs.customUrl} alt="" draggable="false">
+{:else}
+<svg class="wp" style:filter={prefs.wallpaperFilter} viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#0f3a7a"/><stop offset=".4" stop-color="#2f74c8"/><stop offset=".72" stop-color="#7fb8ec"/><stop offset="1" stop-color="#cfe6fa"/>
@@ -20,5 +27,6 @@
   <path d="M0 870C300 810 560 820 820 880S1300 950 1600 850V1000H0z" fill="url(#d3)"/>
   <path d="M0 870C300 810 560 820 820 880S1300 950 1600 850" fill="none" stroke="url(#rim)" stroke-width="2" opacity=".5"/>
 </svg>
+{/if}
 
-<style>.wp { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }</style>
+<style>.wp { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; } img.wp { object-fit: cover; }</style>

@@ -16,6 +16,7 @@ class StoreState {
   loaded = $state(false)
   error = $state('')
   dataRoot = $state('')
+  check = $state({ state: 'idle', step: null, at: null, error: null })   // recherche de mises à jour
   #timer = null
 
   async refresh() {
@@ -26,6 +27,7 @@ class StoreState {
       this.apps = d.apps
       this.enabled = d.enabled
       this.dataRoot = d.data_root
+      this.check = d.check ?? this.check
       this.error = ''
     } catch (e) {
       this.error = e.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : e.message
@@ -33,7 +35,7 @@ class StoreState {
     this.loaded = true
     // Pendant une installation, on relit l'avancement toutes les 2 secondes.
     clearTimeout(this.#timer)
-    if (this.apps.some((a) => a.job?.state === 'installing')) this.#timer = setTimeout(() => this.refresh(), 2000)
+    if (this.check.state === 'running' || this.apps.some((a) => a.job?.state === 'installing' || a.job?.state === 'updating')) this.#timer = setTimeout(() => this.refresh(), 2000)
   }
 
   async post(id, action, body) {
@@ -46,6 +48,15 @@ class StoreState {
     return j
   }
 
+  /** Lance la recherche de mises à jour : le serveur télécharge les images des apps installées et compare. */
+  async checkUpdates() {
+    const r = await fetch('/api/store/check-updates', { method: 'POST' })
+    const j = await r.json().catch(() => ({}))
+    await this.refresh()
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Requête refusée par le serveur.')
+  }
+
+  get outdated() { return this.apps.filter((a) => a.installed && a.update) }
   get installed() { return this.apps.filter((a) => a.installed) }
 }
 

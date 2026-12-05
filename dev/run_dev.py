@@ -153,6 +153,15 @@ class FakeHost(HostServices):
             await asyncio.sleep(.8)
             self.on[req["name"]] = req["action"] != "stop"
             return {"ok": True}
+        if req["op"] == "ps":
+            import random
+            rows = [("Unity", "badyss", 38.2, 4.1, 3_100_000_000, 5400), ("dockerd", "root", 6.4, 1.2, 380_000_000, 90000), ("node", "badyss", 3.1, 2.2, 410_000_000, 7200),
+                    ("jellyfin", "badyss", 2.4, 3.3, 650_000_000, 86000), ("python3", "badyss", 1.2, 0.6, 120_000_000, 3600), ("tailscaled", "root", 0.7, 0.3, 60_000_000, 200000),
+                    ("sshd", "root", 0.1, 0.1, 9_000_000, 200000), ("minecraft", "badyss", 9.8, 6.0, 1_900_000_000, 40000), ("openbox", "badyss", 0.0, 0.1, 14_000_000, 5400)]
+            return {"me": "badyss", "procs": [{"pid": 1000 + i * 37, "user": u, "cpu": round(c + random.random(), 1), "mem": m, "rss": r, "age": a, "state": "S", "name": n, "cmd": n,
+                                              "mine": u == "badyss", "killable": u == "badyss", "token": "1"} for i, (n, u, c, m, r, a) in enumerate(rows)]}
+        if req["op"] in ("tasks", "journal"):
+            return {"enabled": False, "tasks": []} if req["op"] == "tasks" else {"entries": []}
         info = {"unity-editor": ("Unity Editor", False), "novnc": ("noVNC : voir l'écran :1 dans un navigateur", True)}
         return {"services": [{"name": n, "description": d, "missing": False, "state": "active" if self.on[n] else "inactive",
                               "sub": "running" if self.on[n] else "dead", "enabled": e, "memory": 2_900_000_000 if self.on[n] else None}

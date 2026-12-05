@@ -86,6 +86,9 @@
 </dialog>
 
 <style>
+  /* Fenêtre unifiée : on laisse la place aux boutons de la fenêtre. */
+  .toolbar { padding-left: 84px; }
+  @media (max-width: 767px) { .toolbar { padding-left: 12px; } }
   .grow { flex: 1; }
   a.tool { color: inherit; text-decoration: none; }
   iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #111; }

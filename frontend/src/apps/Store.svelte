@@ -17,6 +17,7 @@
   let busy = $state(false)
   let formError = $state('')
   let viaTraefik = $state(false)
+  let confirmUpdate = $state(false)
 
   $effect(() => { s.refresh(); traefik.refresh() })
   const hasTraefik = $derived(!!s.apps.find((a) => a.id === 'traefik')?.installed)
@@ -35,7 +36,17 @@
     touched = false
     formError = ''
     viaTraefik = false
+    confirmUpdate = false
   }
+
+  async function checkUpdates() {
+    try { await s.checkUpdates(); store.toast('Recherche des mises à jour lancée') } catch (e) { store.toast(e.message, 'err') }
+  }
+  async function update() {
+    confirmUpdate = false
+    try { await s.post(sel.id, 'update', { confirm: true }); store.toast(`Mise à jour de ${sel.name} lancée`) } catch (e) { formError = e.message }
+  }
+  const checked = $derived(s.check.at ? new Date(s.check.at * 1000).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null)
 
   async function install() {
     touched = true
@@ -66,10 +77,16 @@
     <div class="main">
     <div class="toolbar" data-drag>
       <button class="tool" onclick={() => s.refresh()}><Icon name="restart" size={14} />Actualiser</button>
+      {#if s.installed.length && s.enabled}
+        <button class="tool" disabled={s.check.state === 'running'} onclick={checkUpdates} title={checked ? `Dernière recherche : ${checked}` : 'Télécharge les nouvelles versions des apps installées'}>
+          <Icon name="download" size={14} />{s.check.state === 'running' ? s.check.step ?? 'Recherche…' : 'Rechercher les mises à jour'}</button>
+      {/if}
       <span class="grow"></span>
       <input class="field" type="search" bind:value={query} placeholder="Rechercher une app…" aria-label="Rechercher une app">
     </div>
     {#if s.error}<div class="banner" role="alert">{s.error}</div>{/if}
+    {#if s.check.state === 'error'}<div class="banner" role="alert">La recherche de mises à jour a échoué : {s.check.error}</div>{/if}
+    {#if s.outdated.length}<div class="banner info" role="status">{s.outdated.length} mise{s.outdated.length > 1 ? 's' : ''} à jour disponible{s.outdated.length > 1 ? 's' : ''} : {s.outdated.map((a) => a.name).join(', ')}.</div>{/if}
     {#if s.loaded && !s.enabled}
       <div class="banner" role="status">
         {store.readOnly ? 'Mode lecture seule : installation désactivée.' : "Installation désactivée : définis STORE_DATA_ROOT et STORE_BIND_IP (voir le README)."}
@@ -84,7 +101,7 @@
           <button class:on={a.id === selId} onclick={() => pick(a)}>
             {@render tile(a, 36)}
             <span class="txt"><b>{a.name}</b><small>{a.summary}</small></span>
-            {#if state}<span class="state {state.tone}">{a.job?.state === 'installing' ? 'Installation' : state.label}</span>{/if}
+            {#if state}<span class="state {state.tone}">{a.job?.state === 'installing' ? 'Installation' : a.job?.state === 'updating' || a.update ? 'Mise à jour' : state.label}</span>{/if}
           </button>
         </li>
       {:else}
@@ -104,7 +121,20 @@
         {#if sel.note}<p class="note">{sel.note}</p>{/if}
         {#if sel.stack?.length}<p class="muted small">Pile de {sel.stack.length + 1} conteneurs : le principal, {sel.stack.join(' et ')}. Ils s'installent et se suppriment ensemble.</p>{/if}
 
-        {#if sel.installed}
+        {#if sel.installed && sel.job?.state === 'updating'}
+          <p class="progress" role="status"><span class="spin" aria-hidden="true"></span>{sel.job.step}</p>
+        {:else if sel.installed}
+          {#if sel.job?.state === 'error'}<p class="err" role="alert">La mise à jour a échoué : {sel.job.error}</p>{/if}
+          {#if sel.update}
+            <div class="upd" role="status">
+              <p><b>Une nouvelle version est disponible.</b> {sel.name} sera coupé quelques instants puis recréé avec la nouvelle image ; ses données et ses ports ne changent pas.</p>
+              {#if confirmUpdate}
+                <div class="actions"><button class="btn" onclick={() => (confirmUpdate = false)}>Annuler</button><button class="btn primary" onclick={update}>Mettre à jour maintenant</button></div>
+              {:else}
+                <div class="actions"><button class="btn primary" disabled={!s.enabled} onclick={() => (confirmUpdate = true)}>Mettre à jour {sel.name}…</button></div>
+              {/if}
+            </div>
+          {/if}
           <div class="actions">
             {#if appUrl(sel)}<button class="btn primary" onclick={() => openApp(sel)}>Ouvrir {sel.name}</button>{/if}
             <button class="btn" onclick={() => wm.open('services')}>Gérer dans Services</button>
@@ -164,6 +194,8 @@
 
 <style>
   .grow { flex: 1; }
+  .main .banner.info { background: var(--accent-soft); color: var(--text); box-shadow: none; }
+  .upd { margin: 12px 0; padding: 12px 14px; border-radius: 16px; background: var(--soft); } .upd p { margin: 0 0 10px; line-height: 1.45; }
   .toolbar .field { width: 220px; }
   .split { flex: 1; min-height: 0; display: flex; }
   .places { width: 180px; flex: none; padding: 48px 6px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); overflow-y: auto; }
@@ -185,7 +217,7 @@
   .detail header { display: flex; align-items: center; gap: 14px; }
   h2 { margin: 0; font-size: 18px; }
   .detail > p { line-height: 1.5; }
-  .note { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 12px; line-height: 1.5; }
+  .note { margin: 8px 0; padding: 10px 14px; border-radius: 16px; background: var(--accent-soft); font-size: 12px; line-height: 1.5; }
   .muted { color: var(--muted); margin: 2px 0 0; } .small { font-size: 12px; line-height: 1.45; }
   .actions { display: flex; gap: 6px; margin: 12px 0; }
   summary { margin: 10px 0; color: var(--muted); cursor: default; }

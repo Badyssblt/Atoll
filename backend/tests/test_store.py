@@ -387,3 +387,91 @@ def test_bad_stack_catalog_rejected(tmp_path):
         (tmp_path / "c.json").write_text(json.dumps([bad]), encoding="utf-8")
         with pytest.raises(AssertionError):
             load_catalog(tmp_path / "c.json")
+
+
+# ---------- mises à jour ----------
+
+def kuma_installed(image_id="sha256:old"):
+    c = container("b", "uptime-kuma", labels={LABEL: "uptime-kuma"}, ports=[{"PrivatePort": 3001, "PublicPort": 3005}])
+    return {**c, "ImageID": image_id}
+
+
+async def _wait_idle(app):
+    for _ in range(200):
+        if not app.state.store.jobs and app.state.store.check["state"] != "running":
+            return
+        await asyncio.sleep(0.01)
+
+
+async def test_check_updates_flags_apps_whose_image_changed(mock_docker):
+    listing(mock_docker, [kuma_installed("sha256:old")])
+    pull = mock_docker.post("/images/create").mock(return_value=httpx.Response(200, content=b'{"status":"Pulling"}\n'))
+    mock_docker.get(url__regex=r".*/images/louislam/uptime-kuma:1/json").mock(return_value=httpx.Response(200, json={"Id": "sha256:new"}))
+    app = app_for()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            assert (await c.post("/api/store/check-updates")).status_code == 202
+            await _wait_idle(app)
+            got = (await c.get("/api/store")).json()
+            kuma = next(a for a in got["apps"] if a["id"] == "uptime-kuma")
+            assert pull.called and kuma["update"] is True and got["check"]["state"] == "idle" and got["check"]["at"]
+            assert all(not a["update"] for a in got["apps"] if a["id"] != "uptime-kuma")
+            assert (await c.get("/api/audit")).json()["entries"][0]["action"] == "app-check-updates"
+
+
+async def test_check_updates_says_nothing_when_image_is_the_same(mock_docker):
+    listing(mock_docker, [kuma_installed("sha256:same")])
+    mock_docker.post("/images/create").mock(return_value=httpx.Response(200, content=b'{"status":"Up to date"}\n'))
+    mock_docker.get(url__regex=r".*/images/louislam/uptime-kuma:1/json").mock(return_value=httpx.Response(200, json={"Id": "sha256:same"}))
+    app = app_for()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            await c.post("/api/store/check-updates")
+            await _wait_idle(app)
+            assert not any(a["update"] for a in (await c.get("/api/store")).json()["apps"])
+
+
+async def test_update_recreates_the_app_with_the_same_ports_and_folder(mock_docker):
+    # la route précise d'abord : respx garde la première qui correspond
+    mock_docker.get(url__regex=r".*/containers/b+/json").mock(return_value=httpx.Response(200, json={"HostConfig": {"Binds": ["/srv/apps/kuma/data:/app/data"]}}))
+    listing(mock_docker, [kuma_installed()])
+    mock_docker.post("/images/create").mock(return_value=httpx.Response(200, content=b'{"status":"Pulling"}\n'))
+    stop = mock_docker.post(f"/containers/{'b' * 12}/stop").mock(return_value=httpx.Response(204))
+    rm = mock_docker.delete(f"/containers/{'b' * 12}").mock(return_value=httpx.Response(204))
+    create = mock_docker.post("/containers/create").mock(return_value=httpx.Response(201, json={"Id": "f" * 64}))
+    start = mock_docker.post(f"/containers/{'f' * 64}/start").mock(return_value=httpx.Response(204))
+    app = app_for()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            assert (await c.post("/api/store/uptime-kuma/update")).status_code == 409  # confirmation obligatoire
+            assert not rm.called
+            assert (await c.post("/api/store/uptime-kuma/update", json={"confirm": True})).status_code == 202
+            await _wait_idle(app)
+            body = json.loads(create.calls[0].request.content)
+            assert stop.called and rm.called and start.called
+            assert body["HostConfig"]["PortBindings"] == {"3001/tcp": [{"HostIp": "100.64.0.1", "HostPort": "3005"}]}
+            assert body["HostConfig"]["Binds"] == ["/srv/apps/kuma/data:/app/data"]
+            a = (await c.get("/api/audit")).json()["entries"][0]
+            assert a["action"] == "app-update" and a["outcome"] == "ok"
+
+
+def test_update_only_touches_installed_store_apps_and_respects_read_only(mock_docker):
+    listing(mock_docker, [container("c", "jellyfin")])
+    rm = mock_docker.delete(url__regex=r".*/containers/.*")
+    with TestClient(app_for()) as c:
+        assert c.post("/api/store/jellyfin/update", json={"confirm": True}).status_code == 404  # pas installée par le centre d'apps
+        assert c.post("/api/store/uptime-kuma/update", json={"confirm": True}).status_code == 404
+        assert not rm.called
+    with TestClient(app_for(read_only=True)) as c:
+        assert c.post("/api/store/uptime-kuma/update", json={"confirm": True}).status_code == 403
+        assert c.post("/api/store/check-updates").status_code == 403
+
+
+def test_image_inspect_is_whitelisted_but_not_path_tricks():
+    DockerClient._check("GET", "/images/louislam/uptime-kuma:1/json")
+    from app.docker_client import ForbiddenRequest
+    for bad in ("/images/../containers/json", "/images/x/../json"):
+        with pytest.raises(ForbiddenRequest):
+            DockerClient._check("GET", bad)
+    with pytest.raises(ForbiddenRequest):
+        DockerClient._check("DELETE", "/images/louislam/uptime-kuma:1")

@@ -5,7 +5,10 @@
   import { shell } from '../lib/ui.svelte.js'
   import { permissions } from '../lib/permissions.svelte.js'
 
-  const BASE = 52, MAX = 1.55, REACH = 120
+  import { prefs } from '../lib/prefs.svelte.js'
+  const REACH = 100
+  const BASE = $derived(prefs.dock)
+  const MAX = $derived(prefs.magnify ? 1.4 : 1)
   let dock = $state()
   let menu = $state(null) // { id, app, x }
   let dragged = $state(null)
@@ -67,7 +70,7 @@
               onpointerenter={() => (tip = t.id)} onpointerleave={() => (tip = null)}
               aria-label="{titleOf(t)}{w ? (w.min ? ', dans le Dock' : ', ouverte') : ''}" aria-haspopup="menu">
         <AppIcon app={t.app} size={BASE} />
-        {#if w && !w.min}<span class="run"></span>{/if}
+        {#if w && !w.min}<span class="run" class:front={wm.focused?.id === t.id}></span>{/if}
         {#if t.app === 'claude' && asks}<b class="badge">{asks}</b>{/if}
         {#if tip === t.id}<span class="tip">{titleOf(t)}</span>{/if}
       </button>
@@ -112,32 +115,38 @@
 {/if}
 
 <style>
-  .dock { position: fixed; z-index: 800; left: 0; right: 0; bottom: 6px; display: flex; justify-content: center; pointer-events: none; }
-  /* Tahoe : étagère en verre très clair, reflet sur le bord supérieur, grands coins arrondis. */
-  .shelf { pointer-events: auto; display: flex; align-items: flex-end; gap: 6px; max-width: calc(100vw - 16px); padding: 7px 9px;
-           background: rgba(236,238,244,.8); border-radius: 28px;
-           box-shadow: inset 0 1px 1px rgba(255,255,255,.75), inset 0 -1px 1px rgba(255,255,255,.2), inset 0 0 0 .5px rgba(255,255,255,.5),
-                       0 0 0 .5px rgba(0,0,0,.14), 0 14px 40px rgba(0,0,0,.25); }
-  @supports (backdrop-filter: blur(1px)) { .shelf { background: rgba(255,255,255,.22); backdrop-filter: blur(18px) saturate(2) brightness(1.08); } }
-  .it { position: relative; flex: none; width: 52px; height: 52px; padding: 0; border: 0; background: transparent; cursor: default;
+  .dock { position: fixed; z-index: 800; left: 0; right: 0; bottom: 8px; display: flex; justify-content: center; pointer-events: none; }
+  /* Étagère en verre (couche flottante), coins plus carrés que la capsule macOS : un socle, pas une bulle. */
+  .shelf { pointer-events: auto; display: flex; align-items: flex-end; gap: 8px; max-width: calc(100vw - 16px); padding: 8px 10px 14px;
+           background: rgba(236,238,244,.86); border-radius: 20px;
+           box-shadow: inset 0 1px 1px rgba(255,255,255,.7), 0 0 0 .5px rgba(0,0,0,.16), 0 10px 28px -6px rgba(0,0,0,.32); }
+  @supports (backdrop-filter: blur(1px)) { .shelf { background: rgba(255,255,255,.3); backdrop-filter: blur(20px) saturate(1.8); } }
+  :global(:root[data-theme='dark']) .shelf { background: rgba(40,40,46,.88); box-shadow: inset 0 1px 1px rgba(255,255,255,.1), 0 0 0 .5px rgba(255,255,255,.14), 0 10px 28px -6px rgba(0,0,0,.6); }
+  @supports (backdrop-filter: blur(1px)) { :global(:root[data-theme='dark']) .shelf { background: rgba(34,34,40,.55); } }
+  .it { position: relative; flex: none; width: var(--dock-icon, 48px); height: var(--dock-icon, 48px); padding: 0; border: 0; background: transparent; cursor: default;
         transform: scale(var(--s)); transform-origin: 50% 100%; transition: transform .09s ease-out; }
-  .it.mini { width: 46px; height: 46px; }
+  .it.mini { width: calc(var(--dock-icon, 48px) - 6px); height: calc(var(--dock-icon, 48px) - 6px); }
   .it.drop { box-shadow: -3px 0 0 var(--accent); }
   .it:active :global(.ai) { filter: brightness(.8); }
   .it:focus-visible { outline-offset: 2px; }
-  .sep { align-self: stretch; width: 1px; margin: 6px 4px; background: rgba(255,255,255,.45); box-shadow: 1px 0 0 rgba(0,0,0,.08); }
-  .run { position: absolute; left: 50%; bottom: -6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: rgba(255,255,255,.95);
-         box-shadow: 0 0 2px rgba(0,0,0,.4); }
-  .badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #ff3b30; color: #fff;
-           font-size: 11px; line-height: 18px; text-align: center; box-shadow: 0 0 0 1.5px rgba(255,255,255,.8); }
+  .sep { align-self: stretch; width: 1px; margin: 4px 2px 0; background: rgba(0,0,0,.16); }
+  :global(:root[data-theme='dark']) .sep { background: rgba(255,255,255,.2); }
+  /* App ouverte : petite barre sous l'icône ; l'app au premier plan a une barre plus longue, en accent. */
+  .run { position: absolute; left: 50%; bottom: -9px; width: 8px; height: 3px; margin-left: -4px; border-radius: 2px; background: rgba(60,60,67,.55); transition: width .15s, margin-left .15s, background .15s; }
+  .run.front { width: 18px; margin-left: -9px; background: var(--accent); }
+  :global(:root[data-theme='dark']) .run { background: rgba(235,235,245,.5); }
+  :global(:root[data-theme='dark']) .run.front { background: var(--accent); }
+  .badge { position: absolute; top: -5px; right: -6px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 6px; background: #e5484d; color: #fff;
+           font-family: var(--display); font-size: 12px; font-weight: 800; line-height: 20px; text-align: center; box-shadow: 0 0 0 2px var(--win); }
   .tip { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%) scale(calc(1 / var(--s))); transform-origin: 50% 100%;
-         padding: 4px 12px; border-radius: 999px; background: rgba(246,246,248,.95); color: var(--text); font-size: 12.5px; white-space: nowrap; pointer-events: none;
+         padding: 4px 11px; border-radius: 8px; background: rgba(246,246,248,.95); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none;
          box-shadow: var(--glass-rim), 0 4px 14px rgba(0,0,0,.18); }
   @supports (backdrop-filter: blur(1px)) { .tip { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
-  .lp { width: 52px; height: 52px; border-radius: 23%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 9px;
-        background: rgba(255,255,255,.85); box-shadow: 0 2px 5px rgba(0,0,0,.22), inset 0 1px 0 #fff, inset 0 0 0 .5px rgba(0,0,0,.1); }
-  .lp i { border-radius: 3px; background: #8e8e93; }
-  .lp i:nth-child(3n+1) { background: #2f7de1; } .lp i:nth-child(4) { background: #28c840; } .lp i:nth-child(8) { background: #ff9f0a; } .lp i:nth-child(2) { background: #ff5f57; }
+  /* Launchpad : grille monochrome, sans les points multicolores. */
+  .lp { width: var(--dock-icon, 48px); height: var(--dock-icon, 48px); border-radius: 23%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 11px;
+        background: var(--soft); box-shadow: 0 1px 3px rgba(0,0,0,.2), inset 0 0 0 .5px rgba(0,0,0,.12); }
+  .lp i { border-radius: 50%; background: var(--text); opacity: .75; }
+  .lp i:nth-child(5) { background: var(--accent); opacity: 1; }
 
   .catch { position: fixed; inset: 0; z-index: 880; }
   .cmenu { position: fixed; z-index: 890; bottom: 96px; width: 210px; padding: 6px; display: flex; flex-direction: column;
@@ -148,5 +157,5 @@
   .cmenu button:hover:not(:disabled), .cmenu button:focus-visible { background: var(--accent); color: #fff; outline: 0; }
   .cmenu button:disabled { color: #b0b0b5; }
   hr { border: 0; border-top: .5px solid rgba(0,0,0,.12); margin: 5px 10px; }
-  @media (prefers-reduced-motion: reduce) { .it { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .it, .run { transition: none; } }
 </style>

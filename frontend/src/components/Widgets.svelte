@@ -46,10 +46,10 @@
   .w { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px 14px; border: 0; text-align: left; overflow: hidden;
        color: var(--text); background: var(--glass-solid); border-radius: var(--radius-panel); box-shadow: var(--glass-rim), var(--glass-lift); }
   @supports (backdrop-filter: blur(1px)) { .w { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
-  .k { font-size: 12px; color: var(--muted); }
-  b { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .k { font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+  b { font-family: var(--display); font-size: 24px; white-space: nowrap; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
   small { color: var(--muted); }
-  i { position: absolute; left: 0; bottom: 0; height: 4px; transition: width .6s; }
+  i { position: absolute; left: 0; bottom: 0; height: 5px; transition: width .6s; }
   .ok { color: var(--text); } i.ok { background: var(--ok); }
   .warn { color: var(--warn); } i.warn { background: var(--warn); }
   .bad { color: var(--bad); } i.bad { background: var(--bad); }

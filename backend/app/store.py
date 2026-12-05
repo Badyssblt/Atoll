@@ -15,6 +15,7 @@ import json
 import re
 import secrets as _secrets
 import sqlite3
+import time
 from pathlib import Path
 
 from .docker_client import DockerClient, DockerUnavailable
@@ -193,6 +194,8 @@ class AppStore:
         # Relais d'encadrement (frame_proxy.py) : il lit frames.json et écoute sur port web + frame_offset.
         self.frame_offset, self.frames_file, self._frames = frame_offset, frames_file, None
         self.jobs: dict[str, dict] = {}  # id → {state, step, error}
+        self.available: set[str] = set()  # apps dont une image plus récente est déjà téléchargée
+        self.check: dict = {"state": "idle", "step": None, "at": None, "error": None}
         self._tasks: set[asyncio.Task] = set()
 
     @property
@@ -207,7 +210,7 @@ class AppStore:
             sid = labels.get(LABEL)
             if not sid:
                 continue
-            entry = {"container": c["Id"][:12], "name": c["Names"][0].lstrip("/"), "state": c.get("State"),
+            entry = {"container": c["Id"][:12], "name": c["Names"][0].lstrip("/"), "state": c.get("State"), "image_id": c.get("ImageID", ""),
                      "ports": sorted({p["PublicPort"] for p in c.get("Ports") or [] if p.get("PublicPort")}),
                      "map": {str(p["PrivatePort"]): p["PublicPort"] for p in c.get("Ports") or [] if p.get("PublicPort") and p.get("PrivatePort")}}
             if labels.get(ROLE):  # conteneur d'accompagnement : rattaché à l'app principale
@@ -233,7 +236,7 @@ class AppStore:
                 "ports": ports, "volumes": [v for v in a.get("volumes", []) if "sub" in v], "installed": inst,
                 "stack": [sc["name"] for sc in a.get("sidecars", [])],
                 "web_port": web_port, "frame_port": frame,
-                "job": self.jobs.get(a["id"]),
+                "job": self.jobs.get(a["id"]), "update": a["id"] in self.available,
             })
         webs = sorted(o["web_port"] for o in out if o["frame_port"])
         if self.frames_file and webs != self._frames:
@@ -277,31 +280,132 @@ class AppStore:
             sidecars = app.get("sidecars", [])
             made: list[str] = []  # conteneurs créés : retirés si l'installation échoue, pour qu'on puisse réessayer
             try:
-                images = list(dict.fromkeys([app["image"], *(sc["image"] for sc in sidecars)]))
-                for img in images:
-                    async for status in self.docker.pull(img):
-                        if status:
-                            job["step"] = f"Téléchargement : {status}"[:90]
-                secrets = self.secrets.ensure(sid, app.get("secrets", []))
-                if sidecars:
-                    job["step"] = "Création du réseau de l'app"
-                    await self.docker.create_network(stack_network(sid), {LABEL: sid})
-                for sc in sidecars:  # d'abord la base de données et les travailleurs, le conteneur principal en dernier
-                    job["step"] = f"Démarrage : {sc['name']}"
-                    cid = await self.docker.create(f"{sid}-{sc['name']}", sidecar_body(app, sc, folder, self.data_root, secrets))
-                    made.append(cid)
-                    await self.docker.act(cid, "start")
-                job["step"] = "Création du conteneur"
-                cid = await self.docker.create(sid, container_body(app, ports, folder, self.data_root, self.bind_ip, self.network, domain, secrets))
-                made.append(cid)
-                job["step"] = "Démarrage"
-                await self.docker.act(cid, "start")
+                await self._pull_all(app, job)
+                await self._create_all(app, ports, folder, domain, job, made)
                 self.jobs.pop(sid, None)
                 await on_done(sid, "ok", f"ports {', '.join(map(str, ports.values()))}, dossier {folder}"
                                          + (f", {1 + len(sidecars)} conteneurs" if sidecars else ""))
             except (DockerUnavailable, KeyError) as e:
                 await self._rollback(made, stack_network(sid) if sidecars else "")
                 self.jobs[sid] = {"state": "error", "step": None, "error": str(e)[:300] or "Docker a refusé"}
+                await on_done(sid, "failed", str(e)[:200])
+
+        t = asyncio.create_task(run())
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
+    async def _create_all(self, app: dict, ports: dict[int, int], folder: str, domain: str, job: dict, made: list[str]) -> None:
+        """Crée et démarre la pile : réseau, conteneurs d'accompagnement, puis le conteneur principal (installation et mise à jour)."""
+        sid, sidecars = app["id"], app.get("sidecars", [])
+        secrets = self.secrets.ensure(sid, app.get("secrets", []))
+        if sidecars:
+            job["step"] = "Création du réseau de l'app"
+            await self.docker.create_network(stack_network(sid), {LABEL: sid})
+        for sc in sidecars:  # d'abord la base de données et les travailleurs, le conteneur principal en dernier
+            job["step"] = f"Démarrage : {sc['name']}"
+            cid = await self.docker.create(f"{sid}-{sc['name']}", sidecar_body(app, sc, folder, self.data_root, secrets))
+            made.append(cid)
+            await self.docker.act(cid, "start")
+        job["step"] = "Création du conteneur"
+        cid = await self.docker.create(sid, container_body(app, ports, folder, self.data_root, self.bind_ip, self.network, domain, secrets))
+        made.append(cid)
+        job["step"] = "Démarrage"
+        await self.docker.act(cid, "start")
+
+    async def _pull_all(self, app: dict, job: dict) -> None:
+        for img in dict.fromkeys([app["image"], *(sc["image"] for sc in app.get("sidecars", []))]):
+            async for status in self.docker.pull(img):
+                if status:
+                    job["step"] = f"Téléchargement : {status}"[:90]
+
+    async def _outdated(self, app: dict, inst: dict) -> bool:
+        """Vrai si un conteneur de l'app tourne sur une image plus ancienne que celle qu'on vient de télécharger."""
+        want = {app["image"]: inst, **{sc["image"]: m for sc in app.get("sidecars", []) for m in inst.get("members", []) if m["name"] == f"{app['id']}-{sc['name']}"}}
+        for image, c in want.items():
+            local = await self.docker.image_id(image)
+            if local and c.get("image_id") and local != c["image_id"]:
+                return True
+        return False
+
+    def start_check(self, on_done) -> None:
+        """Télécharge les images de chaque app installée (Docker ne retélécharge que ce qui a changé) et note celles qui ont une nouvelle version."""
+        if self.check["state"] == "running":
+            return
+        self.check = {"state": "running", "step": "Préparation", "at": None, "error": None}
+
+        async def run():
+            try:
+                mine, _ = await self.installed()
+                found = set()
+                for sid, inst in mine.items():
+                    app = self.catalog.get(sid)
+                    if not app:
+                        continue
+                    self.check["step"] = f"Vérification : {app['name']}"
+                    await self._pull_all(app, {})
+                    if await self._outdated(app, inst):
+                        found.add(sid)
+                self.available = found
+                self.check = {"state": "idle", "step": None, "at": int(time.time()), "error": None}
+                await on_done("ok", f"{len(found)} mise(s) à jour disponible(s)")
+            except DockerUnavailable as e:
+                self.check = {"state": "error", "step": None, "at": None, "error": str(e)[:300] or "Docker a refusé"}
+                await on_done("failed", str(e)[:200])
+
+        t = asyncio.create_task(run())
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
+    @staticmethod
+    def folder_of(inspected: dict, data_root: str, fallback: str) -> str:
+        """Dossier de données d'une app installée, relu dans les montages de son conteneur (la mise à jour le garde tel quel)."""
+        root = data_root.rstrip("/") + "/"
+        for b in inspected.get("HostConfig", {}).get("Binds") or []:
+            src = b.split(":", 1)[0]
+            if src.startswith(root):
+                name = src[len(root):].split("/", 1)[0]
+                if FOLDER_RE.match(name):
+                    return name
+        return fallback
+
+    async def check_update(self, sid: str) -> tuple[dict, dict, dict[int, int], str]:
+        app = self.catalog.get(sid)
+        if not app:
+            raise StoreError(404, "App absente du catalogue")
+        if not self.enabled:
+            raise StoreError(403, "Centre d'apps désactivé (STORE_DATA_ROOT et STORE_BIND_IP)")
+        if self.jobs.get(sid, {}).get("state") in ("installing", "updating"):
+            raise StoreError(409, "Une opération est déjà en cours sur cette app")
+        mine, _ = await self.installed()
+        inst = mine.get(sid)
+        if not inst:  # on ne touche qu'aux conteneurs installés par le centre d'apps
+            raise StoreError(404, "App non installée")
+        ports = {int(c): int(h) for c, h in inst["map"].items()}
+        inspected = await self.docker.inspect(inst["container"])
+        return app, inst, ports, self.folder_of(inspected, self.data_root, sid)
+
+    def start_update(self, app: dict, inst: dict, ports: dict[int, int], folder: str, on_done, domain: str = "") -> None:
+        """Mise à jour : télécharge la nouvelle image, retire les conteneurs (les données restent dans leur dossier), les recrée à l'identique."""
+        sid = app["id"]
+        self.jobs[sid] = {"state": "updating", "step": "Téléchargement de l'image", "error": None}
+
+        async def run():
+            job = self.jobs[sid]
+            made: list[str] = []
+            try:
+                await self._pull_all(app, job)
+                job["step"] = "Arrêt de l'ancienne version"
+                for c in [inst, *inst.get("members", [])]:
+                    if c["state"] == "running":
+                        await self.docker.act(c["container"], "stop")
+                    await self.docker.remove(c["container"])
+                await self._create_all(app, ports, folder, domain, job, made)
+                self.jobs.pop(sid, None)
+                self.available.discard(sid)
+                await on_done(sid, "ok", f"dossier {folder}")
+            except (DockerUnavailable, KeyError) as e:
+                await self._rollback(made, "")
+                self.jobs[sid] = {"state": "error", "step": None, "error": (str(e)[:300] or "Docker a refusé") + " : les données sont intactes, réinstalle l'app avec le même dossier."}
                 await on_done(sid, "failed", str(e)[:200])
 
         t = asyncio.create_task(run())
@@ -365,7 +469,7 @@ def make_router(store: AppStore, audit, actor_of, read_only: bool, refresh, rout
             apps = await store.view()
         except DockerUnavailable:
             raise HTTPException(503, "Docker est injoignable")
-        return {"enabled": store.enabled and not read_only, "read_only": read_only, "data_root": store.data_root, "apps": apps}
+        return {"enabled": store.enabled and not read_only, "read_only": read_only, "data_root": store.data_root, "apps": apps, "check": store.check}
 
     @r.post("/{sid}/install", status_code=202)
     async def install(sid: str, body: InstallBody, request: Request):
@@ -398,6 +502,42 @@ def make_router(store: AppStore, audit, actor_of, read_only: bool, refresh, rout
             await refresh()
 
         store.start_install(app, ports, body.folder or sid, done, routes.domain if routes else "")
+        return {"started": True}
+
+    @r.post("/check-updates", status_code=202)
+    async def check_updates(request: Request):
+        who = actor_of(request)
+        if read_only or not store.enabled:
+            raise HTTPException(403, "Mode lecture seule" if read_only else "Centre d'apps désactivé")
+
+        async def done(outcome, detail):
+            await audit.record(who, "app-check-updates", "store", outcome, detail)
+            await refresh()
+
+        store.start_check(done)
+        return {"started": True}
+
+    @r.post("/{sid}/update", status_code=202)
+    async def update(sid: str, request: Request, body: ConfirmBody | None = None):
+        who = actor_of(request)
+        if read_only:
+            await audit.record(who, "app-update", sid, "refused", "mode lecture seule")
+            raise HTTPException(403, "Mode lecture seule")
+        if not (body and body.confirm):
+            raise HTTPException(409, "confirmation_required")
+        try:
+            app, inst, ports, folder = await store.check_update(sid)
+        except StoreError as e:
+            await audit.record(who, "app-update", sid, "refused", e.detail[:200])
+            raise HTTPException(e.status, e.detail)
+        except DockerUnavailable:
+            raise HTTPException(503, "Docker est injoignable")
+
+        async def done(app_id, outcome, detail):
+            await audit.record(who, "app-update", app_id, outcome, detail)
+            await refresh()
+
+        store.start_update(app, inst, ports, folder, done, routes.domain if routes else "")
         return {"started": True}
 
     @r.post("/{sid}/uninstall")

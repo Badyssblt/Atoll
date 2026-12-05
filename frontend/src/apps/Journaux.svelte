@@ -33,7 +33,7 @@
 </script>
 
 <div class="app">
-  <div class="bar">
+  <div class="bar" data-drag>
     <span class="seg" role="tablist">
       {#each TABS as t}
         <button role="tab" aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => (tab = t.id)}>{t.label}{#if t.id === 'notifs' && fresh} <b class="dot">{fresh}</b>{/if}</button>
@@ -70,10 +70,11 @@
 
 <style>
   .app { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-bottom: .5px solid var(--frame); }
-  .seg { display: inline-flex; border: 1px solid var(--frame); border-radius: 999px; overflow: hidden; }
-  .seg button { border: 0; background: transparent; padding: 3px 12px; font-size: 12px; cursor: default; color: var(--text); }
-  .seg button + button { border-left: 1px solid var(--frame); } .seg button.on { background: var(--accent); color: #fff; }
+  /* Fenêtre unifiée : la barre est la ligne de titre, on laisse la place aux boutons de la fenêtre. */
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 52px; padding: 6px 12px 6px 84px; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+  .seg button { height: 24px; border: 0; background: transparent; padding: 0 12px; border-radius: 999px; font-size: 12px; cursor: default; color: var(--muted); }
+  .seg button.on { background: var(--view); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.06); }
   .dot { background: var(--bad); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; }
   input, select { font: inherit; font-size: 12px; padding: 3px 9px; border: 1px solid var(--frame); border-radius: 999px; background: var(--view); color: var(--text); }
   input[type=search] { flex: 1; min-width: 120px; } .unit { width: 170px; }
@@ -85,5 +86,5 @@
   .msg { flex: 1; min-width: 0; overflow-wrap: anywhere; } small { color: var(--muted); }
   .who { flex: none; } time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
   .hint { padding: 16px; color: var(--muted); font-size: 12.5px; margin: 0; }
-  @media (max-width: 767px) { .who { display: none; } }
+  @media (max-width: 767px) { .who { display: none; } .bar { padding-left: 12px; } }
 </style>

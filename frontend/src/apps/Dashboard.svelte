@@ -44,7 +44,7 @@
   </section>
 
   <div class="grid">
-    <section class="card">
+    <section class="card" style:--c="#2f7de1">
       <h3>Services <button class="link" onclick={() => wm.open('services')}>Ouvrir</button></h3>
       {#if totals}
         <p class="big">{totals.running}<small> sur {totals.total} en marche</small></p>
@@ -54,7 +54,7 @@
       {/if}
     </section>
 
-    <section class="card">
+    <section class="card" style:--c="#27ae60">
       <h3>Serveur <button class="link" onclick={() => wm.open('moniteur')}>Ouvrir</button></h3>
       {#if d}
         <dl>
@@ -68,7 +68,7 @@
       {/if}
     </section>
 
-    <section class="card">
+    <section class="card" style:--c="#16a085">
       <h3>Stockage <button class="link" onclick={() => wm.open('moniteur')}>Ouvrir</button></h3>
       {#each d?.disks ?? [] as k}
         <div class="row">
@@ -90,7 +90,7 @@
       {/each}
     </section>
 
-    <section class="card">
+    <section class="card" style:--c="#e67e22">
       <h3>Sauvegardes <button class="link" onclick={() => wm.open('sauvegardes')}>Ouvrir</button></h3>
       {#if backups === null}
         <p class="muted">Réservé à l'administrateur.</p>
@@ -107,12 +107,12 @@
       {/if}
     </section>
 
-    <section class="card">
+    <section class="card" style:--c="#8e44ad">
       <h3>Claude Code <button class="link" onclick={() => wm.open('claude')}>Ouvrir</button></h3>
       <p class="big">{asks}<small> demande{asks > 1 ? 's' : ''} de permission</small></p>
     </section>
 
-    <section class="card">
+    <section class="card" style:--c="#6f7885">
       <h3>Raccourcis</h3>
       <div class="quick">
         {#each ['fichiers', 'terminal', 'store', 'reglages'] as k}
@@ -125,15 +125,15 @@
 
 <style>
   .home { padding: 14px; background: var(--group); }
-  .status { background: var(--view); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 10px 12px; margin-bottom: 12px; }
+  .status { background: var(--card); border-radius: 22px; padding: 14px 18px; margin-bottom: 12px; }
   .status ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; align-items: start; }
-  .card { background: var(--view); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 10px 12px; }
-  h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 8px; font-size: 13px; font-weight: 600; }
-  .link { background: none; border: 0; padding: 0; font: inherit; font-weight: 400; color: var(--accent); cursor: pointer; text-align: left; }
+  .card { background: var(--card); border-radius: 22px; padding: 16px 18px 18px; }
+  h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--text); }
+  .link { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--accent); cursor: pointer; text-align: left; }
   .status .link { color: inherit; }
-  .big { margin: 0; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .big small { font-size: 13px; font-weight: 400; color: var(--muted); }
+  .big { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -.04em; line-height: 1.05; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--c) 70%, var(--text)); }
+  .big small { margin-left: 6px; font-family: 'Instrument Sans Variable', system-ui, sans-serif; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
   .muted { color: var(--muted); margin: 2px 0 0; }
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }

@@ -36,3 +36,15 @@ export function hookSnippet(origin, token, installDir = '/opt/atoll') {
   const json = JSON.stringify({ hooks: { PermissionRequest: [{ hooks: [{ type: 'command', timeout: 580, command: `python3 ${installDir}/hook/homelab_permission_hook.py` }] }] } }, null, 2)
   return { env, json }
 }
+
+/** Volets de Réglages (barre latérale et recherche globale). `words` : mots-clés de la recherche. */
+export const SETTINGS_PANES = [
+  { id: 'general', label: 'Général', icon: 'gear', words: 'serveur version système fuseau horaire date heure alimentation redémarrer éteindre à propos' },
+  { id: 'appearance', label: 'Apparence', icon: 'image', words: 'thème clair sombre automatique couleur accent fond écran image' },
+  { id: 'desktop', label: 'Bureau et Dock', icon: 'layers', words: 'dock taille icônes loupe widgets agrandissement' },
+  { id: 'network', label: 'Réseau', icon: 'link', words: 'tailscale tailnet dns vpn adresses' },
+  { id: 'security', label: 'Sécurité', icon: 'shield', words: 'compte mot de passe double authentification appareils connexion' },
+  { id: 'storage', label: 'Stockage', icon: 'save', words: 'disque corbeille espace écriture volume' },
+  { id: 'updates', label: 'Mises à jour', icon: 'download', words: 'atoll système apt redémarrage version' },
+  { id: 'claude', label: 'Claude Code', icon: 'chat', words: 'permissions hook jeton settings' },
+]

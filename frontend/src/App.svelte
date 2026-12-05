@@ -21,12 +21,12 @@
   import LoginDialog from './components/LoginDialog.svelte'
   import Dashboard from './apps/Dashboard.svelte'
   import Services from './apps/Services.svelte'
-  import Monitor from './apps/Monitor.svelte'
   import Files from './apps/Files.svelte'
   import Terminal from './apps/Terminal.svelte'
   // Chargée à l'ouverture : l'app Claude est grosse et le JS au démarrage est plafonné à 300 Ko.
   const loadClaude = () => import('./apps/Claude.svelte')
   const loadPartages = () => import('./apps/Partages.svelte')
+  const loadMonitor = () => import('./apps/Monitor.svelte')
   const loadUnity = () => import('./apps/Unity.svelte')
   const loadJournaux = () => import('./apps/Journaux.svelte')
   import Logs from './apps/Logs.svelte'
@@ -34,7 +34,7 @@
   import WebApp from './apps/WebApp.svelte'
   import Store from './apps/Store.svelte'
   import Backups from './apps/Backups.svelte'
-  import Settings from './apps/Settings.svelte'
+  const loadSettings = () => import('./apps/Settings.svelte')
   import SetupWizard from './components/SetupWizard.svelte'
 
   // Raccourcis globaux : Alt+` change de fenêtre, Ctrl+Alt+←/→ de bureau (avec Maj : emporte la fenêtre), Ctrl+Alt+lettre ouvre une app.
@@ -69,8 +69,8 @@
 {#snippet body(win)}
   {#if win.app === 'accueil'}<Dashboard />
   {:else if win.app === 'services'}<Services {onask} />
-  {:else if win.app === 'moniteur'}<Monitor />
-  {:else if win.app === 'fichiers'}<Files />
+  {:else if win.app === 'moniteur'}{#await loadMonitor() then m}<m.default />{/await}
+  {:else if win.app === 'fichiers'}<Files goto={win.props?.goto} />
   {:else if win.app === 'terminal'}<Terminal />
   {:else if win.app === 'claude'}{#await loadClaude() then m}<m.default />{/await}
   {:else if win.app === 'partages'}{#await loadPartages() then m}<m.default props={win.props} />{/await}
@@ -79,7 +79,7 @@
   {:else if win.app === 'logs'}<Logs name={win.props.name} />
   {:else if win.app === 'store'}<Store />
   {:else if win.app === 'sauvegardes'}<Backups />
-  {:else if win.app === 'reglages'}<Settings />
+  {:else if win.app === 'reglages'}{#await loadSettings() then m}<m.default pane={win.props?.pane} />{/await}
   {:else if win.app === 'webapp'}<WebApp url={win.props.url} href={win.props.href} />
   {:else if win.app === 'apercu'}<Preview path={win.props.path} entry={win.props.entry} />
   {/if}

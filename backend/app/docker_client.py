@@ -3,6 +3,7 @@
 Liste blanche par (méthode, chemin) :
   GET  /containers/json, /containers/{id}/json, /stats, /logs
   POST /containers/{id}/start | stop | restart
+  GET  /images/{nom}/json (identifiant d'une image : détecter une mise à jour)
   Centre d'apps uniquement : POST /images/create, POST /containers/create, DELETE /containers/{id},
   POST /networks/create et DELETE /networks/{nom} (réseau privé d'une pile d'apps à plusieurs conteneurs)
 Tout le reste (exec, volumes, suppression d'images, connexion d'un conteneur existant à un réseau…) est refusé avant même d'être envoyé.
@@ -21,6 +22,7 @@ ALLOWED = (
     ("GET", re.compile(rf"^/containers/{_ID}/logs$")),
     ("POST", re.compile(rf"^/containers/{_ID}/(start|stop|restart)$")),
     ("POST", re.compile(r"^/images/create$")),
+    ("GET", re.compile(r"^/images/(?!.*\.\.)[A-Za-z0-9_.:/@-]+/json$")),
     ("POST", re.compile(r"^/containers/create$")),
     ("DELETE", re.compile(rf"^/containers/{_ID}$")),
     ("POST", re.compile(r"^/networks/create$")),
@@ -63,6 +65,19 @@ class DockerClient:
 
     async def inspect(self, cid: str) -> dict:
         return await self._get(f"/containers/{cid}/json")
+
+    async def image_id(self, ref: str) -> str | None:
+        """Identifiant local d'une image (nom:étiquette), ou None si elle n'existe pas."""
+        path = f"/images/{ref}/json"
+        self._check("GET", path)
+        try:
+            r = await self._client.get(path)
+            if r.status_code == 404:
+                return None
+            r.raise_for_status()
+            return r.json().get("Id")
+        except httpx.HTTPError as e:
+            raise DockerUnavailable(str(e)) from e
 
     async def stats(self, cid: str) -> dict:
         return await self._get(f"/containers/{cid}/stats", {"stream": "false"})

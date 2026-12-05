@@ -141,6 +141,11 @@ class WindowManager {
     win.x = Math.round(pointerX - r.w / 2)
   }
 
+  resetPins() {
+    this.pinned = [...LAUNCHABLE]
+    localStorage.removeItem(PINS)
+  }
+
   togglePin(app) {
     this.pinned = this.pinned.includes(app) ? this.pinned.filter((k) => k !== app) : [...this.pinned, app]
     localStorage.setItem(PINS, JSON.stringify(this.pinned))

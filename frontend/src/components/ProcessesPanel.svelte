@@ -2,9 +2,10 @@
   import { onMount } from 'svelte'
   import { store } from '../lib/store.svelte.js'
   import { session } from '../lib/auth.svelte.js'
-  import { SORTS, formatAge, shownProcs } from '../lib/procs.js'
+  import { formatAge, shownProcs } from '../lib/procs.js'
   import { formatBytes } from '../lib/format.js'
 
+  let { cpu = null, mem = null } = $props()   // totaux du serveur, affichés en tête de colonne comme le Gestionnaire des tâches
   let d = $state(null)
   let failed = $state('')
   let query = $state('')
@@ -44,31 +45,46 @@
 {#if d}
   <section>
     <div class="top">
-      <h3>Processus</h3>
-      <input type="search" placeholder="Filtrer…" bind:value={query} aria-label="Filtrer les processus" />
-      <select bind:value={sort} aria-label="Trier par">{#each Object.entries(SORTS) as [k, s]}<option value={k}>{s.label}</option>{/each}</select>
-      <label><input type="checkbox" bind:checked={onlyMine} /> Les miens</label>
+      <input type="search" placeholder="Rechercher un processus" bind:value={query} aria-label="Rechercher un processus" />
+      <span class="segc" role="group" aria-label="Afficher">
+        <button class:on={!onlyMine} onclick={() => (onlyMine = false)}>Tous</button>
+        <button class:on={onlyMine} onclick={() => (onlyMine = true)}>Les miens</button>
+      </span>
     </div>
-    <table>
-      <thead><tr><th>Processus</th><th class="num">CPU</th><th class="num">Mémoire</th><th class="num age">Depuis</th><th class="act"></th></tr></thead>
-      <tbody>
-        {#each rows as p (p.pid)}
-          <tr>
-            <td class="name"><span>{p.name}</span><small title={p.cmd}>{p.user} · {p.pid} · {p.cmd}</small></td>
-            <td class="num">{p.cpu.toLocaleString('fr-FR')} %</td>
-            <td class="num">{formatBytes(p.rss)}</td>
-            <td class="num age">{formatAge(p.age)}</td>
-            <td class="act">{#if p.killable}<button class="btn" disabled={off} title={off ? 'Réservé à l\'administrateur' : ''} onclick={() => { ask = { p }; dlg.showModal() }}>Arrêter</button>{/if}</td>
-          </tr>
-        {:else}
-          <tr><td colspan="5" class="muted">Aucun processus ne correspond.</td></tr>
-        {/each}
-      </tbody>
-    </table>
-    <p class="muted">Atoll ne peut arrêter que les processus de l'utilisateur du serveur, pas ceux du système.</p>
+    <div class="card">
+      <table>
+        <thead><tr>
+          <th>Nom du processus</th>
+          <th class="num" class:sorted={sort === 'cpu'}><button onclick={() => (sort = 'cpu')}>% CPU{#if sort === 'cpu'} <i class="ch"></i>{/if}</button></th>
+          <th class="num" class:sorted={sort === 'mem'}><button onclick={() => (sort = 'mem')}>Mémoire{#if sort === 'mem'} <i class="ch"></i>{/if}</button></th>
+          <th class="num age" class:sorted={sort === 'age'}><button onclick={() => (sort = 'age')}>Durée{#if sort === 'age'} <i class="ch"></i>{/if}</button></th>
+          <th class="act"></th>
+        </tr></thead>
+        <tbody>
+          {#each rows as p (p.pid)}
+            <tr>
+              <td class="name" title={p.cmd}><span>{p.name}</span><small>{p.user} · {p.pid}</small></td>
+              <td class="num">{p.cpu.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
+              <td class="num">{formatBytes(p.rss)}</td>
+              <td class="num age">{formatAge(p.age)}</td>
+              <td class="act">{#if p.killable}<button class="stop" disabled={off} title={off ? 'Réservé à l’administrateur' : `Arrêter ${p.name}`} aria-label="Arrêter {p.name}" onclick={() => { ask = { p }; dlg.showModal() }}>
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>{/if}</td>
+            </tr>
+          {:else}
+            <tr class="none"><td colspan="5">Aucun processus ne correspond.</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    <footer class="sum">
+      <span><b>{cpu == null ? '—' : `${Math.round(cpu)} %`}</b> Processeur</span>
+      <span><b>{mem == null ? '—' : `${Math.round(mem)} %`}</b> Mémoire</span>
+      <span><b>{(d.procs ?? []).length}</b> processus</span>
+      <small>Seuls les processus de l'utilisateur du serveur peuvent être arrêtés.</small>
+    </footer>
   </section>
 {:else if failed}
-  <p class="muted">Processus indisponibles : {failed}</p>
+  <p class="none">Processus indisponibles : {failed}</p>
 {/if}
 
 <dialog bind:this={dlg} aria-labelledby="pr-title">
@@ -82,20 +98,31 @@
 </dialog>
 
 <style>
-  .top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 16px 2px 6px; }
-  h3 { margin: 0; font-size: 13px; font-weight: 600; flex: 1; }
-  input[type=search], select { font: inherit; font-size: 12px; padding: 3px 8px; border: 1px solid var(--frame); border-radius: 999px; background: var(--view); color: var(--text); }
-  label { font-size: 12px; color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; background: var(--view); border: 1px solid var(--line); border-radius: var(--radius-card); table-layout: fixed; }
-  th { height: 26px; padding: 0 8px; text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
-  td { height: 36px; padding: 0 8px; border-bottom: 1px solid var(--line); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  tr:last-child td { border-bottom: 0; }
-  th.num { width: 78px; } th.age { width: 70px; } th.act { width: 88px; }
+  .top { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 0 0 12px; }
+  input[type=search] { flex: 1; max-width: 280px; height: 28px; padding: 0 12px; font: inherit; font-size: 12.5px; border: 0; border-radius: 999px; color: var(--text);
+                       background: color-mix(in srgb, var(--text) 7%, transparent); }
+  input[type=search]::placeholder { color: var(--muted); }
+  .segc { display: inline-flex; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+  .segc button { height: 24px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; cursor: default; }
+  .segc button.on { background: var(--view); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.06); }
+  .card { border-top: .5px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
+  th { position: sticky; top: 0; height: 30px; padding: 0 12px; text-align: left; font-weight: 500; font-size: 11.5px; color: var(--muted); background: var(--win); border-bottom: .5px solid var(--line); }
+  th button { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: default; } th.sorted { color: var(--text); }
+  .ch { display: inline-block; width: 0; height: 0; margin-left: 3px; vertical-align: 1px; border: 3.5px solid transparent; border-top: 5px solid currentColor; border-bottom: 0; }
+  th.num { width: 84px; } th.age { width: 76px; } th.act { width: 44px; }
+  td { height: 28px; padding: 0 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--text) 4%, transparent); }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
-  td.name { display: flex; flex-direction: column; justify-content: center; height: 36px; }
-  td.name small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
-  .muted { color: var(--muted); font-size: 12px; margin: 6px 2px; }
-  @media (max-width: 767px) { .age { display: none; } }
+  td.name small { margin-left: 8px; color: var(--muted); font-size: 11px; }
+  td.act { text-align: right; padding-right: 8px; }
+  .stop { width: 20px; height: 20px; display: inline-grid; place-items: center; border: 0; border-radius: 50%; color: var(--muted); background: transparent; opacity: 0; cursor: default; }
+  tr:hover .stop, .stop:focus-visible { opacity: 1; } .stop:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+  @media (hover: none) { .stop { opacity: 1; } }
+  .none { padding: 18px 12px; color: var(--muted); text-align: center; font-size: 12.5px; }
+  .sum { display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: baseline; margin: 10px 4px 0; font-size: 12px; color: var(--muted); }
+  .sum b { color: var(--text); font-size: 15px; font-weight: 500; margin-right: 2px; } .sum small { margin-left: auto; font-size: 11.5px; }
+  @media (max-width: 767px) { .age { display: none; } .sum small { display: none; } }
   dialog { border: 0; padding: 0; border-radius: 14px; width: min(320px, calc(100vw - 24px)); background: var(--view); color: var(--text);
            box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
   dialog::backdrop { background: rgba(0,0,0,.18); }

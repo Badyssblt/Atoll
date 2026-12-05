@@ -70,14 +70,13 @@
 {/if}
 
 <style>
-  .perf { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 8px; margin-top: 8px; align-items: start; }
-  .curve, .mode { margin: 0; padding: 10px 12px; background: var(--view); border: 1px solid var(--line); border-radius: var(--radius-card); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .perf { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 28px; margin-top: 18px; align-items: start; }
+  .curve, .mode { margin: 0; padding: 14px 2px 4px; border-top: .5px solid var(--line); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .curve :global(figure) { border: 0; padding: 0; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .seg { display: inline-flex; border: 1px solid var(--frame); border-radius: 999px; overflow: hidden; }
-  .seg button { border: 0; background: transparent; padding: 3px 11px; font-size: 12px; cursor: default; color: var(--text); }
-  .seg button + button { border-left: 1px solid var(--frame); }
-  .seg button.on { background: var(--accent); color: #fff; } .seg button:disabled:not(.on) { opacity: .5; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+  .seg button { height: 24px; border: 0; background: transparent; padding: 0 11px; border-radius: 999px; font-size: 12px; cursor: default; color: var(--muted); }
+  .seg button.on { background: var(--view); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.06); } .seg button:disabled:not(.on) { opacity: .5; }
   .muted { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
   @media (max-width: 767px) { .perf { grid-template-columns: 1fr; } }
 </style>

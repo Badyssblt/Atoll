@@ -1,5 +1,5 @@
 <script>
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import { store } from '../lib/store.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
@@ -8,6 +8,8 @@
   import { shell } from '../lib/ui.svelte.js'
   import { formatSize } from '../lib/format.js'
   import { logo } from '../lib/logos.js'
+
+  let { goto = null } = $props()   // { path, name? } : ouvre ce dossier et sélectionne cet élément (recherche globale)
 
   const zipIcon = logo('fichier-zip')
 
@@ -110,6 +112,7 @@
   }
   // Au démarrage et à chaque changement de session (connexion, déconnexion) : retour à la racine de la portée.
   $effect(() => { session.role; back = []; data = null; load('') })
+  $effect(() => { const g = goto; if (g) untrack(async () => { await load(g.path ?? ''); if (g.name) sel = g.name }) })
 
   const entries = $derived(sortEntries(data?.entries ?? [], sortKey, asc))
   const selected = $derived(data?.entries.find((e) => e.name === sel) ?? null)
