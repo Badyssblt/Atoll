@@ -72,6 +72,12 @@ def test_container_body_is_locked_down(host, tmp_path):
     b = ns.body()
     env = dict(e.split("=", 1) for e in b["Env"])
     assert env["ACCOUNT_alice"] == "motdepasse1" and "ACCOUNT_atoll" in env
+    assert env["UID_alice"] == "20000" and env["UID_atoll"] != env["UID_alice"]  # pas de collision avec l'uid du propriétaire
+    h = b["Labels"]["atoll.netshare.cfg"]
+    assert ns.body()["Labels"]["atoll.netshare.cfg"] == h  # stable malgré le mot de passe aléatoire du propriétaire
+    ns.set_user("alice", "autremotdepasse")
+    assert ns.body()["Labels"]["atoll.netshare.cfg"] != h
+    ns.set_user("alice", "motdepasse1")
     assert "read only = yes" in env["SAMBA_VOLUME_CONFIG_photos"] and "valid users = alice" in env["SAMBA_VOLUME_CONFIG_photos"]
     assert "veto files = /.aws/" in env["SAMBA_VOLUME_CONFIG_photos"] and ".ssh" in env["SAMBA_VOLUME_CONFIG_photos"]
     assert b["HostConfig"]["Binds"] == ["/srv/partage/photos:/shares/photos:ro", "/srv/partage/photos:/shares/rw"]
@@ -125,3 +131,19 @@ def test_read_only_and_no_host_disk(host, tmp_path):
     with TestClient(app_for(host, tmp_path, files_host_root="")) as c:
         assert c.get("/api/netshare").json()["enabled"] is False
         assert c.put("/api/netshare/users", json={"name": "alice", "password": "motdepasse1"}).status_code == 409
+
+
+async def test_sync_recreates_only_when_the_container_does_not_match(host, tmp_path, mock_docker):
+    ns = make(host, tmp_path)
+    ns.set_user("alice", "motdepasse1")
+    ns.save_share("photos", "/srv/partage/photos", True, False, ["alice"])
+    cfg = ns.body()["Labels"]["atoll.netshare.cfg"]
+    mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[container("o", NAME, labels={"atoll.netshare.cfg": cfg})]))
+    await ns.sync()
+    assert not ns._tasks  # à jour : rien à faire
+    mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[container("o", NAME, labels={"atoll.netshare.cfg": "ancienne"})]))
+    ns._tried = None
+    await ns.sync()
+    assert len(ns._tasks) == 1  # ancienne configuration : recréé
+    await ns.sync()
+    assert len(ns._tasks) == 1  # une seule tentative par configuration

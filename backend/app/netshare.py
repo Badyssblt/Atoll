@@ -14,6 +14,8 @@ Pas vérifié sur un vrai serveur : le comportement exact de l'image Samba (voir
 """
 import asyncio
 import fnmatch
+import hashlib
+import json
 import os
 import re
 import secrets
@@ -28,6 +30,8 @@ from .files import HIDDEN_PREFIXES, SECRET_DIRS, SECRET_FILES, FileStore
 IMAGE = "ghcr.io/servercontainers/samba:smbd-only-latest"
 NAME = "atoll-samba"
 LABEL = "atoll.netshare"
+LABEL_CFG = "atoll.netshare.cfg"  # empreinte de la configuration : le conteneur est recréé quand elle ne correspond plus
+UID_BASE = 20000  # uid des comptes : jamais celui du propriétaire des fichiers (1000, déjà pris sinon par « badyss »)
 OWNER = "atoll"  # compte Samba qui possède les fichiers créés (même uid que le dossier sur l'hôte)
 SHARE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,30}$")
 USER_RE = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
@@ -62,6 +66,7 @@ class NetShares:
         self.job: dict | None = None  # {state: 'applying'|'error', step, error}
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
+        self._tried = None  # dernière configuration appliquée ou tentée : on ne réessaie pas seul en boucle
 
     @property
     def enabled(self) -> bool:
@@ -165,8 +170,9 @@ class NetShares:
         env = {"SAMBA_CONF_LOG_LEVEL": "1", "ACCOUNT_" + OWNER: secrets.token_urlsafe(24), "UID_" + OWNER: str(self.owner_uid(shares))}
         pw = dict(self._db.execute("SELECT name, pw FROM net_users"))
         used = {u for s in shares for u in s["users"]}
-        for u in sorted(used):
+        for i, u in enumerate(sorted(used)):
             env["ACCOUNT_" + u] = pw[u]
+            env["UID_" + u] = str(UID_BASE + i)
         binds = []
         for s in shares:
             sub = f"/shares/{s['name']}"
@@ -176,10 +182,12 @@ class NetShares:
                 f"[{s['name']}]; path = {sub}; browseable = yes; read only = {'no' if s['writable'] else 'yes'}; {who}; "
                 f"force user = {OWNER}; force group = {OWNER}; veto files = {VETO}; hide dot files = yes; delete veto files = no")
         host_ip = "" if self.lan else self.bind_ip
+        stable = [e for k, e in sorted(env.items()) if k != "ACCOUNT_" + OWNER]  # le mot de passe du propriétaire change à chaque création
+        cfg = hashlib.sha256(json.dumps([stable, binds, host_ip, IMAGE]).encode()).hexdigest()[:16]
         return {
             "Image": IMAGE,
             "Env": [f"{k}={v}" for k, v in env.items()],
-            "Labels": {LABEL: "1", "homelab.group": "Apps", "homelab.description": "Partages réseau (SMB)", "homelab.icon": "folder"},
+            "Labels": {LABEL: "1", LABEL_CFG: cfg, "homelab.group": "Apps", "homelab.description": "Partages réseau (SMB)", "homelab.icon": "folder"},
             "ExposedPorts": {"445/tcp": {}},
             "HostConfig": {
                 "Binds": binds, "PortBindings": {"445/tcp": [{"HostIp": host_ip, "HostPort": "445"}]},
@@ -201,9 +209,26 @@ class NetShares:
             return "unknown"
         return "absent" if not c else "running" if c.get("State") == "running" else "stopped"
 
+    async def sync(self) -> None:
+        """Remet le conteneur d'aplomb s'il ne correspond pas à la base (mise à jour d'Atoll, conteneur supprimé) ; une tentative par configuration."""
+        if self.job or not self.shares():
+            return
+        body = self.body()
+        cfg = body["Labels"][LABEL_CFG]
+        if self._tried == cfg:
+            return
+        try:
+            c = await self.container()
+        except DockerUnavailable:
+            return
+        self._tried = cfg
+        if not (c and c.get("Labels", {}).get(LABEL_CFG) == cfg):
+            self.apply_later()
+
     async def apply(self) -> None:
         """Recrée le conteneur Samba d'après la base (ou le retire s'il n'y a plus de partage). Une seule fois à la fois."""
         async with self._lock:
+            self._tried = self.body()["Labels"][LABEL_CFG]
             self.job = {"state": "applying", "step": "Préparation", "error": None}
             try:
                 old = await self.container()
@@ -281,6 +306,8 @@ def make_router(ns: NetShares, audit, actor_of, read_only: bool, guard) -> APIRo
     @r.get("")
     async def view(request: Request):
         guard(request)
+        if ns.enabled:
+            await ns.sync()
         shares = [{**s, **ns.addresses(s["name"])} for s in ns.shares()]
         return {"enabled": ns.enabled, "read_only": read_only, "lan": ns.lan, "bind_ip": ns.bind_ip, "image": IMAGE,
                 "state": await ns.state() if ns.enabled else "absent", "job": ns.job, "users": ns.users(), "shares": shares}
