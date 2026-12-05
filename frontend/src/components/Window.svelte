@@ -84,13 +84,14 @@
           ondblclick={(e) => !e.target.closest('button') && wm.toggleMax(win.id)}>
     <span class="lights">
       <button class="l close" onclick={() => wm.close(win.id)} aria-label="Fermer" title="Fermer">
-        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m3 3 4 4M7 3 3 7"/></svg>
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m2.9 2.9 4.2 4.2M7.1 2.9 2.9 7.1"/></svg>
       </button>
       <button class="l min" onclick={() => wm.minimize(win.id)} aria-label="Placer dans le Dock" title="Placer dans le Dock">
-        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 5h5"/></svg>
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 5h5.2"/></svg>
       </button>
       <button class="l zoom" onclick={() => wm.toggleMax(win.id)} aria-label={win.max ? 'Restaurer' : 'Agrandir'} title={win.max ? 'Restaurer' : 'Agrandir'}>
-        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 2.6h4.4V7zM7 7.4H2.6V3z" class="fill"/></svg>
+        <!-- deux triangles : vers les coins pour agrandir, vers le centre pour restaurer -->
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path class="fill" d={win.max ? 'M6.3 2.2v3.5H2.8zM3.7 7.8V4.3h3.5z' : 'M3.4 2.2h4.4v4.4zM6.6 7.8H2.2V3.4z'}/></svg>
       </button>
     </span>
     {#if !app.unified}<span class="label">{label}</span>{/if}
@@ -122,14 +123,21 @@
   @media (prefers-reduced-motion: reduce) { .win, .win.anim, .win.min { transition: none; } .win.min { transform: none; } }
   .title { position: relative; flex: none; height: var(--th); display: flex; align-items: center; padding: 0 16px; user-select: none; touch-action: none;
            background: var(--win); border-radius: var(--radius) var(--radius) 0 0; }
-  .lights { display: flex; gap: 9px; z-index: 1; }
-  .l { width: 13px; height: 13px; padding: 0; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: default;
-       box-shadow: inset 0 0 0 .5px rgba(0,0,0,.14), inset 0 1px 1px rgba(255,255,255,.35); }
-  .l svg { width: 8px; height: 8px; fill: none; stroke: rgba(0,0,0,.55); stroke-width: 1.3; stroke-linecap: round; opacity: 0; }
-  .l svg .fill { fill: rgba(0,0,0,.55); stroke: none; }
+  /* Feux de la fenêtre : pastilles de 14 px à reflet, symbole visible au survol du groupe, gris quand la fenêtre n'est pas au premier plan. */
+  .lights { display: flex; gap: 8px; z-index: 1; }
+  .l { position: relative; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: default;
+       background: linear-gradient(180deg, var(--l-hi), var(--l-lo)); box-shadow: inset 0 0 0 .5px var(--l-rim), inset 0 .5px .5px rgba(255,255,255,.55), 0 .5px 1px rgba(0,0,0,.12);
+       transition: filter .12s; }
+  .l::after { content: ''; position: absolute; inset: -4px -2px; } /* zone de clic plus large que la pastille */
+  .l:active { filter: brightness(.82) saturate(1.1); }
+  .l svg { width: 10px; height: 10px; fill: none; stroke: var(--l-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .1s; }
+  .l svg .fill { fill: var(--l-ink); stroke: var(--l-ink); stroke-width: .6; }
   .lights:hover svg, .l:focus-visible svg { opacity: 1; }
-  .close { background: #ff5f57; } .min { background: #febc2e; } .zoom { background: #28c840; }
-  .win:not(.active) .lights:not(:hover) .l { background: #e3e3e6; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.1); }
+  .close { --l-hi: #ff7a70; --l-lo: #ff453a; --l-rim: rgba(160, 20, 15, .55); --l-ink: #5b0603; }
+  .min   { --l-hi: #ffd04d; --l-lo: #ffb300; --l-rim: rgba(160, 100, 0, .5);  --l-ink: #6b4300; }
+  .zoom  { --l-hi: #4fdc67; --l-lo: #20c13c; --l-rim: rgba(15, 110, 30, .5);  --l-ink: #07440f; }
+  .win:not(.active) .lights:not(:hover) .l { --l-hi: #dcdce0; --l-lo: #cfcfd4; --l-rim: rgba(0,0,0,.14); box-shadow: inset 0 0 0 .5px var(--l-rim); }
+  :global(:root[data-theme='dark']) .win:not(.active) .lights:not(:hover) .l { --l-hi: #5a5a60; --l-lo: #4c4c52; --l-rim: rgba(255,255,255,.12); }
   .label { position: absolute; left: 90px; right: 90px; text-align: center; font-weight: 600; font-size: 13px; color: var(--text);
            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
   .win:not(.active) .label { color: var(--faint); }
