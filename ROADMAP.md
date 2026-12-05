@@ -94,6 +94,10 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 - Piles d'apps / Authentik : jamais lancées pour de vrai. À vérifier : tag `ghcr.io/goauthentik/server:2026.8.3` (sources contradictoires sur la dernière version), variables `AUTHENTIK_POSTGRESQL__*` et absence de Redis (supprimé en 2025.10), que Docker résout `authentik-db` par son nom sur le réseau créé, démarrage de la base avant le serveur (le serveur réessaie tout seul), que `atoll update` applique `NETWORKS: 1`, mémoire (~1 Go). Pas encore : brancher Authentik devant les apps (Traefik forward-auth), Immich et Paperless-ngx sur le même mécanisme.
 - RustDesk : image `rustdesk-server-s6` (hbbs + hbbr dans un conteneur). Ports 21115-21119 imposés, 21116 aussi en UDP.
 
+## Services de l'hôte : points non vérifiés
+
+- Installation par `install.sh` du service `atoll-services` sur un serveur réel (socket dans `/run/atoll`, `XDG_RUNTIME_DIR` / bus `--user` vus d'un service système, linger), noms de la sortie de `systemctl --user show` pour plusieurs unités, unité absente ou en échec.
+
 ## Partages réseau : points non vérifiés
 
 - Variables de l'image `ghcr.io/servercontainers/samba:smbd-only-latest` (`ACCOUNT_*`, `UID_*`, `SAMBA_VOLUME_CONFIG_*`), propriétaire des fichiers créés (`force user`), `veto files`, connexion réelle depuis Windows, macOS et téléphone, port 445 déjà pris par un Samba de l'hôte.

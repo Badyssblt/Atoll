@@ -15,6 +15,7 @@ import uvicorn
 sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
 from app.config import Settings  # noqa: E402
 from app.agent import Runner  # noqa: E402
+from app.hostsvc import HostServices  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.terminal import Tmux  # noqa: E402
 
@@ -141,11 +142,28 @@ class FakeAgents(Runner):
             yield await q.get()
 
 
+class FakeHost(HostServices):
+    """Faux service atoll-services : deux services de l'hôte qui changent d'état."""
+    def __init__(self):
+        super().__init__("fake")
+        self.on = {"unity-editor": False, "novnc": True}
+
+    async def call(self, req, timeout=100):
+        if req["op"] == "do":
+            await asyncio.sleep(.8)
+            self.on[req["name"]] = req["action"] != "stop"
+            return {"ok": True}
+        info = {"unity-editor": ("Unity Editor", False), "novnc": ("noVNC : voir l'écran :1 dans un navigateur", True)}
+        return {"services": [{"name": n, "description": d, "missing": False, "state": "active" if self.on[n] else "inactive",
+                              "sub": "running" if self.on[n] else "dead", "enabled": e, "memory": 2_900_000_000 if self.on[n] else None}
+                             for n, (d, e) in info.items()]}
+
+
 settings = Settings.from_env()
 app = create_app(Settings(**{**settings.__dict__, "files_root": str(share), "tmux_socket": "fake",
                              "db_path": os.getenv("DEV_DB") or str(root / "audit.db"),
                              "claude_home": str(root / "claude_home"), "hook_token": "dev",
                              "admin_password": os.getenv("DEV_PASSWORD", "dev"), "setup_code": "ABCD-EFGH-JKLM", "files_host_root": str(host), "files_host_write": True,
                              "files_share_path": "/srv/partage"}),
-                 tmux=Tmux("fake", runner=runner, spawn=FakePty), runner=FakeAgents())
+                 tmux=Tmux("fake", runner=runner, spawn=FakePty), runner=FakeAgents(), hostsvc=FakeHost())
 uvicorn.run(app, port=int(os.getenv("DEV_PORT", "8000")))

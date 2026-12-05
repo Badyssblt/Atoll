@@ -35,6 +35,7 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 | `store.py` + `catalog.json` | Centre d'apps : installation/désinstallation de conteneurs étiquetés. |
 | `tailnet.py` | Gestion du tailnet (`/api/tailnet`) par l'API Tailscale : appareils, DNS fractionné, test DNS. Désactivé par défaut, clé en base. |
 | `traefik.py` | Adresses Traefik (`/api/traefik`) : domaine + noms par service, écrits dans `atoll.yml` (fournisseur « file »). |
+| `hostsvc.py` (+ `scripts/host-services.py`) | Services de l'hôte (unités `systemctl --user`, ex. Unity) : Atoll envoie `list` ou `do {name, action}` au service `atoll-services` (socket `/ctl/services.sock`) ; `GET /api/hostsvc`, `POST /api/hostsvc/{nom}/{start\|stop\|restart}`. Liste blanche dans `~/.config/atoll/host-services` sur l'hôte. Admin seulement. Affiché dans Services, groupe « Serveur » (`HostServices.svelte`). |
 | `netshare.py` | Partages réseau SMB (`/api/netshare`) : comptes, dossiers, accès VPN/réseau local ; recrée le conteneur `atoll-samba` (image servercontainers/samba) d'après la base. Admin seulement. |
 | `scripts/`, `install.sh`, `.github/workflows/` | Installation et publication : `install.sh` (extrait `/dist` de l'image), commande `atoll`, `entrypoint.sh` (UID de l'hôte), workflow de publication sur ghcr.io. |
 | `auth.py` | Compte admin, scrypt, sessions, verrouillage, code d'installation (assistant de première connexion), changement de mot de passe. |

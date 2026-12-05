@@ -5,6 +5,8 @@
   import { STATUS, filterServices, groupsOf, formatCpu, formatMemory } from '../lib/format.js'
   import { TINTS } from '../lib/icons.js'
   import TraefikRoutes from '../components/TraefikRoutes.svelte'
+  import HostServices from '../components/HostServices.svelte'
+  import { hostsvc as host } from '../lib/hostsvc.svelte.js'
   import { appStore as apps, openApp } from '../lib/apps.svelte.js'
   import { appUrl, stateOf } from '../lib/apps.js'
 
@@ -13,8 +15,13 @@
   let query = $state('')
   let selName = $state(null)
 
-  const groups = $derived(groupsOf(store.services))
-  const count = (g) => (g === 'Tous' ? store.services.length : store.services.filter((s) => s.group === g).length)
+  // Groupe « Serveur » : les services de l'hôte (Unity, serveur de jeu…), seulement pour l'administrateur et si le serveur en déclare.
+  const SERVER = 'Serveur'
+  $effect(() => { host.refresh() })
+  const hasHost = $derived(host.available && host.services.length > 0)
+  const groups = $derived([...groupsOf(store.services), ...(hasHost ? [SERVER] : [])])
+  const count = (g) => (g === SERVER ? host.services.length : g === 'Tous' ? store.services.length : store.services.filter((s) => s.group === g).length)
+  const onHost = $derived(group === SERVER && hasHost)
   const shown = $derived(filterServices(store.services, { group, query }))
   const sel = $derived(store.services.find((s) => s.name === selName) ?? null)
   const t = $derived(store.totals)
@@ -61,6 +68,7 @@
 
     <div class="main">
     <div class="toolbar" data-drag>
+      {#if !onHost}
       <button class="tool" disabled={!can(sel) || on(sel)} onclick={() => store.run(sel.name, 'start')} title={sel ? why(sel) : 'Sélectionne un service'}>
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 2.5v9l8-4.5z" fill="#27ae60"/></svg>Démarrer</button>
       <button class="tool" disabled={!can(sel) || !on(sel)} onclick={() => onask(sel, 'stop')} title={sel ? why(sel) : 'Sélectionne un service'}>
@@ -69,6 +77,7 @@
         <Icon name="restart" size={14} />Redémarrer</button>
       <span class="sep"></span>
       <button class="tool" disabled={!sel} onclick={() => logs(sel)}><Icon name="logs" size={14} />Journaux</button>
+      {/if}
       <span class="grow"></span>
       <select class="field mgroup" bind:value={group} aria-label="Groupe">
         {#each groups as g}<option value={g}>{g} ({count(g)})</option>{/each}
@@ -85,7 +94,9 @@
 
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="view" tabindex="0" onkeydown={keys} role="grid" aria-label="Services" aria-rowcount={shown.length}>
-      {#if !store.loaded}
+      {#if onHost}
+        <HostServices />
+      {:else if !store.loaded}
         <p class="hint">Lecture des conteneurs…</p>
       {:else if !shown.length}
         <p class="hint">{store.services.length ? `Aucun service ne correspond à « ${query} ».` : 'Aucun conteneur sur ce serveur.'}</p>

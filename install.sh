@@ -265,6 +265,33 @@ UNIT
       su - "$RUN_USER" -c 'command -v claude || test -x "$HOME/.local/bin/claude"' >/dev/null 2>&1 \
         || warn "Claude Code n'est pas installé pour $RUN_USER : installe-le (https://claude.com/claude-code) pour discuter avec lui depuis l'app."
     fi
+    # Services de l'hôte (démarrer / arrêter depuis l'app Services, ex. un éditeur Unity ou un serveur de jeu). Même principe : un service
+    # sous TON utilisateur, socket /run/atoll/services.sock, trois ordres fixes (liste, démarrer/arrêter/redémarrer) et SEULEMENT les services
+    # de tes unités systemd « --user » écrites dans ~/.config/atoll/host-services (une par ligne). Atoll ne peut pas allonger cette liste.
+    if [ -f "$DIR/host-services.py" ] && command -v python3 >/dev/null; then
+      HS_FILE="$(getent passwd "$RUN_USER" | cut -d: -f6)/.config/atoll/host-services"
+      if [ ! -f "$HS_FILE" ]; then
+        install -d -o "$RUN_USER" "$(dirname "$HS_FILE")"
+        printf '# Services (unités « systemctl --user ») que l'\''app Services peut démarrer et arrêter, un nom par ligne.\n# Exemple : unity-editor\n' > "$HS_FILE"
+        chown "$RUN_USER" "$HS_FILE"
+      fi
+      loginctl enable-linger "$RUN_USER" >/dev/null 2>&1 || true   # le bus « --user » doit exister même sans session ouverte
+      cat > /etc/systemd/system/atoll-services.service <<UNIT
+[Unit]
+Description=Services de l'hôte pour Atoll
+After=network.target
+
+[Service]
+User=$RUN_USER
+ExecStart=$(command -v python3) $DIR/host-services.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-services.service >/dev/null 2>&1 \
+        || warn "Le service atoll-services n'a pas démarré : la section « Serveur » de l'app Services restera vide (journalctl -u atoll-services)."
+    fi
     # Santé des disques (SMART) : le conteneur ne touche à aucun disque. Ce service (root) relève chaque disque avec smartctl toutes les
     # 10 minutes et dépose le résultat en lecture seule dans /run/atoll/smart ; Atoll le lit (Moniteur, alertes ntfy).
     command -v smartctl >/dev/null || apt-get install -y smartmontools >/dev/null 2>&1 \
