@@ -31,9 +31,12 @@
       error = ''
     } catch (e) { error = errText(e) }
   }
+  // Attention : un effet qui appelle refresh() ET lit `d` se relance à chaque réponse (boucle sans fin, ~20 requêtes/s vers Docker).
+  // Le premier ne lit rien de réactif ; le second ne dépend que du booléen « travail en cours ».
+  const fast = $derived(!!d?.job)
+  $effect(() => { refresh() })
   $effect(() => {
-    refresh()
-    const t = setInterval(refresh, d?.job ? 1500 : 6000)
+    const t = setInterval(refresh, fast ? 1500 : 6000)
     return () => clearInterval(t)
   })
 
