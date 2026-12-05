@@ -1,4 +1,5 @@
 <script>
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import Icon from '../components/Icon.svelte'
   import { permissions } from '../lib/permissions.svelte.js'
   import { ago, baseName, groupEvents, groupSessions, mergeEvents, prependEvents, modeTone, renderMarkdown, summarize, toolsSummary, TOOL_LABELS } from '../lib/claude.js'
@@ -30,6 +31,9 @@
   let by = $state(localStorage.getItem('homelab.claude.group') === 'project' ? 'project' : 'date') // regroupement de la barre latérale
   const setBy = (v) => { by = v; localStorage.setItem('homelab.claude.group', v) }
 
+  useMenus(() => [
+    { label: 'Sessions', items: [{ label: 'Actualiser', run: refresh }] },
+  ])
   async function refresh() {
     try {
       info = await (await fetch('/api/claude/sessions')).json()

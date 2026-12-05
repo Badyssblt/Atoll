@@ -13,8 +13,7 @@ Chaque action est dans une liste blanche et inscrite au journal d'audit.
 - [x] **Fichiers complets + connexion** : session invitée (dossier partagé, lecture seule) ou administrateur (tout le disque de l'hôte hors secrets ; créer, renommer, supprimer avec confirmation). Compte unique via `ADMIN_PASSWORD`, sessions en cookie HttpOnly, blocage après 5 échecs.
 - [x] **Centre d'apps élargi** : 31 apps (RustDesk, Vaultwarden, Nextcloud, la suite *arr…), ports UDP et ports imposés, 39 icônes SVG dessinées.
 - [x] **Un seul flux SSE** (`/api/live`) au lieu de trois par onglet : plus de blocage à partir de deux onglets.
-- [ ] Phase 6 : revue Forgejo (branches `claude/*`, diff, état des tests, Fusionner / Rejeter / Commenter).
-- [ ] Phase 7 : centre de notifications (demandes de Claude, alertes Docker, Tailscale, sauvegardes).
+- [x] Phase 7 : centre de notifications (demandes de Claude, alertes Docker, Tailscale, sauvegardes).
 
 ## Convention de labels Docker
 `homelab.group`, `homelab.description`, `homelab.icon` (box, git, game, bell, folder, shield), `homelab.protected=true` (interdit arrêt et redémarrage).
@@ -81,7 +80,7 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 
 - Relais `frame-proxy` : testé à la main contre le vrai Stirling PDF (en-tête retiré, page servie), mais pas encore déployé via compose ni vu dans une fenêtre d'Atoll. Apps à WebSocket non prises en charge par le relais.
 
-- La connexion ne protège **que** les Fichiers. Les actions Docker, le terminal et le centre d'apps restent ouverts à toute personne qui atteint l'app par Tailscale (comportement d'origine) : à étendre aux rôles si besoin.
+- La connexion protège aussi, depuis la garde administrateur, le terminal, Claude, les actions Docker, le Centre d'apps et Traefik (voir docs/SECURITY.md).
 - Le disque de l'hôte est monté `:ro` (`/:/host/root:ro`). Pour écrire : `FILES_HOST_WRITE=1` **et** retirer `:ro`. Le conteneur tourne avec `APP_UID` : les droits Linux de cet utilisateur s'appliquent en plus de ceux de l'app.
 - Jamais testé avec un vrai disque Linux, de vrais liens symboliques (test sauté sous Windows) ni un vrai `tailscale serve` (cookie `Secure` déduit de `X-Forwarded-Proto`).
 - Installateur (`install.sh`, commande `atoll`) et workflow de publication : jamais exécutés pour de vrai (seulement `--dry-run`, et un `docker build` local). Voir la fin de [docs/INSTALL.md](docs/INSTALL.md).
@@ -109,6 +108,10 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 ## App Unity : points non vérifiés
 
 - noVNC encadré dans une fenêtre d'Atoll sur le vrai serveur : mot de passe VNC demandé dans le cadre, clavier et souris (focus, raccourcis du navigateur), presse-papiers, ajustement à la taille de la fenêtre (écran 1920×1080), reconnexion après arrêt / démarrage d'Unity, ouverture depuis une page https (contenu mixte), unités `openbox`, `x11vnc`, `novnc` dans la liste blanche.
+
+## Sécurité et Stockage : points non vérifiés
+- Garde administrateur : refus de la WebSocket du terminal dans un vrai navigateur (code 4403 affiché « refusé »), apps installées toujours visibles des invités.
+- `atoll-storage` jamais lancé : sortie réelle de `lsblk -J -b` (clés `rm`/`hotplug` booléennes ou chaînes selon la version), montage exFAT/NTFS (`ntfs3` ou `ntfs-3g`), `rslave` sur `/` (le montage apparaît-il dans Atoll sans redémarrage ?), `zpool`/`zfs` absents, durée d'analyse d'un vrai disque (1 To, des millions de fichiers) et mémoire du conteneur pendant l'analyse. `atoll update` ne crée pas l'unité : relancer l'installation.
 
 ## Partages réseau : points non vérifiés
 

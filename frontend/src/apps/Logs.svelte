@@ -1,5 +1,6 @@
 <script>
   import { stripAnsi } from '../lib/api.js'
+  import { useMenus } from '../lib/appmenu.svelte.js'
 
   let { name } = $props()
   let lines = $state([])
@@ -7,6 +8,12 @@
   let failed = $state(false)
   let wrap = $state(true)
   let box
+  useMenus(() => [
+    { label: 'Présentation', items: [
+      { label: 'Suivre les nouvelles lignes', checked: follow, run: () => (follow = !follow) },
+      { label: 'Retour à la ligne', checked: wrap, run: () => (wrap = !wrap) },
+    ] },
+  ])
 
   $effect(() => {
     lines = []; failed = false

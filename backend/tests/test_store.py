@@ -57,6 +57,15 @@ def test_catalog_is_valid_and_safe():
         assert body["Labels"][LABEL] == a["id"]
 
 
+def test_menus_du_catalogue(tmp_path):
+    assert CATALOG["stirling-pdf"]["menus"]
+    for chemin in ("http://evil.example/x", "//evil.example/x", "merge"):
+        bad = [{**KUMA, "menus": [{"label": "Outils", "items": [{"label": "X", "path": chemin}]}]}]
+        (tmp_path / "c.json").write_text(json.dumps(bad), encoding="utf-8")
+        with pytest.raises(AssertionError):
+            load_catalog(tmp_path / "c.json")
+
+
 def test_bad_catalog_rejected(tmp_path):
     bad = [{**KUMA, "volumes": [{"container": "/data", "sub": "../../etc"}]}]
     (tmp_path / "c.json").write_text(json.dumps(bad), encoding="utf-8")

@@ -1,4 +1,5 @@
 <script>
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import { untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import FolderPicker from '../components/FolderPicker.svelte'
@@ -23,6 +24,15 @@
 
   const canEdit = $derived(!session.enabled || session.admin)
   const sel = $derived(jobs.find((j) => j.id === selId) ?? null)
+  useMenus(() => [
+    { label: 'Sauvegarde', items: [
+      { label: 'Nouvelle sauvegarde…', run: () => openForm(), disabled: !!error },
+      { label: 'Modifier…', run: () => openForm(sel), disabled: !sel },
+      { label: 'Sauvegarder maintenant', run: () => runNow(sel), disabled: !sel },
+      '-',
+      { label: 'Actualiser', run: refresh },
+    ] },
+  ])
   const errText = (e) => (e.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : e.message)
 
   async function refresh() {

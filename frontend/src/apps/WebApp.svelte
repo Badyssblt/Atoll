@@ -1,9 +1,35 @@
 <script>
+  import { getContext } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import { useMenus } from '../lib/appmenu.svelte.js'
+  import { appStore as apps } from '../lib/apps.svelte.js'
+  import { store } from '../lib/store.svelte.js'
+  import { wm } from '../lib/wm.svelte.js'
+  import { menuUrl } from '../lib/apps.js'
 
   let { url, href = url } = $props()
   let frame = $state()
   const reload = () => { frame.src = url }
+  // Fenêtre « webapp:<id> » : on retrouve l'app du Centre d'apps pour proposer ses actions (journaux, mise à jour…).
+  const id = (getContext('winId') ?? '').replace(/^webapp:/, '')
+  const app = $derived(apps.apps.find((a) => a.id === id) ?? null)
+  const name = $derived(app?.installed?.name ?? null)
+  const go = (path) => { frame.src = menuUrl(url, path) }
+  useMenus(() => [
+    // Menus propres à l'app, déclarés dans le catalogue : chaque entrée ouvre la page correspondante.
+    ...(app?.menus ?? []).map((m) => ({ label: m.label, items: m.items.map((i) => ({ label: i.label, run: () => go(i.path) })) })),
+    { label: 'Page', items: [
+      { label: 'Recharger', run: reload },
+      { label: 'Ouvrir dans un onglet', run: () => window.open(href, '_blank', 'noopener') },
+      { label: "Copier l'adresse", run: () => navigator.clipboard?.writeText(href) },
+    ] },
+    { label: app?.name ?? 'App', items: [
+      { label: "Journaux de l'app", run: () => wm.open('logs', { name, title: `Journaux de ${name}` }, `logs:${name}`), disabled: !name },
+      { label: 'Mettre à jour', run: () => apps.post(app.id, 'update', { confirm: true }).then(() => store.toast(`Mise à jour de ${app.name} lancée`)).catch((e) => store.toast(e.message, 'err')), disabled: !app?.update || store.readOnly },
+      '-',
+      { label: "Ouvrir le Centre d'apps", run: () => wm.open('store') },
+    ] },
+  ])
 </script>
 
 <div class="app">

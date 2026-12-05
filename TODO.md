@@ -1,6 +1,6 @@
 # TODO — pour rapprocher Atoll d'un NAS comme Synology DSM
 
-Complète la [feuille de route](ROADMAP.md) (phases 6 et 7 déjà prévues : revue Forgejo, centre de notifications).
+Complète la [feuille de route](ROADMAP.md) (centre de notifications fait ; la revue Forgejo est abandonnée).
 Classé par valeur pour un homelab. `[x]` = fait, `[ ]` = à faire. Règles du projet inchangées (liste blanche, audit, confirmation du destructif,
 tests avant commit) : voir [CLAUDE.md](CLAUDE.md).
 
@@ -24,13 +24,13 @@ d'une sauvegarde échouée (recoupe les alertes ci-dessous), modification d'un l
       Aujourd'hui : un seul compte admin + session invitée.
 - [x] **Alertes** (version minimale) : disque presque plein, conteneur arrêté ou en erreur, sauvegarde échouée → une notification ntfy
       (`NTFY_URL` dans `.env`, seuil `DISK_ALERT_PERCENT`). *(pas d'écran de réglage ; un conteneur arrêté exprès alerte aussi)*
-- [ ] **Santé** : température haute, santé des disques (SMART), état RAID / ZFS si présent ; centre de notifications (recoupe la phase 7).
-- [ ] **Planificateur de tâches** : cron avec interface, scripts avec journal, mise à jour des conteneurs avec retour en arrière.
-- [ ] **Centre de journaux unifié** : audit, Docker, système et connexions au même endroit, avec filtres.
+- [x] **Santé** : température haute, santé des disques (SMART), centre de notifications. *(RAID / ZFS : voir Stockage)*
+- [x] **Planificateur de tâches** : cron avec interface, scripts avec journal. *(reste : mise à jour des conteneurs avec retour en arrière)*
+- [x] **Centre de journaux unifié** : audit, Docker, système et connexions au même endroit, avec filtres.
 
 ## Priorité 3 — confort
 
-- [ ] **Tableau de bord d'accueil** : widgets (stockage, services, derniers événements, sessions Claude).
+- [x] **Tableau de bord d'accueil** : widgets (stockage, services, derniers événements, sessions Claude).
 - [ ] **Réglages réseau** : statut Tailscale, ports ouverts, reverse proxy HTTPS (Caddy), DNS local.
 - [x] **Mises à jour et système** : version d'Atoll, mises à jour de l'OS, redémarrer / éteindre le serveur, thème clair / sombre.
 - [ ] **Lecteur multimédia** intégré (musique, vidéo, photos du dossier partagé).
@@ -57,8 +57,9 @@ Le socle est commun ; Atoll s'adapte à ce que l'on veut faire (stockage, média
 
 **Stockage / NAS**
 - [x] Partages réseau SMB, sauvegardes zip, corbeille.
-- [ ] État des disques détaillé (SMART lisible, espace par dossier), montage des disques USB.
-- [ ] RAID / ZFS : état et snapshots ; sauvegarde incrémentale, vers un serveur distant ou le cloud (rclone).
+- [x] État des disques (SMART), espace par dossier (app Stockage, carte façon WinDirStat), montage des disques USB.
+- [x] RAID / ZFS : état et instantanés (création ; pas de suppression ni de restauration depuis l'interface).
+- [ ] Sauvegarde incrémentale, vers un serveur distant ou le cloud (rclone).
 - [ ] Synchronisation type Drive (Syncthing), accès WebDAV.
 - [ ] Recherche dans les fichiers, galerie photos, visionneuse de documents.
 
@@ -80,7 +81,6 @@ Le socle est commun ; Atoll s'adapte à ce que l'on veut faire (stockage, média
 
 **Développement**
 - [x] Terminal, Claude, Unity.
-- [ ] App Forgejo : dépôts, tickets, builds ; déploiements en un clic, variables d'environnement et secrets, mise à jour des conteneurs avec retour en arrière.
 
 **Sécurité**
 - [ ] Coffre de mots de passe (Vaultwarden en un clic), fail2ban, audit par utilisateur.

@@ -1,4 +1,5 @@
 <script>
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import Icon from '../components/Icon.svelte'
 
   let info = $state(null)
@@ -17,6 +18,15 @@
     } catch { loadError = true }
   }
   $effect(() => { refresh(); return teardown })
+  useMenus(() => [
+    { label: 'Terminal', items: [
+      { label: 'Nouvelle session', run: create, disabled: creating || readOnly },
+      '-',
+      ...(info?.sessions ?? []).map((x) => ({ label: x.name, checked: current === x.name, run: () => connect(x.name) })),
+      '-',
+      { label: 'Actualiser la liste', run: refresh },
+    ] },
+  ])
 
   function teardown() {
     ro?.disconnect(); ws?.close(); term?.dispose()

@@ -1,4 +1,5 @@
 <script>
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import Icon from '../components/Icon.svelte'
   import CatalogIcon from '../components/CatalogIcon.svelte'
   import { traefik } from '../lib/traefik.svelte.js'
@@ -23,6 +24,13 @@
   const hasTraefik = $derived(!!s.apps.find((a) => a.id === 'traefik')?.installed)
   const canRoute = $derived(hasTraefik && traefik.enabled && !!traefik.domain && !!sel?.ports.some((p) => p.web))
   const cats = $derived(categories(s.apps))
+  useMenus(() => [
+    { label: 'Catégories', items: cats.map((c) => ({ label: c, checked: category === c, run: () => (category = c) })) },
+    { label: 'Catalogue', items: [
+      { label: 'Rechercher les mises à jour', run: checkUpdates },
+      { label: 'Actualiser le catalogue', run: () => s.refresh() },
+    ] },
+  ])
   const list = $derived(filterApps(s.apps, category, query))
   const sel = $derived(s.apps.find((a) => a.id === selId) ?? null)
   const st = $derived(sel ? stateOf(sel) : null)

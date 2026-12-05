@@ -6,7 +6,8 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocketException
+from starlette.requests import HTTPConnection
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -18,7 +19,7 @@ from .alerts import Alerts
 from .events import Events, make_router as events_router
 from .system import UpdateWatch, make_router as system_router
 from .terminal import Tmux, make_router as terminal_router
-from .auth import Auth, make_router as auth_router
+from .auth import COOKIE, Auth, make_router as auth_router
 from .files import FileStore, make_admin_scope, make_router as files_router, make_scope
 from .netshare import NetShares, make_router as netshare_router
 from .hostsvc import HostServices, make_router as hostsvc_router
@@ -38,8 +39,11 @@ from .prefs import Prefs, make_router as settings_router, set_timezone
 from .store import AppStore, Secrets, load_catalog, make_router as store_router
 from .tailnet import Access, make_router as tailnet_router
 from .traefik import Routes, make_router as traefik_router
+from .usage import make_router as usage_router
+from .storage import make_router as storage_router
 
 DESTRUCTIVE = ("stop", "restart")
+OPEN = {("POST", "/api/hook/permission"), ("GET", "/api/store")}  # exceptions à la garde administrateur
 
 
 class ActionBody(BaseModel):
@@ -177,18 +181,34 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     alerts = Alerts(settings.ntfy_url, settings.disk_alert_percent, monitor, collector, backups, temp_celsius=settings.temp_alert_celsius, events=events)
     app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of, trash=trash))
     app.include_router(trash_router(trash, scope, audit, settings.read_only))
+    app.include_router(usage_router(scope))
     app.include_router(backups_router(backups, scope, auth, audit, settings.read_only))
     app.include_router(shares_router(shares, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})},
                                      scope, auth, audit, settings.read_only))
     tmux = tmux or Tmux(settings.tmux_socket, settings.tmux_bin)
     admin_scope = make_admin_scope(scope, auth)
+
+    def is_admin(conn: HTTPConnection) -> bool:
+        s = auth.who(conn.cookies.get(COOKIE))
+        return not auth.enabled or bool(s and s[1] == "admin")
+
+    def need_admin(conn: HTTPConnection) -> None:
+        """Terminal, Claude, Docker, Centre d'apps : administrateur seulement dès que la connexion existe."""
+        # Le hook s'authentifie par son jeton ; la liste des apps installées garnit le lanceur des invités.
+        if (conn.scope.get("method"), conn.url.path) in OPEN or is_admin(conn):
+            return
+        if conn.scope["type"] == "websocket":
+            raise WebSocketException(4403, "Réservé à l'administrateur")
+        raise HTTPException(403, "Réservé à l'administrateur")
+    admin_only = [Depends(need_admin)]
     app.include_router(system_router(settings.files_host_root, ctl_dir=settings.ctl_dir, audit=audit, read_only=settings.read_only,
                                      watch=updates, guard=lambda request: admin_scope(request)[1]))
     app.include_router(perf_router(templog, str(Path(settings.host_sys) / "devices/system/cpu"), settings.ctl_dir,
                                    lambda request: admin_scope(request)[1], audit, settings.read_only))
     app.include_router(events_router(events, lambda request: admin_scope(request)[1]))
     app.include_router(apt_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit, settings.read_only))
-    app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
+    app.include_router(storage_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit, settings.read_only))
+    app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only), dependencies=admin_only)
     claude = claude or ClaudeSessions(settings.claude_home)
     broker = broker or PermissionBroker()
     frames = str(Path(settings.db_path).parent / "frames.json") if settings.frame_offset and settings.db_path != ":memory:" else None
@@ -199,8 +219,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     routes = Routes(settings.db_path, str(Path(settings.traefik_dir) / "atoll.yml") if settings.traefik_dir else "", settings.store_bind_ip)
     routes.render()  # le fichier suit la base dès le démarrage (domaine ou noms changés hors de l'interface)
     app.state.routes = routes
-    app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh, routes))
-    app.include_router(traefik_router(routes, docker, audit, actor_of, settings.read_only))
+    app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh, routes), dependencies=admin_only)
+    app.include_router(traefik_router(routes, docker, audit, actor_of, settings.read_only), dependencies=admin_only)
     netshares = NetShares(settings.db_path, docker, admin_files if admin_files.host else None, settings.store_bind_ip)
     app.include_router(netshare_router(netshares, audit, actor_of, settings.read_only, guard=lambda request: admin_scope(request)[1]))
     hostsvc = hostsvc or HostServices(str(Path(settings.ctl_dir) / "services.sock") if settings.ctl_dir else "")
@@ -209,15 +229,18 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
                                       guard=lambda request: admin_scope(request)[1], login_enabled=lambda: auth.enabled,
                                       api_url=settings.tailscale_api_url))
     app.include_router(claude_router(claude, broker, tmux, audit, actor_of, settings.read_only,
-                                     settings.hook_token, settings.hook_wait))
+                                     settings.hook_token, settings.hook_wait), dependencies=admin_only)
     runner = runner or Runner(str(Path(settings.ctl_dir) / "claude.sock") if settings.ctl_dir else "")
-    app.include_router(agent_router(Agents(runner, broker, settings.hook_wait), claude, audit, actor_of, settings.read_only))
+    app.include_router(agent_router(Agents(runner, broker, settings.hook_wait), claude, audit, actor_of, settings.read_only),
+                       dependencies=admin_only)
 
     @app.get("/api/live")
-    async def live():
+    async def live(request: Request):
+        streams = {"services": collector.stream, "system": monitor.stream, "update": updates.stream}
+        if is_admin(request):  # les demandes de Claude montrent des commandes : pas pour les invités
+            streams["permissions"] = broker.stream
         return StreamingResponse(
-            merged({"services": collector.stream, "system": monitor.stream, "permissions": broker.stream,
-                    "update": updates.stream}),
+            merged(streams),
             media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/health")
@@ -250,7 +273,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
                 return s
         raise HTTPException(404, "Service inconnu")
 
-    @app.post("/api/services/{name}/{action}")
+    @app.post("/api/services/{name}/{action}", dependencies=admin_only)
     async def act(name: str, action: str, request: Request, body: ActionBody | None = None):
         if action not in ACTIONS:
             raise HTTPException(404, "Action inconnue")

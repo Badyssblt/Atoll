@@ -1,4 +1,5 @@
 <script>
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import FolderPicker from '../components/FolderPicker.svelte'
   import { session } from '../lib/auth.svelte.js'
   import { suggestName, validateShare, validateUser, accessText, STATES } from '../lib/netshare.js'
@@ -21,6 +22,14 @@
   const ready = $derived(d?.enabled && !d.read_only && canEdit)
   const state = $derived(d?.job?.state === 'applying' ? { label: d.job.step || 'Application…', tone: 'warn' } : STATES[d?.state] ?? STATES.absent)
   const errText = (e) => (e.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : e.message)
+  useMenus(() => [
+    { label: 'Partages', items: [
+      { label: 'Nouveau partage…', run: () => openForm(null), disabled: !d },
+      { label: 'Autoriser le réseau local', checked: d?.lan ?? false, run: () => setLan(!d?.lan), disabled: !d },
+      '-',
+      { label: 'Actualiser', run: refresh },
+    ] },
+  ])
 
   async function refresh() {
     try {

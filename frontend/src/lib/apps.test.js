@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { appUrl, categories, embeddable, filterApps, stateOf, validateInstall } from './apps.js'
+import { appUrl, menuUrl, categories, embeddable, filterApps, stateOf, validateInstall } from './apps.js'
 
 const kuma = { id: 'k', name: 'Uptime Kuma', category: 'Surveillance', summary: 'Surveille tes sites', installed: { state: 'running' }, web_port: 3001,
                ports: [{ container: 3001 }] }
@@ -41,4 +41,9 @@ it('mise à jour disponible ou en cours', () => {
   expect(stateOf({ ...kuma, update: true })).toEqual({ label: 'Mise à jour disponible', tone: 'warn' })
   expect(stateOf({ ...kuma, update: true, job: { state: 'updating', step: 'Arrêt de la version précédente' } }).label).toBe('Arrêt de la version précédente')
   expect(stateOf({ ...kuma, job: { state: 'error', error: 'x' } }).label).toBe('La mise à jour a échoué')
+})
+
+it('adresse d’une page du menu d’une app', () => {
+  expect(menuUrl('http://h:8080/', '/merge-pdfs')).toBe('http://h:8080/merge-pdfs')
+  expect(menuUrl('http://h:8080', '/a/b')).toBe('http://h:8080/a/b')
 })

@@ -1,4 +1,5 @@
 <script>
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import { onMount } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import { store } from '../lib/store.svelte.js'
@@ -37,6 +38,12 @@
       }
     } finally { starting = false }
   }
+  useMenus(() => [
+    { label: 'Unity', items: [
+      { label: "Démarrer l'éditeur", run: start, disabled: off || on || busy },
+      { label: "Arrêter l'éditeur…", run: () => dlg.showModal(), disabled: off || !on },
+    ] },
+  ])
   async function stop() {
     dlg.close()
     const err = await host.run(UNITY, 'stop', true)

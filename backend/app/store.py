@@ -107,6 +107,11 @@ def load_catalog(path: str | Path) -> dict[str, dict]:
             assert isinstance(p.get("udp", False), bool) and isinstance(p.get("fixed", False), bool), a["id"]
         assert all(isinstance(c, str) for c in a.get("cmd", [])), f"{a['id']} : cmd"
         assert isinstance(a.get("note", ""), str)
+        # Menus de l'app dans la barre de menus : chemins relatifs à l'adresse de l'app (jamais d'adresse complète).
+        for m in a.get("menus", []):
+            assert isinstance(m["label"], str) and m["items"], f"{a['id']} : menu"
+            for it in m["items"]:
+                assert isinstance(it["label"], str) and re.match(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/#?-]*$", it["path"]) and not it["path"].startswith("//"), f"{a['id']} : chemin de menu {it.get('path')}"
         assert isinstance(a.get("network", False), bool) and isinstance(a.get("needs_domain", False), bool), f"{a['id']} : network"
         for k in a.get("env", {}):
             assert re.match(r"^[A-Z_][A-Z0-9_]*$", k), f"{a['id']} : variable {k}"
@@ -234,7 +239,7 @@ class AppStore:
                 "id": a["id"], "name": a["name"], "category": a["category"], "summary": a["summary"],
                 "icon": a.get("icon", "box"), "tint": a.get("tint", "#5d656d"), "image": a["image"], "note": a.get("note", ""),
                 "ports": ports, "volumes": [v for v in a.get("volumes", []) if "sub" in v], "installed": inst,
-                "stack": [sc["name"] for sc in a.get("sidecars", [])],
+                "stack": [sc["name"] for sc in a.get("sidecars", [])], "menus": a.get("menus", []),
                 "web_port": web_port, "frame_port": frame,
                 "job": self.jobs.get(a["id"]), "update": a["id"] in self.available,
             })

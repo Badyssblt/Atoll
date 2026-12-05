@@ -93,7 +93,7 @@ services:
       - /run/atoll:/ctl                         # boîte aux lettres vers l'hôte : redémarrer / éteindre depuis Réglages (voir install.sh)
       - /tmp/tmux-${APP_UID:-1000}:/tmux        # socket tmux de l'hôte : donne accès aux sessions
       - ${CLAUDE_DIR:-./claude-home}:/claude:ro     # transcripts des sessions Claude Code (lecture seule)
-      - /:/host/root:${HOST_MOUNT_MODE:-ro}   # espace disque + explorateur de l'administrateur : lecture seule sauf « atoll reconfigure --disk-write »
+      - /:/host/root:${HOST_MOUNT_MODE:-ro},rslave   # rslave : les clés USB montées ensuite par atoll-storage apparaissent ; espace disque + explorateur de l'administrateur : lecture seule sauf « atoll reconfigure --disk-write »
       # - /mnt/jeu:/host/jeu:ro  # autre disque : l'ajouter aussi dans DISK_PATHS
     mem_limit: 200m
     networks: [internal]

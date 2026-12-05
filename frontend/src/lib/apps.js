@@ -41,3 +41,6 @@ export function stateOf(app) {
   if (app.update) return { label: 'Mise à jour disponible', tone: 'warn' }
   return app.installed.state === 'running' ? { label: 'En marche', tone: 'ok' } : { label: 'Arrêtée', tone: '' }
 }
+
+/** Adresse d'une page de l'app à partir de son adresse de base et d'un chemin du catalogue (« /merge-pdfs »). */
+export const menuUrl = (base, path) => base.replace(/\/+$/, '') + path

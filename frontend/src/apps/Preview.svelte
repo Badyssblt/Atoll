@@ -1,5 +1,6 @@
 <script>
   import Icon from '../components/Icon.svelte'
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import { contentUrl } from '../lib/files.js'
   import { formatSize } from '../lib/format.js'
 
@@ -7,6 +8,9 @@
   let text = $state(null)
   let failed = $state(false)
   let fit = $state(true)
+  useMenus(() => [
+    { label: 'Présentation', items: [{ label: 'Ajuster à la fenêtre', checked: fit, run: () => (fit = !fit) }] },
+  ])
 
   $effect(() => {
     text = null; failed = false

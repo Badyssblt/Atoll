@@ -7,6 +7,7 @@
   import { update } from '../lib/update.svelte.js'
   import { theme, MODES } from '../lib/theme.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import { prefs, ACCENTS, WALLPAPERS, DOCK_MIN, DOCK_MAX } from '../lib/prefs.svelte.js'
   import { system } from '../lib/system.svelte.js'
   import { formatBytes, formatPercent, formatDuration } from '../lib/format.js'
@@ -31,6 +32,9 @@
   const shown = $derived(PANES.filter((p) => !q.trim() || (p.label + ' ' + p.words).toLowerCase().includes(q.trim().toLowerCase())))
   const current = $derived(PANES.find((p) => p.id === pane) ?? PANES[0])
   const pick = (id) => { pane = id; q = '' }
+  useMenus(() => [
+    { label: 'Volets', items: PANES.map((p) => ({ label: p.label, checked: pane === p.id, run: () => pick(p.id) })) },
+  ])
   $effect(() => { if (startPane && PANES.some((p) => p.id === startPane)) pane = startPane })
 
   async function load() {

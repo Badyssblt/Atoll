@@ -199,6 +199,41 @@ apt.sh = fake_sh
 apt.survey = lambda: {"upgradable": FAKE["left"], "reboot_required": FAKE["reboot"], "reboot_pkgs": ["linux-image-6.8.0-51"] if FAKE["reboot"] else []}
 threading.Thread(target=lambda: [apt.main() if (ctl / "apt").exists() else time.sleep(.3) for _ in iter(int, 1)], daemon=True).start()
 
+# Faux service des disques : une clé USB, un RAID dégradé et un pool ZFS ; monter / éjecter / instantané changent l'état en mémoire.
+_spec = importlib.util.spec_from_file_location("atoll_storage", Path(__file__).parents[1] / "scripts" / "atoll-storage.py")
+storage = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(storage)
+storage.BOX = str(ctl)
+DISKS = {"mounted": None, "snaps": [{"name": "tank/jeux@atoll-20261201-030000", "used": 52_000_000, "created": 1764558000}]}
+
+
+def fake_survey():
+    mp = DISKS["mounted"]
+    return {"devices": [{"name": "sdb1", "size": 64_000_000_000, "fstype": "exfat", "label": "CLE_USB", "model": "SanDisk Ultra",
+                         "mountpoint": mp, "mountable": True, "ours": bool(mp)}],
+            "raid": storage.parse_mdstat("md0 : active raid1 sdc1[1](F) sda1[0]\n      976 blocks [2/1] [U_]\n      recovery = 37.5% (1/2)\n"),
+            "zfs": [{"name": "tank", "size": 4_000_000_000_000, "alloc": 1_300_000_000_000, "free": 2_700_000_000_000, "health": "ONLINE",
+                     "snapshots": sorted(DISKS["snaps"], key=lambda s: -s["created"])}],
+            "datasets": ["tank", "tank/jeux"]}
+
+
+def fake_act(line, data):
+    word, _, arg = line.partition(" ")
+    if word == "mount" and arg == "sdb1":
+        DISKS["mounted"] = "/media/atoll/CLE_USB"
+        return "sdb1 monté sur /media/atoll/CLE_USB."
+    if word == "unmount" and arg == "sdb1" and DISKS["mounted"]:
+        DISKS["mounted"] = None
+        return "sdb1 démonté : tu peux le débrancher."
+    if word == "snapshot" and arg in data["datasets"]:
+        DISKS["snaps"].append({"name": f"{arg}@atoll-{time.strftime('%Y%m%d-%H%M%S')}", "used": 0, "created": int(time.time())})
+        return "Instantané créé."
+    return storage._act(line, data)
+
+
+storage.survey, storage._act, storage.act = fake_survey, storage.act, fake_act
+threading.Thread(target=lambda: [storage.main() if (ctl / "storage").exists() else time.sleep(.3) for _ in iter(int, 1)], daemon=True).start()
+
 
 settings = Settings.from_env()
 app = create_app(Settings(**{**settings.__dict__, "files_root": str(share), "tmux_socket": "fake",

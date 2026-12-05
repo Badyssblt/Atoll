@@ -394,3 +394,18 @@ def test_archive_routes_refused_for_guest(guest, host):
     assert not (host / "srv/partage/jeu.zip").exists()
     r = guest.get("/api/files/search", params={"q": "jeu"})
     assert r.status_code == 200 and any(x["name"] == "jeu.txt" for x in r.json()["results"])
+
+
+def test_sensitive_routes_need_admin_once_login_exists(guest):
+    """Terminal, Claude, Docker, Centre d'apps, Traefik : 403 pour un invité, ouverts à l'administrateur."""
+    for method, path in [("get", "/api/terminal/sessions"), ("post", "/api/terminal/sessions"), ("get", "/api/claude/sessions"),
+                         ("get", "/api/claude/permissions"), ("get", "/api/agent/status"), ("post", "/api/store/x/install"),
+                         ("get", "/api/traefik"), ("post", "/api/services/web/start")]:
+        assert getattr(guest, method)(path).status_code == 403, path
+    assert guest.get("/api/store").status_code != 403           # liste des apps : lanceur des invités
+    assert guest.post("/api/hook/permission", json={}).status_code != 403  # jeton du hook, pas la session
+    with pytest.raises(Exception):
+        with guest.websocket_connect("/api/terminal/main/ws"):
+            pass
+    assert guest.post("/api/auth/login", json={"username": "admin", "password": "pw"}).status_code == 200
+    assert guest.get("/api/terminal/sessions").status_code == 200

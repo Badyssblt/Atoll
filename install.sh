@@ -301,6 +301,31 @@ WantedBy=multi-user.target
 UNIT
       systemctl daemon-reload && systemctl enable --now atoll-perf.path atoll-perf-boot.service >/dev/null 2>&1         || warn "Le service atoll-perf n'a pas démarré : le mode silencieux restera indisponible dans le Moniteur."
     fi
+    # Disques (app Stockage) : Atoll dépose seulement « scan », « mount NOM », « unmount NOM » ou « snapshot JEU » dans /run/atoll/storage ;
+    # ce service (root) lance $DIR/atoll-storage.py, qui revérifie le nom contre lsblk / zfs list (disques USB seulement, montés sous
+    # /media/atoll en nosuid,nodev,noexec ; instantanés ZFS sans jamais rien supprimer) et écrit l'état dans /run/atoll/storage.json.
+    if [ -f "$DIR/atoll-storage.py" ] && command -v python3 >/dev/null; then
+      cat > /etc/systemd/system/atoll-storage.path <<'UNIT'
+[Unit]
+Description=Demande venant d'Atoll pour les disques
+
+[Path]
+PathExists=/run/atoll/storage
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      cat > /etc/systemd/system/atoll-storage.service <<UNIT
+[Unit]
+Description=Disques USB, RAID et ZFS à la demande d'Atoll
+
+[Service]
+Type=oneshot
+Environment=ATOLL_UID=$APP_UID
+ExecStart=$(command -v python3) $DIR/atoll-storage.py
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-storage.path >/dev/null 2>&1         || warn "Le service atoll-storage n'a pas démarré : l'app Stockage ne pourra pas monter de disque USB."
+    fi
     # Conversations Claude Code depuis l'app : Atoll ne lance rien lui-même. Ce service (sous TON utilisateur, jamais root) écoute sur
     # /run/atoll/claude.sock (visible d'Atoll en /ctl, lisible par toi seul) et ne comprend que quelques ordres JSON fixes : lancer ou
     # reprendre « claude -p » dans un dossier existant (permissions toujours demandées), lui envoyer un message, l'interrompre.

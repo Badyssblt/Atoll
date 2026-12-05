@@ -83,6 +83,11 @@ Réservées à l'administrateur, refusées en lecture seule, écrites au journal
 - **Double authentification (TOTP)** : facultative. Le secret est gardé en clair dans la base SQLite d'Atoll (il faut le recalculer) : qui lit la base lit aussi le secret, mais il a alors déjà les empreintes de mot de passe. Chaque code n'est accepté qu'une fois ; un mauvais code compte comme un échec de connexion (5 par 5 minutes). Pas de codes de secours : si le téléphone est perdu, supprimer la ligne `totp` de la table `users` sur le serveur.
 - **Sessions** : la liste montre l'adresse et le navigateur ; seul le début de l'empreinte sert d'identifiant. Changer le mot de passe déconnecte déjà les autres appareils.
 
+## Stockage (espace occupé, disques)
+- **Espace occupé** (`/api/usage`) : lecture seule, même portée que Fichiers (invité : dossier partagé), zones cachées jamais parcourues, liens jamais suivis ; un secret compte dans les totaux mais n'est jamais nommé. Un parcours à la fois, plafonné (2 M entrées, 90 s).
+- **Disques** (`/api/storage`) : administrateur, refusé en lecture seule, audit `storage-mount|unmount|snapshot`. Atoll dépose une ligne dans `/run/atoll/storage` ; le service **root** `atoll-storage` revérifie l'argument contre `lsblk` (disques USB / amovibles seulement) ou `zfs list`, monte sous `/media/atoll` en `nosuid,nodev,noexec` (FAT/exFAT/NTFS donnés à l'utilisateur de l'hôte), ne démonte que ce qu'il a monté et ne supprime jamais d'instantané. Risque résiduel : quiconque écrit dans `/run/atoll` peut monter ou éjecter une clé USB, ou créer des instantanés (place disque).
+- Le disque de l'hôte est monté dans Atoll en `rslave` : les montages faits après le démarrage d'Atoll y apparaissent (lecture seule si `HOST_MOUNT_MODE=ro`).
+
 ## Mode silencieux (processeur)
 Administrateur, refusé en lecture seule, audit `perf-mode`. Atoll dépose un seul mot (`quiet`, `balanced` ou `full`) dans `/run/atoll/perf` ; le service `atoll-perf` (root) n'écrit que `no_turbo` et `max_perf_pct` (ou `boost` et `scaling_max_freq` hors Intel) avec des valeurs fixes, sans suivre de lien symbolique. Pas de risque pour les données ; le plein régime peut faire chauffer le serveur.
 
@@ -96,6 +101,6 @@ Administrateur, refusé en lecture seule, audit `perf-mode`. Atoll dépose un se
 
 ## Surfaces encore ouvertes (à savoir)
 
-- La connexion ne protège que les **Fichiers**. Actions Docker, terminal et centre d'apps restent accessibles à quiconque atteint l'app par Tailscale.
+- Tant qu'aucun compte administrateur n'existe, tout reste ouvert (comportement historique). Ensuite, terminal, Claude Code, actions Docker, Centre d'apps et Traefik sont réservés à l'administrateur (`need_admin` dans `main.py` ; exceptions : `GET /api/store` pour le lanceur, `POST /api/hook/permission` authentifié par jeton). La liste des services Docker, le Moniteur et le dossier partagé restent visibles des invités.
 - Cookie `Secure` derrière `tailscale serve` : non vérifié.
 - Les logos officiels restent la propriété de leurs projets (voir `LOGOS.md`).

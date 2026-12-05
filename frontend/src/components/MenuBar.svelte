@@ -10,11 +10,13 @@
   import { permissions } from '../lib/permissions.svelte.js'
   import { session } from '../lib/auth.svelte.js'
   import { formatTemp } from '../lib/format.js'
+  import { appMenus, tidy } from '../lib/appmenu.svelte.js'
 
   let open = $state(null) // menu ouvert : 'home' | 'app' | 'win' | 'go'
   const top = $derived(wm.focused)
   const appName = $derived(top ? APPS[top.app].title : 'Bureau')
   const temp = $derived(system.data?.history?.at(-1)?.temp ?? null)
+  const menus = $derived(top ? (appMenus[top.id] ?? []) : [])
   const asks = $derived(permissions.pending.length)
   let now = $state(new Date())
   $effect(() => { const t = setInterval(() => (now = new Date()), 15000); return () => clearInterval(t) })
@@ -82,6 +84,24 @@
     {/if}
   </div>
 
+  {#each menus as m, i (m.label)}
+    <div class="m">
+      <button class="t" class:on={open === `a${i}`} onclick={() => toggle(`a${i}`)} onpointerenter={() => slide(`a${i}`)} aria-haspopup="menu" aria-expanded={open === `a${i}`}>{m.label}</button>
+      {#if open === `a${i}`}
+        <div class="menu" role="menu">
+          {#each tidy(m.items) as it, j (j)}
+            {#if it === '-'}<hr>
+            {:else}
+              <button role={it.checked != null ? 'menuitemcheckbox' : 'menuitem'} aria-checked={it.checked} disabled={it.disabled} onclick={act(it.run)}>
+                {#if it.checked != null}<span class="check">{it.checked ? '✓' : ''}</span>{/if}{it.label}{#if it.kbd}<kbd>{it.kbd}</kbd>{/if}
+              </button>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/each}
+
   <div class="m">
     <button class="t" class:on={open === 'win'} onclick={() => toggle('win')} onpointerenter={() => slide('win')} aria-haspopup="menu" aria-expanded={open === 'win'}>Fenêtre</button>
     {#if open === 'win'}
@@ -107,7 +127,7 @@
   </div>
 
   <div class="m">
-    <button class="t" class:on={open === 'go'} onclick={() => toggle('go')} onpointerenter={() => slide('go')} aria-haspopup="menu" aria-expanded={open === 'go'}>Aller</button>
+    <button class="t" class:on={open === 'go'} onclick={() => toggle('go')} onpointerenter={() => slide('go')} aria-haspopup="menu" aria-expanded={open === 'go'}>Apps</button>
     {#if open === 'go'}
       <div class="menu" role="menu">
         {#each LAUNCHABLE as k (k)}

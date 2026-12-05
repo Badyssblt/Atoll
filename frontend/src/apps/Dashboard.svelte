@@ -1,4 +1,5 @@
 <script>
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import { onMount } from 'svelte'
   import { store } from '../lib/store.svelte.js'
   import { system } from '../lib/system.svelte.js'
@@ -11,6 +12,14 @@
 
   let backups = $state(null) // null : pas encore lu ou réservé à l'administrateur
 
+  useMenus(() => [
+    { label: 'Aller', items: [
+      { label: 'Services', run: () => wm.activate('services') },
+      { label: "Moniteur d'activité", run: () => wm.activate('moniteur') },
+      { label: 'Sauvegardes', run: () => wm.activate('sauvegardes') },
+      { label: 'Journaux', run: () => wm.activate('journaux') },
+    ] },
+  ])
   async function loadBackups() {
     try {
       const r = await fetch('/api/backups')

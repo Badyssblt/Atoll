@@ -6,7 +6,7 @@ export class ApiError extends Error {
 }
 
 const MESSAGES = {
-  403: "Action refusée (service protégé ou mode lecture seule).",
+  403: "Action refusée (connexion administrateur requise, service protégé ou mode lecture seule).",
   404: 'Service introuvable.',
   502: "Docker n'a pas répondu à l'action.",
 }

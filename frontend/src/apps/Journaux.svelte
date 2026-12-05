@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte'
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import { TABS, PRIORITIES, SINCE, actionText, outcomeTone, prioTone, unread, whenText } from '../lib/journaux.js'
 
   const SEEN = 'atoll.events.seen'
@@ -28,6 +29,13 @@
   onMount(() => { const t = setInterval(load, 8000); return () => clearInterval(t) })
 
   const fresh = $derived(unread(events, seen))
+  useMenus(() => [
+    { label: 'Présentation', items: TABS.map((t) => ({ label: t.label, checked: tab === t.id, run: () => (tab = t.id) })) },
+    { label: 'Journal', items: [
+      { label: 'Actualiser', run: load },
+      { label: 'Marquer les notifications comme lues', run: markSeen, disabled: !fresh },
+    ] },
+  ])
   function markSeen() { seen = events[0]?.id ?? seen; localStorage.setItem(SEEN, String(seen)) }
   $effect(() => { if (tab === 'notifs' && events.length) { const t = setTimeout(markSeen, 1500); return () => clearTimeout(t) } })
 </script>

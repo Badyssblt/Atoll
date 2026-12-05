@@ -1,5 +1,6 @@
 <script>
   import { tick, untrack } from 'svelte'
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import Icon from '../components/Icon.svelte'
   import { store } from '../lib/store.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
@@ -210,6 +211,42 @@
     else if (mod && ev.key === '2') { ev.preventDefault(); setView('list') }
     else if (ev.key === 'Escape' && menu) menu = null
   }
+
+  useMenus(() => {
+    const some = selection.length > 0
+    return [
+      { label: 'Fichier', items: [
+        { label: 'Nouveau dossier', kbd: 'Ctrl Maj N', run: newFolder, disabled: !canEdit },
+        { label: 'Nouveau fichier', kbd: 'Ctrl Alt N', run: newFile, disabled: !canEdit },
+        '-',
+        { label: 'Ouvrir', kbd: 'Ctrl O', run: () => open(selected), disabled: !selected },
+        { label: 'Renommer', kbd: 'F2', run: () => startRename(selected.name), disabled: !selected || !canEdit },
+        { label: 'Dupliquer', kbd: 'Ctrl D', run: () => duplicate(selection, path), disabled: !some || !canEdit },
+        { label: 'Compresser', run: () => compress(selection, path), disabled: !some || !canEdit },
+        '-',
+        { label: 'Placer dans la corbeille', kbd: 'Suppr', run: () => toTrash(selection, path), disabled: !some || !canEdit },
+      ] },
+      { label: 'Édition', items: [
+        { label: 'Couper', kbd: 'Ctrl X', run: () => setClip('cut', selection, path), disabled: !some || !canEdit },
+        { label: 'Copier', kbd: 'Ctrl C', run: () => setClip('copy', selection, path), disabled: !some },
+        { label: 'Coller', kbd: 'Ctrl V', run: () => paste(path), disabled: !clip || !canEdit },
+        '-',
+        { label: 'Tout sélectionner', kbd: 'Ctrl A', run: () => { picked = entries.map((e) => e.name); sel = entries.at(-1)?.name ?? null } },
+        { label: 'Rechercher', kbd: 'Ctrl F', run: () => searchEl?.focus() },
+      ] },
+      { label: 'Présentation', items: [
+        { label: 'En icônes', kbd: 'Ctrl 1', checked: view === 'icons', run: () => setView('icons') },
+        { label: 'En liste', kbd: 'Ctrl 2', checked: view === 'list', run: () => setView('list') },
+      ] },
+      { label: 'Aller', items: [
+        { label: 'Précédent', run: goBack, disabled: !back.length },
+        { label: 'Dossier parent', kbd: 'Ctrl ↑', run: () => load(data.parent), disabled: data?.parent == null },
+        '-',
+        { label: 'Corbeille', run: () => openSpecial('trash') },
+        { label: 'Liens de partage', run: () => openSpecial('shares') },
+      ] },
+    ]
+  })
 
   // ---- Envoi ----
   async function send(files) {

@@ -1,6 +1,7 @@
 <script>
   import Chart from '../components/Chart.svelte'
   import { system } from '../lib/system.svelte.js'
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import { session } from '../lib/auth.svelte.js'
   import { sparkPath, formatBytes, formatPercent, formatDuration, formatTemp, tempTone, diskTone } from '../lib/format.js'
 
@@ -43,6 +44,9 @@
   const area = (key) => { const l = sparkPath(col(key), 100, 40); return l ? { l, a: `${l}L100 40L0 40Z` } : null }
   let pick = $state(null)
   const tab = $derived(tabs.some((t) => t.id === pick) ? pick : tabs[0].id)
+  useMenus(() => [
+    { label: 'Présentation', items: tabs.map((t) => ({ label: t.label, checked: tab === t.id, run: () => (pick = t.id) })) },
+  ])
   const load = $derived(d?.cpu?.load ?? [])
   const XL = $derived([span > 1 ? `il y a ${span} min` : '', 'maintenant'])
   const fr = (n) => (n == null ? '—' : n.toLocaleString('fr-FR'))

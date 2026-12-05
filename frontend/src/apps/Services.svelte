@@ -6,6 +6,7 @@
   import { TINTS } from '../lib/icons.js'
   import TraefikRoutes from '../components/TraefikRoutes.svelte'
   import HostServices from '../components/HostServices.svelte'
+  import { useMenus } from '../lib/appmenu.svelte.js'
   import { hostsvc as host } from '../lib/hostsvc.svelte.js'
   import { appStore as apps, openApp } from '../lib/apps.svelte.js'
   import { appUrl, stateOf } from '../lib/apps.js'
@@ -25,6 +26,13 @@
   const shown = $derived(filterServices(store.services, { group, query }))
   const sel = $derived(store.services.find((s) => s.name === selName) ?? null)
   const t = $derived(store.totals)
+  useMenus(() => [
+    { label: 'Présentation', items: groups.map((g) => ({ label: `${g} (${count(g)})`, checked: group === g, run: () => (group = g) })) },
+    { label: 'Services', items: [
+      { label: 'Actualiser', run: () => apps.refresh() },
+      { label: "Ouvrir le Centre d'apps", run: () => wm.open('store') },
+    ] },
+  ])
 
   // Réglages d'une app installée depuis le Centre d'apps : ils vivent ici, avec le service qui la fait tourner.
   $effect(() => { apps.refresh() })

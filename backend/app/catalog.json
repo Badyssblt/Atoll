@@ -24,7 +24,30 @@
     ],
     "env": {
       "TZ": "Europe/Paris"
-    }
+    },
+    "menus": [
+      {
+        "label": "Aller",
+        "items": [
+          {
+            "label": "Tableau de bord",
+            "path": "/dashboard"
+          },
+          {
+            "label": "Pages d'état",
+            "path": "/manage-status-page"
+          },
+          {
+            "label": "Maintenance",
+            "path": "/maintenance"
+          },
+          {
+            "label": "Réglages",
+            "path": "/settings"
+          }
+        ]
+      }
+    ]
   },
   {
     "id": "jellyfin",
@@ -194,7 +217,85 @@
     ],
     "env": {
       "DOCKER_ENABLE_SECURITY": "false"
-    }
+    },
+    "menus": [
+      {
+        "label": "Organiser",
+        "items": [
+          {
+            "label": "Fusionner",
+            "path": "/merge-pdfs"
+          },
+          {
+            "label": "Diviser",
+            "path": "/split-pdfs"
+          },
+          {
+            "label": "Supprimer des pages",
+            "path": "/remove-pages"
+          },
+          {
+            "label": "Faire pivoter",
+            "path": "/rotate-pdf"
+          },
+          {
+            "label": "Outil multiple",
+            "path": "/multi-tool"
+          }
+        ]
+      },
+      {
+        "label": "Convertir",
+        "items": [
+          {
+            "label": "PDF en image",
+            "path": "/pdf-to-img"
+          },
+          {
+            "label": "Image en PDF",
+            "path": "/img-to-pdf"
+          },
+          {
+            "label": "Reconnaissance de texte (OCR)",
+            "path": "/ocr-pdf"
+          }
+        ]
+      },
+      {
+        "label": "Protéger",
+        "items": [
+          {
+            "label": "Ajouter un mot de passe",
+            "path": "/add-password"
+          },
+          {
+            "label": "Retirer le mot de passe",
+            "path": "/remove-password"
+          },
+          {
+            "label": "Filigrane",
+            "path": "/add-watermark"
+          },
+          {
+            "label": "Signer",
+            "path": "/sign"
+          }
+        ]
+      },
+      {
+        "label": "Optimiser",
+        "items": [
+          {
+            "label": "Compresser",
+            "path": "/compress-pdf"
+          },
+          {
+            "label": "Comparer",
+            "path": "/compare"
+          }
+        ]
+      }
+    ]
   },
   {
     "id": "rustdesk-server",
@@ -419,7 +520,30 @@
     "env": {
       "TZ": "Europe/Paris"
     },
-    "note": "Utilise SQLite par défaut : parfait pour essayer, moins adapté à beaucoup d'utilisateurs. Le premier démarrage prend une minute."
+    "note": "Utilise SQLite par défaut : parfait pour essayer, moins adapté à beaucoup d'utilisateurs. Le premier démarrage prend une minute.",
+    "menus": [
+      {
+        "label": "Aller",
+        "items": [
+          {
+            "label": "Fichiers",
+            "path": "/apps/files/"
+          },
+          {
+            "label": "Photos",
+            "path": "/apps/photos/"
+          },
+          {
+            "label": "Agenda",
+            "path": "/apps/calendar/"
+          },
+          {
+            "label": "Réglages personnels",
+            "path": "/settings/user"
+          }
+        ]
+      }
+    ]
   },
   {
     "id": "duplicati",
@@ -632,7 +756,42 @@
         "web": true
       }
     ],
-    "volumes": []
+    "volumes": [],
+    "menus": [
+      {
+        "label": "Outils",
+        "items": [
+          {
+            "label": "JSON : mise en forme",
+            "path": "/json-prettify"
+          },
+          {
+            "label": "Base64",
+            "path": "/base64-string-converter"
+          },
+          {
+            "label": "Empreinte (hash)",
+            "path": "/hash-text"
+          },
+          {
+            "label": "UUID",
+            "path": "/uuid-generator"
+          },
+          {
+            "label": "Mot de passe / jeton",
+            "path": "/token-generator"
+          },
+          {
+            "label": "Lecteur JWT",
+            "path": "/jwt-parser"
+          },
+          {
+            "label": "QR code",
+            "path": "/qr-code-generator"
+          }
+        ]
+      }
+    ]
   },
   {
     "id": "pairdrop",

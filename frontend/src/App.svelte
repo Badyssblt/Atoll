@@ -29,6 +29,7 @@
   const loadMonitor = () => import('./apps/Monitor.svelte')
   const loadUnity = () => import('./apps/Unity.svelte')
   const loadJournaux = () => import('./apps/Journaux.svelte')
+  const loadStockage = () => import('./apps/Stockage.svelte')
   import Logs from './apps/Logs.svelte'
   import Preview from './apps/Preview.svelte'
   import WebApp from './apps/WebApp.svelte'
@@ -67,7 +68,12 @@
 </script>
 
 {#snippet body(win)}
-  {#if win.app === 'accueil'}<Dashboard />
+  {#if APPS[win.app].admin && session.enabled && !session.admin}
+    <div class="locked">
+      <p><b>Réservé à l'administrateur</b>{APPS[win.app].title} agit sur le serveur : connecte-toi pour l'ouvrir.</p>
+      <button class="btn primary" onclick={() => (shell.login = true)}>Se connecter</button>
+    </div>
+  {:else if win.app === 'accueil'}<Dashboard />
   {:else if win.app === 'services'}<Services {onask} />
   {:else if win.app === 'moniteur'}{#await loadMonitor() then m}<m.default />{/await}
   {:else if win.app === 'fichiers'}<Files goto={win.props?.goto} />
@@ -75,6 +81,7 @@
   {:else if win.app === 'claude'}{#await loadClaude() then m}<m.default />{/await}
   {:else if win.app === 'partages'}{#await loadPartages() then m}<m.default props={win.props} />{/await}
   {:else if win.app === 'unity'}{#await loadUnity() then m}<m.default />{/await}
+  {:else if win.app === 'stockage'}{#await loadStockage() then m}<m.default />{/await}
   {:else if win.app === 'journaux'}{#await loadJournaux() then m}<m.default />{/await}
   {:else if win.app === 'logs'}<Logs name={win.props.name} />
   {:else if win.app === 'store'}<Store />
@@ -160,6 +167,8 @@
 <ConfirmDialog {ask} onconfirm={doConfirm} oncancel={() => (ask = null)} />
 
 <style>
+  .locked { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; color: var(--muted); }
+  .locked b { display: block; font-size: 15px; color: var(--text); margin-bottom: 4px; }
   .windows { position: fixed; inset: 0; pointer-events: none; }
   .windows > :global(*) { pointer-events: auto; }
   .snap { position: absolute; z-index: 800; border-radius: var(--radius); background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent-line);

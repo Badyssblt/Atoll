@@ -2,7 +2,9 @@
   import { wm } from '../lib/wm.svelte.js'
   import { APPS, TITLE_H, MENU_H, DOCK_H, snapZone, snapRect } from '../lib/wm.js'
 
+  import { setContext, untrack } from 'svelte'
   let { win, title = '', children } = $props()
+  setContext('winId', untrack(() => win.id))
   const app = $derived(APPS[win.app])
   const active = $derived(wm.focused?.id === win.id)
   const label = $derived(title || app.title)
