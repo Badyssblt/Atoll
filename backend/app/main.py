@@ -25,6 +25,7 @@ from .backup import Backups, make_router as backups_router
 from .docker_client import ACTIONS, DockerClient, DockerUnavailable
 from .live import merged
 from .monitor import SystemMonitor
+from .agent import Agents, Runner, make_router as agent_router
 from .claude import ClaudeSessions
 from .claude_api import make_router as claude_router
 from .permissions import PermissionBroker
@@ -60,7 +61,7 @@ def sse(data: dict, event: str | None = None) -> str:
 
 def create_app(settings: Settings | None = None, docker: DockerClient | None = None, poll: bool = True,
                monitor: SystemMonitor | None = None, tmux: Tmux | None = None,
-               claude: ClaudeSessions | None = None, broker: PermissionBroker | None = None) -> FastAPI:
+               claude: ClaudeSessions | None = None, broker: PermissionBroker | None = None, runner: Runner | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     docker = docker or DockerClient(settings.docker_url)
     collector = Collector(docker, settings.poll_interval, settings.max_concurrency, settings.protected)
@@ -189,6 +190,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
                                       api_url=settings.tailscale_api_url))
     app.include_router(claude_router(claude, broker, tmux, audit, actor_of, settings.read_only,
                                      settings.hook_token, settings.hook_wait))
+    runner = runner or Runner(str(Path(settings.ctl_dir) / "claude.sock") if settings.ctl_dir else "")
+    app.include_router(agent_router(Agents(runner, broker, settings.hook_wait), claude, audit, actor_of, settings.read_only))
 
     @app.get("/api/live")
     async def live():

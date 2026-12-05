@@ -1,5 +1,6 @@
 <script>
   import Icon from '../components/Icon.svelte'
+  import { permissions } from '../lib/permissions.svelte.js'
   import { ago, baseName, groupEvents, groupSessions, mergeEvents, prependEvents, modeTone, renderMarkdown, summarize, toolsSummary, TOOL_LABELS } from '../lib/claude.js'
   const TONE = { ok: 'ok', info: '', off: '', warn: 'warn', danger: 'bad' }
 
@@ -14,6 +15,13 @@
   let text = $state('')
   let sending = $state(false)
   let starting = $state(false)
+  let agent = $state(null)       // service atoll-claude de l'hôte : { available }
+  let live = $state(null)        // ce que Claude fait maintenant : texte en cours, sous-agents, état
+  let ls
+  let newOpen = $state(false)
+  let newCwd = $state('')
+  let newText = $state('')
+  let creating = $state(false)
   let note = $state('')
   let feed = $state()
   let es
@@ -29,7 +37,7 @@
   $effect(() => {
     refresh()
     const t = setInterval(refresh, 15000)
-    return () => { clearInterval(t); es?.close() }
+    return () => { clearInterval(t); es?.close(); ls?.close() }
   })
 
   function open(s) {
@@ -54,6 +62,7 @@
       meta = d.meta
       scroll()
     }
+    watchLive(s.id)
     loadPanes(s.id)
   }
 
@@ -76,6 +85,7 @@
 
   function close() {
     es?.close()
+    ls?.close(); live = null
     selected = meta = null
   }
 
@@ -108,7 +118,8 @@
     sending = true
     note = ''
     try {
-      await post('send', { text: msg })
+      if (agentOn) await agentPost(`${selected}/send`, { text: msg })
+      else await post('send', { text: msg })
       text = ''
     } catch (e) { note = e.message } finally { sending = false }
   }
@@ -126,6 +137,55 @@
       }
       if (!panes?.sendable) note = "Claude Code met du temps à démarrer : réessaie dans un instant."
     } catch (e) { note = e.message } finally { starting = false }
+  }
+
+  async function loadAgent() {
+    try { agent = await (await fetch('/api/agent/status')).json() } catch { agent = null }
+  }
+  $effect(() => { loadAgent() })
+
+  function watchLive(id) {
+    ls?.close()
+    live = null
+    ls = new EventSource(`/api/agent/sessions/${id}/live`)
+    ls.onmessage = (e) => { live = JSON.parse(e.data); scroll() }
+  }
+
+  async function agentPost(path, body) {
+    const r = await fetch(`/api/agent/sessions/${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+    })
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Le service Claude Code ne répond pas.')
+  }
+
+  const interrupt = () => agentPost(`${selected}/interrupt`).catch((e) => (note = e.message))
+
+  // Nouvelle conversation : le service de l'hôte lance claude ; le transcript n'existe qu'après le premier échange, on attend qu'il apparaisse.
+  async function createConv() {
+    if (creating || !newCwd.trim() || !newText.trim()) return
+    creating = true
+    note = ''
+    try {
+      const r = await fetch('/api/agent/sessions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: newCwd.trim(), text: newText.trim() }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.detail || 'Impossible de démarrer la conversation.')
+      const first = { id: d.id, title: newText.trim().slice(0, 60), cwd: newCwd.trim() }
+      newOpen = false
+      newText = ''
+      events = []; start = 0; panes = null
+      es?.close()
+      selected = d.id
+      meta = first
+      watchLive(d.id)
+      for (let i = 0; i < 30 && selected === d.id; i++) {
+        await new Promise((ok) => setTimeout(ok, 1500))
+        await refresh()
+        const found = info?.sessions.find((x) => x.id === d.id)
+        if (found) { if (selected === d.id) open(found); break }
+      }
+    } catch (e) { note = e.message } finally { creating = false }
   }
 
   async function nextMode() {
@@ -152,6 +212,11 @@
   const blocks = $derived(groupEvents(events))
   const sum = $derived(summarize(events))
   const sendable = $derived(panes?.sendable ?? false)
+  const agentOn = $derived(!!agent?.available && !info?.read_only)
+  const canType = $derived(agentOn || sendable)
+  const cwds = $derived([...new Set((info?.sessions ?? []).map((x) => x.cwd).filter(Boolean))])
+  const busy = $derived(live?.status === 'running' || live?.status === 'waiting')
+  const asks = $derived(permissions.pending.filter((q) => q.session_id === selected))
   const whyNot = $derived(
     info?.read_only ? 'Mode lecture seule'
       : !panes ? 'Recherche du terminal…'
@@ -166,8 +231,9 @@
   {:else if info && !info.configured}
     <p class="hint">Application désactivée. Monte <code>~/.claude</code> de l'hôte en lecture seule dans le conteneur et définis <code>CLAUDE_HOME</code> (voir le README).</p>
   {:else if info}
-    <div class="split" class:detail={selected}>
+    <div class="split" class:detail={selected || newOpen}>
       <nav class="list" aria-label="Sessions">
+        {#if agentOn}<button class="newconv" onclick={() => { newOpen = true; selected = null; ls?.close(); es?.close() }}>+ Nouvelle conversation</button>{/if}
         <div class="find">
           <input class="field" type="search" bind:value={query} placeholder="Chercher une session" aria-label="Chercher une session" />
           <div class="seg" role="group" aria-label="Regrouper">
@@ -194,7 +260,24 @@
         {/each}
       </nav>
 
-      {#if selected && meta}
+      {#if newOpen}
+        <section class="conv" aria-label="Nouvelle conversation">
+          <div class="toolbar" data-drag>
+            <button class="tool back" onclick={() => (newOpen = false)} aria-label="Retour aux sessions">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+            <span class="where"><b>Nouvelle conversation</b><small>Claude Code tourne sur le serveur, dans le dossier choisi</small></span>
+          </div>
+          <form class="newform" onsubmit={(ev) => { ev.preventDefault(); createConv() }}>
+            <label><span>Dossier du projet (sur le serveur)</span>
+              <input class="field" list="cwds" bind:value={newCwd} placeholder="/home/toi/mon-projet" required>
+              <datalist id="cwds">{#each cwds as c}<option value={c}></option>{/each}</datalist></label>
+            <label><span>Premier message</span>
+              <textarea class="field" rows="5" bind:value={newText} placeholder="Que veux-tu faire ?" required></textarea></label>
+            {#if note}<p class="note" role="alert">{note}</p>{/if}
+            <div class="actions"><button class="btn primary" disabled={creating || !newCwd.trim() || !newText.trim()}>{creating ? 'Démarrage…' : 'Démarrer'}</button></div>
+          </form>
+        </section>
+      {:else if selected && meta}
         <section class="conv" aria-label="Conversation">
           <div class="toolbar" data-drag>
             <button class="tool back" onclick={close} aria-label="Retour aux sessions">
@@ -231,21 +314,46 @@
             {:else}
               <p class="hint">Aucun message pour l'instant.</p>
             {/each}
+            {#if live}
+              {#each live.blocks as b, i (i)}
+                {#if b.type === 'text'}<div class="msg claude streaming"><div class="md">{@html renderMarkdown(b.text)}</div></div>
+                {:else if b.type === 'thinking'}<p class="think">Réflexion… <span>{b.text.slice(-240)}</span></p>
+                {:else if b.type === 'tool_use'}<div class="op live"><span>{b.name}</span><code>{b.target}</code></div>{/if}
+              {/each}
+              {#if live.agents.length}
+                <div class="agents" aria-label="Sous-agents">
+                  {#each live.agents as a (a.id)}
+                    <div class="agent {a.status}"><b>{a.title}</b>
+                      <small>{a.kind || 'sous-agent'} · {a.status === 'running' ? `${a.steps} étape${a.steps > 1 ? 's' : ''}` : a.status === 'done' ? 'terminé' : 'échec'}</small>
+                      {#if a.status === 'running' && a.last}<code>{a.last}</code>{/if}</div>
+                  {/each}
+                </div>
+              {/if}
+              {#each asks as q (q.id)}
+                <div class="ask"><b>Claude demande l'autorisation</b><code>{q.tool}{q.target ? ` : ${q.target}` : ''}</code>
+                  {#if q.detail}<small>{q.detail}</small>{/if}
+                  <span><button class="btn primary" disabled={permissions.busy[q.id]} onclick={() => permissions.decide(q.id, 'allow')}>Autoriser</button>
+                    <button class="btn" disabled={permissions.busy[q.id]} onclick={() => permissions.decide(q.id, 'deny')}>Refuser</button></span></div>
+              {/each}
+              {#if live.status === 'running' && !live.blocks.length}<p class="working"><span class="spin" aria-hidden="true"></span>Claude travaille…</p>{/if}
+              {#if live.error}<p class="note" role="alert">{live.error}</p>{/if}
+            {/if}
           </div>
 
           <form class="composer" onsubmit={(ev) => { ev.preventDefault(); send() }}>
-            <textarea class="field" bind:value={text} onkeydown={onKey} rows="2" disabled={!sendable} aria-label="Message pour Claude"
-                      placeholder={sendable ? 'Répondre à Claude…' : whyNot}></textarea>
+            <textarea class="field" bind:value={text} onkeydown={onKey} rows="2" disabled={!canType} aria-label="Message pour Claude"
+                      placeholder={canType ? 'Répondre à Claude…' : whyNot}></textarea>
             <div class="bar">
               <button type="button" class="chip" onclick={nextMode} disabled={!sendable}
                       title={sendable ? 'Passe au mode suivant (Maj+Tab dans Claude Code)' : whyNot}>
                 <span class="dot {TONE[modeTone(meta.mode)]}"></span>{meta.mode_label ?? 'Mode inconnu'}
               </button>
               <span class="spacer">{sendable ? 'Entrée pour envoyer · Ctrl+Entrée pour un retour à la ligne' : ''}</span>
-              {#if panes?.startable}
+              {#if panes?.startable && !agentOn}
                 <button type="button" class="chip" onclick={launchClaude} disabled={starting}>{starting ? 'Démarrage…' : 'Lancer Claude Code'}</button>
               {/if}
-              <button class="send" disabled={!sendable || sending || !text.trim()} aria-label="Envoyer">
+              {#if busy}<button type="button" class="chip" onclick={interrupt}>Interrompre</button>{/if}
+              <button class="send" disabled={!canType || sending || !text.trim()} aria-label="Envoyer">
                 <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
             </div>
@@ -342,4 +450,20 @@
     .back { display: inline-flex; } .where small { display: none; }
   }
   .app > .hint { padding-top: 60px; } /* sous les feux de la fenêtre unifiée */
+  .newconv { width: calc(100% - 16px); margin: 8px; height: 30px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; }
+  .newform { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+  .newform label { display: flex; flex-direction: column; gap: 4px; } .newform .actions { display: flex; }
+  .streaming { opacity: .92; border-left: 2px solid var(--accent); }
+  .think { margin: 6px 14px; color: var(--muted); font-size: 12px; font-style: italic; overflow-wrap: anywhere; }
+  .op.live code { color: var(--muted); }
+  .agents { display: flex; flex-direction: column; gap: 6px; margin: 8px 14px; }
+  .agent { display: grid; gap: 2px; padding: 8px 10px; border-radius: 12px; background: rgba(0,0,0,.05); border-left: 3px solid var(--accent); font-size: 12.5px; }
+  .agent.done { border-left-color: var(--ok); } .agent.error { border-left-color: var(--bad); }
+  .agent small { color: var(--muted); } .agent code { color: var(--muted); overflow-wrap: anywhere; }
+  .ask { display: grid; gap: 4px; margin: 8px 14px; padding: 10px 12px; border-radius: 14px; background: var(--accent-soft); font-size: 12.5px; }
+  .ask code { overflow-wrap: anywhere; } .ask span { display: flex; gap: 6px; margin-top: 4px; }
+  .working { display: flex; align-items: center; gap: 8px; margin: 8px 14px; color: var(--muted); font-size: 12.5px; }
+  .spin { width: 12px; height: 12px; border: 2px solid var(--accent-soft); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 </style>

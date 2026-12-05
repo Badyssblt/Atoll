@@ -243,6 +243,28 @@ ExecStart=/usr/local/sbin/atoll-update
 UNIT
     systemctl daemon-reload && systemctl enable --now atoll-update.path >/dev/null 2>&1 \
       || warn "Le service atoll-update n'a pas démarré : « Mettre à jour » restera indisponible dans l'interface (atoll update sur le serveur)."
+    # Conversations Claude Code depuis l'app : Atoll ne lance rien lui-même. Ce service (sous TON utilisateur, jamais root) écoute sur
+    # /run/atoll/claude.sock (visible d'Atoll en /ctl, lisible par toi seul) et ne comprend que quelques ordres JSON fixes : lancer ou
+    # reprendre « claude -p » dans un dossier existant (permissions toujours demandées), lui envoyer un message, l'interrompre.
+    if [ -f "$DIR/claude-runner.py" ] && command -v python3 >/dev/null; then
+      cat > /etc/systemd/system/atoll-claude.service <<UNIT
+[Unit]
+Description=Lanceur de Claude Code pour Atoll
+After=network.target
+
+[Service]
+User=$RUN_USER
+ExecStart=$(command -v python3) $DIR/claude-runner.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-claude.service >/dev/null 2>&1 \
+        || warn "Le service atoll-claude n'a pas démarré : les conversations Claude Code depuis l'app resteront indisponibles (journalctl -u atoll-claude)."
+      su - "$RUN_USER" -c 'command -v claude || test -x "$HOME/.local/bin/claude"' >/dev/null 2>&1 \
+        || warn "Claude Code n'est pas installé pour $RUN_USER : installe-le (https://claude.com/claude-code) pour discuter avec lui depuis l'app."
+    fi
     # Santé des disques (SMART) : le conteneur ne touche à aucun disque. Ce service (root) relève chaque disque avec smartctl toutes les
     # 10 minutes et dépose le résultat en lecture seule dans /run/atoll/smart ; Atoll le lit (Moniteur, alertes ntfy).
     command -v smartctl >/dev/null || apt-get install -y smartmontools >/dev/null 2>&1 \

@@ -1,0 +1,112 @@
+import asyncio
+import json
+
+from fastapi.testclient import TestClient
+
+from app.agent import Agents, Live, Runner, RunnerError
+from app.config import Settings
+from app.docker_client import DockerClient
+from app.main import create_app
+from app.permissions import PermissionBroker
+
+from .conftest import BASE
+
+SID = "11111111-2222-3333-4444-555555555555"
+
+
+def stream(delta=None, **kw):
+    return {"type": "stream_event", "parent_tool_use_id": None, "event": delta or {}, **kw}
+
+
+def test_live_shows_text_as_it_is_written_then_clears_it():
+    live = Live(SID, "/p")
+    live.feed(stream({"type": "message_start"}))
+    live.feed(stream({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}))
+    live.feed(stream({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Bon"}}))
+    live.feed(stream({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "jour"}}))
+    v = live.view()
+    assert v["status"] == "running" and v["blocks"] == [{"type": "text", "name": "", "text": "Bonjour", "target": ""}]
+    live.feed({"type": "assistant", "parent_tool_use_id": None, "message": {"content": [{"type": "text", "text": "Bonjour"}]}})
+    assert live.view()["blocks"] == []  # le message complet est dans le transcript
+    live.feed({"type": "result", "total_cost_usd": 0.1, "duration_ms": 5, "num_turns": 1})
+    assert live.view()["status"] == "idle" and live.view()["result"]["cost"] == 0.1
+
+
+def test_live_tracks_a_subagent_from_start_to_finish():
+    live = Live(SID, "/p")
+    live.feed({"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+        {"type": "tool_use", "id": "t1", "name": "Task", "input": {"description": "Cherche les tests", "subagent_type": "Explore"}}]}})
+    live.feed({"type": "assistant", "parent_tool_use_id": "t1", "message": {"content": [
+        {"type": "tool_use", "id": "t2", "name": "Grep", "input": {"pattern": "def test_"}}]}})
+    a = live.view()["agents"][0]
+    assert (a["title"], a["kind"], a["status"], a["steps"], a["last"]) == ("Cherche les tests", "Explore", "running", 1, "def test_")
+    live.feed({"type": "user", "parent_tool_use_id": None, "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}})
+    assert live.view()["agents"][0]["status"] == "done"
+
+
+class FakeRunner(Runner):
+    def __init__(self, events=(), down=False):
+        super().__init__("/ctl/claude.sock")
+        self.calls, self.events, self.down = [], list(events), down
+
+    async def call(self, req, timeout=10):
+        if self.down:
+            raise RunnerError("Le service atoll-claude ne répond pas")
+        self.calls.append(req)
+        return {"ok": True}
+
+    async def attach(self, sid):
+        for e in self.events:
+            yield e
+        await asyncio.sleep(0.05)
+
+
+def app_for(runner, broker=None, **kw):
+    s = Settings(docker_url=BASE, static_dir="/x", db_path=":memory:", **kw)
+    return create_app(s, docker=DockerClient(BASE), poll=False, runner=runner, broker=broker)
+
+
+def test_create_starts_then_sends_and_audits():
+    r = FakeRunner()
+    with TestClient(app_for(r)) as c:
+        assert c.get("/api/agent/status").json()["available"] is True
+        out = c.post("/api/agent/sessions", json={"cwd": "/home/u/projet", "text": " bonjour "}).json()
+        assert [x["op"] for x in r.calls if x["op"] != "list"] == ["start", "send"]
+        start, send = [x for x in r.calls if x["op"] in ("start", "send")]
+        assert start == {"op": "start", "sid": out["id"], "cwd": "/home/u/projet", "resume": False}
+        assert send["text"] == "bonjour"
+        assert c.get("/api/audit").json()["entries"][0]["action"] == "agent-start"
+        assert c.post("/api/agent/sessions", json={"cwd": "relatif", "text": "x"}).status_code == 400
+        assert c.post(f"/api/agent/sessions/{out['id']}/interrupt").status_code == 200
+        assert c.post("/api/agent/sessions/pas-un-uuid/stop").status_code == 404
+
+
+def test_runner_down_is_a_clear_502_and_readonly_is_refused():
+    with TestClient(app_for(FakeRunner(down=True))) as c:
+        assert c.get("/api/agent/status").json()["available"] is False
+        r = c.post("/api/agent/sessions", json={"cwd": "/p", "text": "x"})
+        assert r.status_code == 502 and "atoll-claude" in r.json()["detail"]
+    with TestClient(app_for(FakeRunner(), read_only=True)) as c:
+        assert c.post("/api/agent/sessions", json={"cwd": "/p", "text": "x"}).status_code == 403
+
+
+async def test_permission_request_goes_through_the_broker_and_answers_claude():
+    broker = PermissionBroker()
+    runner = FakeRunner([{"type": "control_request", "request_id": "r1",
+                          "request": {"subtype": "can_use_tool", "tool_name": "Write", "input": {"file_path": "/p/a.txt", "content": "x"}}}])
+    agents = Agents(runner, broker, hook_wait=2)
+    await agents.ensure(SID, "/p", False)
+    for _ in range(50):
+        if broker.pending:
+            break
+        await asyncio.sleep(0.01)
+    (rid,) = broker.pending
+    assert broker.pending[rid]["tool"] == "Write" and agents.view(SID)["status"] == "waiting"
+    broker.decide(rid, "allow", "moi")
+    for _ in range(50):
+        if any(c["op"] == "respond" for c in runner.calls):
+            break
+        await asyncio.sleep(0.01)
+    resp = next(c for c in runner.calls if c["op"] == "respond")
+    assert (resp["request_id"], resp["behavior"], resp["input"]["file_path"]) == ("r1", "allow", "/p/a.txt")
+    assert json.dumps(agents.view(SID))  # sérialisable pour le flux SSE

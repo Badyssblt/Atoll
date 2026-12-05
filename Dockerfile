@@ -35,6 +35,7 @@ COPY --from=front /front/dist ./static
 ARG IMAGE_REF=ghcr.io/badyssblt/atoll:latest
 COPY install.sh docker-compose.yml docker-compose.gpu.yml docker-compose.build.yml /dist/
 COPY scripts/atoll /dist/atoll
+COPY scripts/claude-runner.py /dist/claude-runner.py
 COPY hook/ /dist/hook/
 RUN sed -i "s|^IMAGE_DEFAULT=.*|IMAGE_DEFAULT=\"${IMAGE_REF}\"|" /dist/install.sh && chmod 755 /dist/install.sh /dist/atoll
 

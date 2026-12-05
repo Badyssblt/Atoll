@@ -30,6 +30,7 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 | `backup.py` | Sauvegardes planifiées (archives .zip), historique, rétention, restauration ; planification en fonctions pures (`latest_slot`, `next_slot`, `is_due`). |
 | `terminal.py` | Attache WebSocket aux sessions tmux de l'hôte ; `POST /api/terminal/sessions` crée un nouveau shell (session tmux, serveur tmux de l'hôte requis). |
 | `claude.py`, `claude_api.py` | Sessions Claude Code : transcripts sous `CLAUDE_HOME`, envoi de texte par `tmux send-keys -l`, changement de mode par Maj+Tab (BTab). |
+| `agent.py` (+ `scripts/claude-runner.py`) | Conversations Claude Code lancées depuis l'app : Atoll parle en JSON au service `atoll-claude` de l'hôte (socket `/ctl/claude.sock`) qui lance `claude -p` en flux. `Live` suit ce qui se passe maintenant (texte lettre par lettre, outils, sous-agents) ; `GET /api/agent/sessions/{id}/live` (SSE), `POST /api/agent/sessions` (nouvelle), `/send`, `/interrupt`, `/stop`. Les permissions passent par `PermissionBroker`. |
 | `permissions.py` | File des demandes de permission du hook (long-polling, jeton `HOOK_TOKEN`). |
 | `store.py` + `catalog.json` | Centre d'apps : installation/désinstallation de conteneurs étiquetés. |
 | `tailnet.py` | Gestion du tailnet (`/api/tailnet`) par l'API Tailscale : appareils, DNS fractionné, test DNS. Désactivé par défaut, clé en base. |

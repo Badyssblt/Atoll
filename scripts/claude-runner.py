@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Lanceur de Claude Code pour Atoll (tourne sur l'hôte, sous l'utilisateur normal, jamais en root).
+
+Atoll n'a aucun droit sur l'hôte : il ne peut ni lancer de programme ni lire le dossier de l'utilisateur. Ce petit service
+est la seule porte : il écoute sur un socket Unix (`/run/atoll/claude.sock`, visible d'Atoll en `/ctl`, accessible à
+l'utilisateur seulement) et ne comprend que quelques ordres JSON, une ligne chacun :
+
+  {"op":"start","sid":UUID,"cwd":"/dossier","resume":false}   lance `claude -p` en flux JSON (idempotent)
+  {"op":"attach","sid":UUID,"since":0}                         rejoue les évènements depuis `since`, puis les envoie en direct
+  {"op":"send","sid":UUID,"text":"…"}                          envoie un message à Claude
+  {"op":"respond","sid":UUID,"request_id":"…","behavior":"allow"|"deny","message":"…"}   répond à une demande de permission
+  {"op":"interrupt","sid":UUID}   {"op":"stop","sid":UUID}   {"op":"list"}
+
+Les arguments de `claude` sont fixes (jamais ceux d'Atoll) : mode de permission « default » (Claude demande avant d'agir),
+dossier existant et absolu, identifiant au format UUID. Les sessions inactives sont arrêtées pour libérer la mémoire ;
+Atoll les relance avec `--resume` au message suivant.
+"""
+import asyncio
+import json
+import os
+import re
+import shutil
+import sys
+import time
+
+SOCK = os.environ.get("ATOLL_CLAUDE_SOCK", "/run/atoll/claude.sock")
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+MAX_SESSIONS = int(os.environ.get("ATOLL_CLAUDE_MAX", "5"))
+IDLE_SECONDS = int(os.environ.get("ATOLL_CLAUDE_IDLE", "1800"))
+KEEP = 3000          # évènements gardés par session pour rejouer à un client qui se reconnecte
+LINE_LIMIT = 16 * 1024 * 1024  # une ligne de claude peut contenir une image
+
+
+def find_claude() -> str | None:
+    home = os.path.expanduser("~")
+    path = os.pathsep.join([os.path.join(home, ".local", "bin"), "/usr/local/bin", os.environ.get("PATH", "")])
+    return os.environ.get("CLAUDE_BIN") or shutil.which("claude", path=path)
+
+
+class Session:
+    def __init__(self, sid: str, cwd: str):
+        self.sid, self.cwd = sid, cwd
+        self.proc: asyncio.subprocess.Process | None = None
+        self.log: list[dict] = []
+        self.first = 0                   # numéro du premier évènement gardé
+        self.waiters: set[asyncio.Event] = set()
+        self.last = time.monotonic()
+        self.running = False             # un tour est en cours (entre un message et son « result »)
+        self.answered: set[str] = set()  # permissions déjà tranchées : on ne les rejoue pas à un client qui se reconnecte
+
+    def emit(self, ev: dict) -> None:
+        self.log.append(ev)
+        if len(self.log) > KEEP:
+            del self.log[: len(self.log) - KEEP]
+            self.first = self.seq - len(self.log)
+        self.last = time.monotonic()
+        for w in self.waiters:
+            w.set()
+
+    @property
+    def seq(self) -> int:
+        return self.first + len(self.log)
+
+    @property
+    def alive(self) -> bool:
+        return self.proc is not None and self.proc.returncode is None
+
+    async def write(self, obj: dict) -> bool:
+        if not self.alive:
+            return False
+        try:
+            self.proc.stdin.write((json.dumps(obj) + "\n").encode())
+            await self.proc.stdin.drain()
+            return True
+        except (BrokenPipeError, ConnectionResetError):
+            return False
+
+
+sessions: dict[str, Session] = {}
+
+
+async def pump(s: Session) -> None:
+    """Relaie chaque ligne JSON de `claude` ; une ligne illisible est ignorée, jamais fatale."""
+    async def err() -> None:
+        async for raw in s.proc.stderr:
+            text = raw.decode("utf-8", "replace").strip()
+            if text:
+                s.emit({"type": "stderr", "text": text[:500]})
+
+    asyncio.ensure_future(err())
+    try:
+        async for raw in s.proc.stdout:
+            try:
+                ev = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(ev, dict):
+                if ev.get("type") == "result":
+                    s.running = False
+                s.emit(ev)
+    except (asyncio.LimitOverrunError, ValueError):
+        s.emit({"type": "stderr", "text": "ligne trop longue ignorée"})
+    code = await s.proc.wait()
+    s.running = False
+    s.emit({"type": "exit", "code": code})
+
+
+async def start(sid: str, cwd: str, resume: bool) -> dict:
+    if not UUID_RE.match(sid or ""):
+        return {"error": "identifiant invalide"}
+    if (s := sessions.get(sid)) and s.alive:
+        return {"ok": True, "seq": s.seq, "running": s.running}
+    if not (isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd)):
+        return {"error": "dossier introuvable"}
+    if sum(1 for x in sessions.values() if x.alive) >= MAX_SESSIONS:
+        return {"error": f"{MAX_SESSIONS} sessions déjà actives : arrête-en une"}
+    claude = find_claude()
+    if not claude:
+        return {"error": "claude est introuvable sur le serveur"}
+    cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+           "--include-partial-messages", "--permission-mode", "default", "--permission-prompt-tool", "stdio",
+           "--resume" if resume else "--session-id", sid]
+    s = sessions[sid] = Session(sid, cwd)
+    try:
+        s.proc = await asyncio.create_subprocess_exec(*cmd, cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                      stderr=asyncio.subprocess.PIPE, limit=LINE_LIMIT)
+    except OSError as e:
+        del sessions[sid]
+        return {"error": f"lancement impossible : {e.strerror or e}"}
+    asyncio.ensure_future(pump(s))
+    return {"ok": True, "seq": 0, "running": False}
+
+
+async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
+    op, sid = req.get("op"), req.get("sid")
+    if op == "list":
+        return {"sessions": [{"sid": x.sid, "cwd": x.cwd, "alive": x.alive, "running": x.running, "seq": x.seq} for x in sessions.values()]}
+    if op == "start":
+        return await start(sid, req.get("cwd"), bool(req.get("resume")))
+    s = sessions.get(sid) if isinstance(sid, str) else None
+    if not s:
+        return {"error": "session inconnue"}
+    if op == "attach":
+        since = max(int(req.get("since") or 0), s.first)
+        ev = asyncio.Event()
+        s.waiters.add(ev)
+        try:
+            while True:
+                while since < s.seq:
+                    e = s.log[since - s.first]
+                    if not (e.get("type") == "control_request" and e.get("request_id") in s.answered):
+                        w.write((json.dumps({"seq": since, "ev": e}) + "\n").encode())
+                    since += 1
+                await w.drain()
+                if not s.alive and since >= s.seq:
+                    return None
+                ev.clear()
+                try:
+                    await asyncio.wait_for(ev.wait(), 15)
+                except asyncio.TimeoutError:
+                    w.write(b'{"ping":1}\n')
+                    await w.drain()
+        finally:
+            s.waiters.discard(ev)
+    if not s.alive:
+        return {"error": "session arrêtée"}
+    if op == "send":
+        text = req.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return {"error": "message vide"}
+        s.running = True
+        return {"ok": await s.write({"type": "user", "message": {"role": "user", "content": text[:100_000]}})}
+    if op == "respond":
+        rid, behavior = req.get("request_id"), req.get("behavior")
+        if not isinstance(rid, str) or behavior not in ("allow", "deny"):
+            return {"error": "réponse invalide"}
+        body = {"behavior": "allow", "updatedInput": req.get("input") or {}} if behavior == "allow" else \
+               {"behavior": "deny", "message": str(req.get("message") or "Refusé depuis Atoll")[:300]}
+        s.answered.add(rid)
+        return {"ok": await s.write({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": body}})}
+    if op == "interrupt":
+        return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}", "request": {"subtype": "interrupt"}})}
+    if op == "stop":
+        s.proc.terminate()
+        return {"ok": True}
+    return {"error": "ordre inconnu"}
+
+
+async def client(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+    try:
+        line = await asyncio.wait_for(r.readline(), 10)
+        req = json.loads(line)
+        reply = await handle(req, w) if isinstance(req, dict) else {"error": "requête invalide"}
+        if reply is not None:
+            w.write((json.dumps(reply) + "\n").encode())
+            await w.drain()
+    except (ValueError, asyncio.TimeoutError, ConnectionError, OSError):
+        pass
+    finally:
+        w.close()
+
+
+async def reaper() -> None:
+    """Arrête une session inactive (aucun tour en cours, rien depuis IDLE_SECONDS)."""
+    while True:
+        await asyncio.sleep(60)
+        for s in list(sessions.values()):
+            if s.alive and not s.running and time.monotonic() - s.last > IDLE_SECONDS:
+                s.proc.terminate()
+            if not s.alive and time.monotonic() - s.last > 3600:
+                sessions.pop(s.sid, None)
+
+
+async def main() -> None:
+    os.makedirs(os.path.dirname(SOCK), exist_ok=True)
+    if os.path.exists(SOCK):
+        os.unlink(SOCK)
+    old = os.umask(0o077)  # le socket n'est lisible que par l'utilisateur de ce service
+    server = await asyncio.start_unix_server(client, path=SOCK)
+    os.umask(old)
+    asyncio.ensure_future(reaper())
+    print(f"claude-runner : à l'écoute sur {SOCK}", flush=True)
+    async with server:
+        await server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        sys.exit(0)

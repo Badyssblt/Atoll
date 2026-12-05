@@ -1,0 +1,301 @@
+"""Conversations Claude Code lancées depuis l'app : Atoll parle au service `atoll-claude` de l'hôte (scripts/claude-runner.py).
+
+Atoll ne lance rien lui-même. Il envoie des ordres au service (démarrer, message, interruption, réponse à une permission) et
+suit le flux en direct de `claude -p` : texte écrit lettre par lettre, outils, sous-agents. Les messages terminés restent lus
+dans le transcript (claude.py) ; ce module n'ajoute que ce qui se passe *maintenant*. Les permissions passent par le même
+`PermissionBroker` que le hook : mêmes notifications, mêmes boutons Autoriser / Refuser, même journal d'audit.
+"""
+import asyncio
+import json
+import uuid
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from .claude import SESSION_RE, ClaudeSessions, clip, tool_summary
+from .permissions import PermissionBroker
+
+TEXT_MAX = 20_000
+SUBAGENT_TOOLS = ("Task", "Agent")
+SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+class RunnerError(Exception):
+    pass
+
+
+class Runner:
+    """Client du socket Unix du service de l'hôte (une connexion par ordre, une longue pour suivre un flux)."""
+
+    def __init__(self, sock: str):
+        self.sock = sock
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.sock)
+
+    async def call(self, req: dict, timeout: float = 10) -> dict:
+        try:
+            r, w = await asyncio.wait_for(asyncio.open_unix_connection(self.sock), 3)
+            try:
+                w.write((json.dumps(req) + "\n").encode())
+                await w.drain()
+                line = await asyncio.wait_for(r.readline(), timeout)
+            finally:
+                w.close()
+            reply = json.loads(line or b"{}")
+        except (OSError, asyncio.TimeoutError, ValueError, AttributeError):
+            raise RunnerError("Le service atoll-claude ne répond pas sur le serveur : relance la commande d'installation d'Atoll.")
+        if "error" in reply:
+            raise RunnerError(str(reply["error"]))
+        return reply
+
+    async def attach(self, sid: str):
+        """Évènements d'une session depuis le début (le service les garde), puis en direct."""
+        try:
+            r, w = await asyncio.open_unix_connection(self.sock, limit=16 * 1024 * 1024)
+        except (OSError, AttributeError):
+            raise RunnerError("Le service atoll-claude ne répond pas")
+        try:
+            w.write((json.dumps({"op": "attach", "sid": sid, "since": 0}) + "\n").encode())
+            await w.drain()
+            async for line in r:
+                try:
+                    m = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(m, dict) and isinstance(m.get("ev"), dict):
+                    yield m["ev"]
+        finally:
+            w.close()
+
+
+def blocks_of(ev: dict) -> list[dict]:
+    content = (ev.get("message") or {}).get("content")
+    return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+
+
+class Live:
+    """Ce qui se passe en ce moment dans une session : texte en cours d'écriture, sous-agents, état."""
+
+    def __init__(self, sid: str, cwd: str):
+        self.sid, self.cwd = sid, cwd
+        self.blocks: dict[int, dict] = {}
+        self.agents: dict[str, dict] = {}
+        self.running = False
+        self.stopped = False
+        self.waiting = 0
+        self.error = ""
+        self.result: dict | None = None
+
+    def feed(self, ev: dict) -> None:
+        t, parent = ev.get("type"), ev.get("parent_tool_use_id")
+        if t == "stream_event" and not parent:
+            self._stream(ev.get("event") or {})
+        elif t == "assistant":
+            self.running = True
+            if parent:
+                a = self.agents.get(parent)
+                if a:
+                    a["steps"] += 1
+                    for b in blocks_of(ev)[-1:]:
+                        a["last"] = clip(tool_summary(b.get("name", ""), b.get("input"))["target"] or b.get("name") if b.get("type") == "tool_use"
+                                         else b.get("text") or "", 120)
+            else:
+                self.blocks = {}  # le message complet est dans le transcript
+                for b in blocks_of(ev):
+                    if b.get("type") == "tool_use" and b.get("name") in SUBAGENT_TOOLS:
+                        inp = b.get("input") or {}
+                        self.agents[b["id"]] = {"id": b["id"], "title": clip(inp.get("description") or inp.get("subagent_type") or "Sous-agent", 120),
+                                                "kind": clip(inp.get("subagent_type") or "", 40), "status": "running", "steps": 0, "last": ""}
+        elif t == "user" and not parent:
+            for b in blocks_of(ev):
+                if b.get("type") == "tool_result" and b.get("tool_use_id") in self.agents:
+                    self.agents[b["tool_use_id"]]["status"] = "error" if b.get("is_error") else "done"
+        elif t == "result":
+            self.running, self.blocks = False, {}
+            self.result = {"cost": ev.get("total_cost_usd"), "ms": ev.get("duration_ms"), "turns": ev.get("num_turns"), "error": bool(ev.get("is_error"))}
+        elif t == "exit":
+            self.running, self.stopped = False, True
+        elif t == "stderr":
+            self.error = clip(ev.get("text", ""), 300)
+
+    def _stream(self, e: dict) -> None:
+        k = e.get("type")
+        if k == "message_start":
+            self.blocks, self.running, self.result = {}, True, None
+        elif k == "content_block_start":
+            b = e.get("content_block") or {}
+            self.blocks[e.get("index", 0)] = {"type": b.get("type", "text"), "name": b.get("name", ""), "text": b.get("text", "") or "", "json": ""}
+        elif k == "content_block_delta":
+            blk, d = self.blocks.get(e.get("index", 0)), e.get("delta") or {}
+            if blk:
+                blk["text"] += d.get("text", "") or d.get("thinking", "")
+                blk["json"] += d.get("partial_json", "")
+
+    def view(self) -> dict:
+        blocks = [{"type": b["type"], "name": b["name"], "text": b["text"][-TEXT_MAX:], "target": clip(b["json"], 200) if b["type"] == "tool_use" else ""}
+                  for _, b in sorted(self.blocks.items())]
+        status = "stopped" if self.stopped else "waiting" if self.waiting else "running" if self.running else "idle"
+        return {"id": self.sid, "status": status, "blocks": blocks, "agents": list(self.agents.values()), "error": self.error, "result": self.result}
+
+
+class Agents:
+    def __init__(self, runner: Runner, broker: PermissionBroker, hook_wait: float = 540.0):
+        self.runner, self.broker, self.hook_wait = runner, broker, hook_wait
+        self.live: dict[str, Live] = {}
+        self._tasks: dict[str, asyncio.Task] = {}
+        self._subs: dict[str, set[asyncio.Queue]] = {}
+
+    def view(self, sid: str) -> dict:
+        live = self.live.get(sid)
+        return live.view() if live else {"id": sid, "status": "idle", "blocks": [], "agents": [], "error": "", "result": None}
+
+    def _publish(self, sid: str) -> None:
+        snap = self.view(sid)
+        for q in self._subs.get(sid, ()):
+            if q.full():
+                q.get_nowait()  # le plus récent l'emporte : un client lent ne retarde jamais Claude
+            q.put_nowait(snap)
+
+    async def ensure(self, sid: str, cwd: str, resume: bool) -> None:
+        """Démarre (ou retrouve) la session côté hôte et se met à la suivre."""
+        await self.runner.call({"op": "start", "sid": sid, "cwd": cwd, "resume": resume})
+        task = self._tasks.get(sid)
+        if not task or task.done():
+            self.live[sid] = Live(sid, cwd)  # le service rejoue tout depuis le début : l'état se reconstruit
+            self._tasks[sid] = asyncio.ensure_future(self._follow(self.live[sid]))
+
+    async def _follow(self, live: Live) -> None:
+        try:
+            async for ev in self.runner.attach(live.sid):
+                live.feed(ev)
+                req = ev.get("request") or {}
+                if ev.get("type") == "control_request" and req.get("subtype") == "can_use_tool":
+                    asyncio.ensure_future(self._ask(live, ev))
+                self._publish(live.sid)
+        except RunnerError as e:
+            live.error, live.stopped = str(e), True
+        live.running = False
+        self._publish(live.sid)
+
+    async def _ask(self, live: Live, ev: dict) -> None:
+        req = ev["request"]
+        live.waiting += 1
+        self._publish(live.sid)
+        try:
+            d = await self.broker.request({"tool_name": req.get("tool_name", ""), "tool_input": req.get("input"), "session_id": live.sid,
+                                           "cwd": live.cwd, "permission_mode": "default"}, self.hook_wait)
+        finally:
+            live.waiting -= 1
+        behavior = d.get("behavior") if d.get("behavior") in ("allow", "deny") else "deny"
+        try:
+            await self.runner.call({"op": "respond", "sid": live.sid, "request_id": ev["request_id"], "behavior": behavior,
+                                    "input": req.get("input"), "message": d.get("message") or ("" if behavior == "allow" else "Pas de réponse depuis Atoll")})
+        except RunnerError:
+            pass
+        self._publish(live.sid)
+
+    async def stream(self, sid: str):
+        q: asyncio.Queue = asyncio.Queue(maxsize=1)
+        self._subs.setdefault(sid, set()).add(q)
+        try:
+            yield f"data: {json.dumps(self.view(sid))}\n\n"
+            while True:
+                try:
+                    yield f"data: {json.dumps(await asyncio.wait_for(q.get(), timeout=15))}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            self._subs[sid].discard(q)
+
+
+class NewBody(BaseModel):
+    cwd: str
+    text: str
+
+
+class MessageBody(BaseModel):
+    text: str
+
+
+def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_only: bool) -> APIRouter:
+    r = APIRouter(prefix="/api/agent")
+
+    def writable(request: Request) -> str:
+        if read_only:
+            raise HTTPException(403, "Mode lecture seule")
+        return actor_of(request)
+
+    def need_id(sid: str) -> str:
+        if not SESSION_RE.match(sid):
+            raise HTTPException(404, "Session inconnue")
+        return sid
+
+    async def run(who: str, action: str, sid: str, coro, detail: str = ""):
+        try:
+            out = await coro
+        except RunnerError as e:
+            await audit.record(who, action, sid, "failed", str(e)[:200])
+            raise HTTPException(502, str(e))
+        await audit.record(who, action, sid, "ok", detail)
+        return out
+
+    @r.get("/status")
+    async def status():
+        ok = False
+        if agents.runner.configured:
+            try:
+                await agents.runner.call({"op": "list"}, 3)
+                ok = True
+            except RunnerError:
+                pass
+        return {"available": ok, "read_only": read_only}
+
+    @r.post("/sessions")
+    async def create(body: NewBody, request: Request):
+        who, text = writable(request), body.text.strip()
+        if not text or not body.cwd.startswith("/"):
+            raise HTTPException(400, "Choisis un dossier (chemin absolu) et écris un premier message")
+        sid = str(uuid.uuid4())
+
+        async def go():
+            await agents.ensure(sid, body.cwd, False)
+            await agents.runner.call({"op": "send", "sid": sid, "text": text})
+        await run(who, "agent-start", sid, go(), f"{body.cwd[:120]} · {len(text)} caractères")
+        return {"id": sid}
+
+    @r.post("/sessions/{sid}/send")
+    async def send(sid: str, body: MessageBody, request: Request):
+        who, text = writable(request), body.text.strip()
+        if not text:
+            raise HTTPException(400, "Message vide")
+        live, path = agents.live.get(need_id(sid)), sessions.find(sid)
+        cwd = live.cwd if live else (sessions.meta(path).get("cwd") if path else None)
+        if not cwd:
+            raise HTTPException(404, "Session inconnue")
+
+        async def go():
+            await agents.ensure(sid, cwd, bool(path))
+            await agents.runner.call({"op": "send", "sid": sid, "text": text})
+        await run(who, "agent-send", sid, go(), f"{len(text)} caractères")
+        return {"sent": True}
+
+    @r.post("/sessions/{sid}/interrupt")
+    async def interrupt(sid: str, request: Request):
+        who = writable(request)
+        await run(who, "agent-interrupt", need_id(sid), agents.runner.call({"op": "interrupt", "sid": sid}))
+        return {"ok": True}
+
+    @r.post("/sessions/{sid}/stop")
+    async def stop(sid: str, request: Request):
+        who = writable(request)
+        await run(who, "agent-stop", need_id(sid), agents.runner.call({"op": "stop", "sid": sid}))
+        return {"ok": True}
+
+    @r.get("/sessions/{sid}/live")
+    async def live(sid: str):
+        return StreamingResponse(agents.stream(need_id(sid)), media_type="text/event-stream", headers=SSE_HEADERS)
+
+    return r
