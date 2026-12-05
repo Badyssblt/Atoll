@@ -108,7 +108,7 @@ Verrouillage après 5 échecs en 300 s (clé = en-tête tailscale ou IP).
 
 ### Icônes
 
-`assets/icons/` : icônes de bureau dessinées (`services, moniteur, fichiers, terminal, claude, store, logs, apercu`),
+`assets/icons/` : icônes de bureau dessinées (`accueil, services, moniteur, fichiers, sauvegardes, terminal, claude, partages, unity, store, reglages, logs, apercu` : une par app, obligatoire),
 logos officiels `logo-<id>.svg` (29, voir `LOGOS.md`), secours dessinés `cat-dashy.svg` et `cat-pairdrop.svg`.
 `CatalogIcon` essaie le logo, puis `cat-*`, puis une tuile colorée. Table dans `lib/logos.js`.
 

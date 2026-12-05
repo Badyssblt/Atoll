@@ -55,7 +55,7 @@ Serveurs de développement (faux Docker + faux hôte, connexion `admin` / `dev`)
 - **Nouvelle app du centre d'apps** : ajouter l'entrée dans `backend/app/catalog.json` (validée au chargement),
   puis un logo (voir DEV.md). Lancer `test_store.py`.
 - **Nouvelle app de bureau** : composant dans `frontend/src/apps/`, entrée dans `lib/wm.js` (`APPS`, `LAUNCHABLE`),
-  cas dans `App.svelte` (snippet `body`), icône dans `assets/icons/` et `AppIcon.svelte`.
+  cas dans `App.svelte` (snippet `body`), icône dans `assets/icons/`. **Icône obligatoire** : chaque app du bureau a SON icône dans `frontend/src/assets/icons/<id>.svg` (même identifiant que dans `APPS`), jamais la tuile générique. Logo officiel de l'app s'il existe (dashboard-icons via jsDelivr, vérifié : aucun script, aucune image externe), posé en blanc sur une tuile ; sinon dessin maison dans le style macOS Tahoe (voir `accueil.svg`, `partages.svg`). Le noter dans `LOGOS.md`.
 - **Nouvelle action Docker** : ajouter la règle dans la liste blanche de `docker_client.py` **et** un test ; passer par l'audit.
 - **Nouveau flux temps réel** : l'ajouter dans `live.py::merged()` et s'abonner via `lib/live.js` (`subscribe`). Ne pas ouvrir
   un `EventSource` de plus : le navigateur plafonne à 6 connexions par hôte (HTTP/1.1) et l'app gèle avec 2 onglets.

@@ -53,7 +53,7 @@ Arrêter un serveur : `netstat -ano | findstr :8000` puis `taskkill /PID <pid> /
 ## Ajouter une app de bureau
 
 Composant dans `frontend/src/apps/`, entrée dans `lib/wm.js` (`APPS`, `LAUNCHABLE`), cas dans le snippet `body` d'`App.svelte`,
-icône dessinée dans `assets/icons/` + `AppIcon.svelte`. Ajouter un test de `wm.js` si le placement change.
+icône dans `assets/icons/<id>.svg` (obligatoire, `AppIcon.svelte` la trouve par l'identifiant ; logo officiel s'il existe, sinon dessin dans le style macOS : tuile 128×128 `rx=27`, dégradé, reflet `sheen`, liseré, symbole blanc avec ombre douce ; à noter dans `LOGOS.md`). Ajouter un test de `wm.js` si le placement change.
 Fenêtre façon Finder de Tahoe (barre latérale pleine hauteur, feux dedans, barre d'outils dans la ligne de titre) : `unified: true` dans `APPS`,
 puis dans l'app une barre latérale avec `margin: 8px; padding-top: 48px` et une barre d'outils `data-drag` (zone pour déplacer la fenêtre) ;
 regrouper les boutons voisins dans `<div class="tgroup">`. Exemple : `apps/Files.svelte`.
