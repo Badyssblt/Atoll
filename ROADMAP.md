@@ -98,6 +98,10 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 
 - Installation par `install.sh` du service `atoll-services` sur un serveur réel (socket dans `/run/atoll`, `XDG_RUNTIME_DIR` / bus `--user` vus d'un service système, linger), noms de la sortie de `systemctl --user show` pour plusieurs unités, unité absente ou en échec.
 
+## App Unity : points non vérifiés
+
+- noVNC encadré dans une fenêtre d'Atoll sur le vrai serveur : mot de passe VNC demandé dans le cadre, clavier et souris (focus, raccourcis du navigateur), presse-papiers, ajustement à la taille de la fenêtre (écran 1920×1080), reconnexion après arrêt / démarrage d'Unity, ouverture depuis une page https (contenu mixte), unités `openbox`, `x11vnc`, `novnc` dans la liste blanche.
+
 ## Partages réseau : points non vérifiés
 
 - Variables de l'image `ghcr.io/servercontainers/samba:smbd-only-latest` (`ACCOUNT_*`, `UID_*`, `SAMBA_VOLUME_CONFIG_*`), propriétaire des fichiers créés (`force user`), `veto files`, connexion réelle depuis Windows, macOS et téléphone, port 445 déjà pris par un Samba de l'hôte.

@@ -27,6 +27,7 @@
   // Chargée à l'ouverture : l'app Claude est grosse et le JS au démarrage est plafonné à 300 Ko.
   const loadClaude = () => import('./apps/Claude.svelte')
   const loadPartages = () => import('./apps/Partages.svelte')
+  const loadUnity = () => import('./apps/Unity.svelte')
   import Logs from './apps/Logs.svelte'
   import Preview from './apps/Preview.svelte'
   import WebApp from './apps/WebApp.svelte'
@@ -72,6 +73,7 @@
   {:else if win.app === 'terminal'}<Terminal />
   {:else if win.app === 'claude'}{#await loadClaude() then m}<m.default />{/await}
   {:else if win.app === 'partages'}{#await loadPartages() then m}<m.default props={win.props} />{/await}
+  {:else if win.app === 'unity'}{#await loadUnity() then m}<m.default />{/await}
   {:else if win.app === 'logs'}<Logs name={win.props.name} />
   {:else if win.app === 'store'}<Store />
   {:else if win.app === 'sauvegardes'}<Backups />
