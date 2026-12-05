@@ -279,8 +279,7 @@
   .help { margin: 0; padding-left: 18px; color: var(--text); line-height: 1.6; }
   .help code { font-family: ui-monospace, Menlo, monospace; background: var(--soft); padding: 1px 5px; border-radius: 6px; }
 
-  dialog { border: 0; padding: 0; width: min(460px, calc(100% - 24px)); color: var(--text); background: var(--glass-solid); border-radius: var(--radius-panel);
-           box-shadow: var(--glass-rim), var(--glass-lift); }
+  dialog { width: min(460px, calc(100% - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,.25); }
   dialog form, dialog .box { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
   dialog h2 { font-size: 15px; margin: 0; }

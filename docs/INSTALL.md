@@ -3,8 +3,11 @@
 ## En une commande
 
 ```bash
-docker run --rm ghcr.io/badyssblt/atoll:latest cat /dist/install.sh | sudo bash
+docker pull ghcr.io/badyssblt/atoll:latest && docker run --rm ghcr.io/badyssblt/atoll:latest cat /dist/install.sh | sudo bash
 ```
+
+`docker run` ne retélécharge pas une étiquette déjà présente : sans le `docker pull`, une vieille copie locale de `latest` installerait une ancienne version.
+Si l'installation semble bloquée sur le HTTPS, active-le dans la console Tailscale (DNS → HTTPS Certificates) ou ajoute `--no-tailscale-serve` (Atoll écoutera alors en http sur l'IP Tailscale).
 
 Aucun code source sur le serveur : l'image publiée sur ghcr.io contient Atoll **et** ses fichiers d'installation (`/dist` : `install.sh`,
 `docker-compose.yml`, `docker-compose.gpu.yml`, commande `atoll`, hook Claude Code). Prérequis : Ubuntu Server ou Debian avec Internet, Docker

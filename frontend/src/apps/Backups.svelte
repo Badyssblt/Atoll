@@ -255,13 +255,13 @@
   .num { text-align: right; white-space: nowrap; } .file { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; font-size: 11.5px; }
   .ra { white-space: nowrap; text-align: right; } .ra .btn { height: 24px; margin-left: 4px; }
   .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: var(--soft); }
-  .pill.ok { background: #dff3e5; color: #17683a; } .pill.bad { background: #fde3e4; color: #a3262b; } .pill.warn { background: #fdf0d3; color: #8a5a00; }
-  .hint { color: var(--muted); font-size: 12px; padding: 6px; } .banner { background: #fde3e4; color: #a3262b; padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; }
+  .pill.ok { background: var(--tone-ok-bg); color: var(--tone-ok-fg); } .pill.bad { background: var(--tone-bad-bg); color: var(--tone-bad-fg); } .pill.warn { background: var(--tone-warn-bg); color: var(--tone-warn-fg); }
+  .hint { color: var(--muted); font-size: 12px; padding: 6px; } .banner { background: var(--tone-bad-bg); color: var(--tone-bad-fg); padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; }
   .empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); gap: 6px; }
   .sheet { position: absolute; inset: 0; background: rgba(0,0,0,.2); display: flex; align-items: center; justify-content: center; z-index: 5; }
   .card { width: min(420px, calc(100% - 24px)); background: var(--soft); border-radius: 14px; padding: 16px 18px; box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
   .card h3 { text-transform: none; font-size: 14px; color: var(--text); letter-spacing: 0; overflow-wrap: anywhere; } .card .sub { margin-bottom: 10px; }
-  dialog { border: 0; padding: 0; border-radius: 14px; width: min(420px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text); box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog { width: min(420px, calc(100vw - 24px)); }
   dialog.small { width: min(300px, calc(100vw - 24px)); } dialog::backdrop { background: rgba(0,0,0,.18); }
   dialog form, .box { display: flex; flex-direction: column; gap: 10px; padding: 18px 22px; }
   dialog h2 { font-size: 15px; text-align: center; overflow-wrap: anywhere; } dialog .sub { text-align: center; }

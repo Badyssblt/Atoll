@@ -99,8 +99,7 @@
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   .err { margin: 0; color: #d1343b; font-size: 12px; } .hint { margin: 0; font-size: 12px; color: var(--muted); }
   .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
-  dialog { border: 0; padding: 0; border-radius: 14px; width: min(340px, calc(100vw - 24px)); background: var(--view); color: var(--text);
-           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog { width: min(340px, calc(100vw - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,.18); }
   dialog .msg { padding: 20px 20px 4px; text-align: center; } dialog .msg p { margin: 0 0 8px; line-height: 1.4; font-size: 12px; color: var(--muted); }
   dialog .msg b { color: var(--text); font-size: 13px; }

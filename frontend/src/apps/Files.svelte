@@ -965,7 +965,7 @@
   .app { position: relative; }
   .note { margin: 14px 8px 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
   .link { border: 0; background: transparent; padding: 0; color: var(--accent); cursor: default; font: inherit; text-decoration: underline; }
-  dialog { border: 0; padding: 0; border-radius: 14px; width: min(300px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text); box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog { width: min(300px, calc(100vw - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,.18); }
   dialog form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 20px 22px 18px; }
   dialog svg { align-self: center; } dialog h2 { margin: 0; text-align: center; font-size: 14px; overflow-wrap: anywhere; }
@@ -1073,7 +1073,7 @@
   .sbar .btn { height: 24px; } .sbar .mut { color: var(--muted); font-size: 12px; }
   .sm { display: block; font-size: 11px; color: var(--muted); } tr.sel .sm { color: #fff; }
   .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: var(--soft); color: var(--text); }
-  .pill.ok { background: #dff3e5; color: #17683a; } .pill.warn { background: #fdf0d3; color: #8a5a00; }
+  .pill.ok { background: var(--tone-ok-bg); color: var(--tone-ok-fg); } .pill.warn { background: var(--tone-warn-bg); color: var(--tone-warn-fg); }
   dialog.sharedlg { width: min(360px, calc(100vw - 24px)); } dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
   dialog .field { height: 28px; }
   @media (max-width: 767px) { .places { display: none; } th.date, td.date { display: none; } td { height: 44px; } .search .field { width: 100px; } }

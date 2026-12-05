@@ -25,6 +25,13 @@
   /* Rayons concentriques : fenêtre > panneau > contrôle. */
   --radius: 22px;           /* fenêtres */
   --radius-panel: 26px;     /* dialogues, notifications, widgets */
+  --radius-dialog: 20px;    /* boîtes de dialogue (une seule valeur à changer) */
+  /* Pastilles et bandeaux d'état : fond + texte, en clair puis en sombre. */
+  --tone-ok-bg: #dff3e5; --tone-ok-fg: #17683a;
+  --tone-warn-bg: #fdf0d3; --tone-warn-fg: #8a5a00;
+  --tone-bad-bg: #fde3e4; --tone-bad-fg: #a3262b;
+  --dialog-bg: var(--glass-solid);   /* fond des dialogues : suit le thème clair / sombre */
+  --dialog-shadow: var(--glass-rim), 0 20px 50px rgba(0, 0, 0, .35);
   --radius-pop: 14px;       /* menus et popovers */
   --radius-card: 16px;      /* cartes et tableaux dans le contenu */
   --radius-item: 8px;       /* lignes sélectionnées, éléments de menu */
@@ -57,6 +64,10 @@
 body { margin: 0; height: 100vh; overflow: hidden; background: #1f4f8f; }
 button, input, textarea, select { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; border-radius: 8px; }
+/* Boîtes de dialogue : un seul style pour tout le projet (les composants ne gardent que leur largeur). */
+dialog { border: 0; padding: 0; border-radius: var(--radius-dialog); background: var(--dialog-bg); color: var(--text); box-shadow: var(--dialog-shadow); }
+@supports (backdrop-filter: blur(1px)) { dialog { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
+dialog::backdrop { background: rgba(0, 0, 0, .25); }
 .mono, code, pre, kbd { font-family: var(--mono); }
 h1, h2, h3, .big { font-family: var(--display); }
 
@@ -136,7 +147,7 @@ table.list tbody { padding: 0 6px; }
 .state.ok::before { background: var(--ok); } .state.warn::before { background: var(--warn); } .state.bad::before { background: var(--bad); }
 .hint { color: var(--muted); padding: 28px; margin: 0; line-height: 1.5; }
 .hint code, .view code { background: rgba(0,0,0,.05); padding: 1px 6px; border-radius: 6px; font-size: 12px; }
-.banner { flex: none; margin: 0 12px 8px; padding: 8px 14px; border-radius: 12px; background: #fff4d6; color: #7a4b00; box-shadow: inset 0 0 0 .5px rgba(122,75,0,.15); }
+.banner { flex: none; margin: 0 12px 8px; padding: 8px 14px; border-radius: 12px; background: var(--tone-warn-bg); color: var(--tone-warn-fg); box-shadow: inset 0 0 0 .5px rgba(122,75,0,.15); }
 @media (prefers-reduced-motion: no-preference) { .pulse { animation: pulse 1.6s infinite; } }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(40,167,69,.5); } 70% { box-shadow: 0 0 0 6px rgba(40,167,69,0); } 100% { box-shadow: 0 0 0 0 rgba(40,167,69,0); } }
 @media (pointer: coarse) { .btn, .tool, .field { height: 40px; min-width: 40px; } .sidebar button { height: 40px; } }
@@ -162,6 +173,9 @@ table.list tbody { padding: 0 6px; }
   --glass: rgba(60, 60, 66, .4);
   --glass-strong: rgba(48, 48, 54, .72);
   --glass-solid: rgba(44, 44, 49, .97);
+  --tone-ok-bg: #1f3d2b; --tone-ok-fg: #7fd9a0;
+  --tone-warn-bg: #46381a; --tone-warn-fg: #f0c674;
+  --tone-bad-bg: #4a2326; --tone-bad-fg: #ff9a9e;
   --glass-rim: inset 0 1px 1px rgba(255, 255, 255, .16), inset 0 -1px 1px rgba(255, 255, 255, .05),
                inset 0 0 0 .5px rgba(255, 255, 255, .12), 0 0 0 .5px rgba(0, 0, 0, .5);
   --glass-lift: 0 12px 40px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .3);

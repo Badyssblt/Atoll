@@ -317,8 +317,7 @@
 </dialog>
 
 <style>
-  dialog { border: 0; padding: 0; border-radius: 14px; width: min(320px, calc(100vw - 24px)); background: rgba(246,246,246,.98); color: var(--text);
-           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog { width: min(320px, calc(100vw - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,.18); }
   dialog .msg { padding: 20px 20px 4px; text-align: center; } dialog .msg p { margin: 0 0 8px; line-height: 1.4; font-size: 12px; color: var(--muted); }
   dialog .msg b { color: var(--text); font-size: 13px; }
@@ -356,7 +355,7 @@
   .hint0 { margin: 0 0 8px; color: var(--muted); line-height: 1.5; }
   .acts { max-width: 600px; margin-top: 18px; }
   .gate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 100%; min-height: 240px; color: var(--muted); }
-  .banner { background: #fde3e4; color: #a3262b; padding: 8px 12px; border-radius: 12px; }
+  .banner { background: var(--tone-bad-bg); color: var(--tone-bad-fg); padding: 8px 12px; border-radius: 12px; }
   .err { color: #d1343b; font-size: 12px; margin-right: auto; }
   .field { height: 28px; max-width: 260px; }
   .num { width: 76px; } .inl { display: flex; gap: 8px; align-items: center; color: var(--muted); }

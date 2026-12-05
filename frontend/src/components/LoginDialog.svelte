@@ -52,8 +52,7 @@
 </dialog>
 
 <style>
-  dialog { border: 0; padding: 0; border-radius: var(--radius-panel); width: min(320px, calc(100vw - 24px)); background: var(--glass-solid); color: var(--text);
-           box-shadow: var(--glass-rim), 0 30px 70px rgba(0,0,0,.35); }
+  dialog { width: min(320px, calc(100vw - 24px)); }
   @supports (backdrop-filter: blur(1px)) { dialog { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   dialog::backdrop { background: rgba(0,0,0,.18); }
   form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 24px 24px 20px; }

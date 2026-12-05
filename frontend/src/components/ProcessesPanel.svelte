@@ -123,8 +123,7 @@
   .sum { display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: baseline; margin: 10px 4px 0; font-size: 12px; color: var(--muted); }
   .sum b { color: var(--text); font-size: 15px; font-weight: 500; margin-right: 2px; } .sum small { margin-left: auto; font-size: 11.5px; }
   @media (max-width: 767px) { .age { display: none; } .sum small { display: none; } }
-  dialog { border: 0; padding: 0; border-radius: 14px; width: min(320px, calc(100vw - 24px)); background: var(--view); color: var(--text);
-           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog { width: min(320px, calc(100vw - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,.18); }
   dialog .msg { padding: 20px 20px 4px; text-align: center; } dialog p { margin: 0 0 8px; line-height: 1.4; font-size: 12px; color: var(--muted); }
   dialog p b { color: var(--text); font-size: 13px; }

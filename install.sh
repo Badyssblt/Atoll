@@ -393,11 +393,22 @@ CLAUDE_DIR="$RUN_HOME/.claude"
 run mkdir -p "$CLAUDE_DIR"; run chown "$RUN_USER" "$CLAUDE_DIR"
 
 # ---------- GPU ----------
+# Installe nvidia-container-toolkit (dépôt apt Nvidia) et l'active dans Docker, pour que les conteneurs voient le GPU.
+ensure_nvidia_runtime() {
+  docker info 2>/dev/null | grep -qi nvidia && return 0
+  command -v apt-get >/dev/null || return 1
+  if ! command -v nvidia-ctk >/dev/null; then
+    curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor --yes -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg || return 1
+    curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list       | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#'       > /etc/apt/sources.list.d/nvidia-container-toolkit.list || return 1
+    apt-get update -qq && apt-get install -y -qq nvidia-container-toolkit || return 1
+  fi
+  nvidia-ctk runtime configure --runtime=docker >/dev/null && systemctl restart docker && docker info 2>/dev/null | grep -qi nvidia
+}
 COMPOSE_FILES="docker-compose.yml"
 [ "$BUILD" = 0 ] || COMPOSE_FILES="$COMPOSE_FILES:docker-compose.build.yml"
 case "$GPU" in
   yes) COMPOSE_FILES="$COMPOSE_FILES:docker-compose.gpu.yml" ;;
-  auto) if [ "$DRY" = 0 ] && command -v nvidia-smi >/dev/null && docker info 2>/dev/null | grep -qi nvidia; then
+  auto) if [ "$DRY" = 0 ] && command -v nvidia-smi >/dev/null && { docker info 2>/dev/null | grep -qi nvidia || { say "GPU Nvidia sans nvidia-container-toolkit : installation…"; ensure_nvidia_runtime || { warn "Toolkit non installé : relance « atoll reconfigure --gpu » plus tard."; false; }; }; }; then
           COMPOSE_FILES="$COMPOSE_FILES:docker-compose.gpu.yml"; say "GPU Nvidia détecté : le moniteur affichera ses mesures."
         fi ;;
 esac
@@ -405,7 +416,8 @@ esac
 # ---------- Tailscale serve (HTTPS) ----------
 BIND_IP="$TS_IP"; ATOLL_URL="http://$TS_IP:8080"; PORT=8080
 if [ "$TS_SERVE" = 1 ] && [ "$DRY" = 0 ]; then
-  if tailscale serve --bg --https=443 "http://127.0.0.1:$PORT" >/dev/null 2>&1 && [ -n "$TS_DNS" ]; then
+  # `timeout` : si le HTTPS n'est pas activé sur le tailnet, « tailscale serve » attend en silence qu'on l'active dans la console et bloquerait l'installation.
+  if timeout 20 tailscale serve --bg --https=443 "http://127.0.0.1:$PORT" >/dev/null 2>&1 </dev/null && [ -n "$TS_DNS" ]; then
     BIND_IP="127.0.0.1"; ATOLL_URL="https://$TS_DNS"
   else
     warn "HTTPS Tailscale indisponible (à activer dans la console Tailscale : DNS → HTTPS Certificates). Atoll écoutera en http sur $TS_IP."

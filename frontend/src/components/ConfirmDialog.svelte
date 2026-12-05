@@ -29,8 +29,7 @@
 </dialog>
 
 <style>
-  dialog { border: 0; padding: 0; border-radius: var(--radius-panel); width: min(280px, calc(100vw - 24px)); background: var(--glass-solid); color: var(--text);
-           box-shadow: var(--glass-rim), 0 30px 70px rgba(0,0,0,.35); }
+  dialog { width: min(280px, calc(100vw - 24px)); }
   @supports (backdrop-filter: blur(1px)) { dialog { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   dialog::backdrop { background: rgba(0,0,0,.15); }
   .msg { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 22px 22px 6px; gap: 4px; }

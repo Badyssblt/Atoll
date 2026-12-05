@@ -96,8 +96,7 @@
   .empty h2 { margin: 0; font-size: 18px; }
   .empty p { margin: 0 0 8px; max-width: 420px; color: var(--muted); line-height: 1.45; }
   a.btn { text-decoration: none; display: inline-flex; align-items: center; }
-  dialog { border: 0; padding: 0; border-radius: 14px; width: min(300px, calc(100vw - 24px)); background: var(--view); color: var(--text);
-           box-shadow: 0 0 0 .5px rgba(0,0,0,.3), 0 20px 50px rgba(0,0,0,.35); }
+  dialog { width: min(300px, calc(100vw - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,.18); }
   dialog .msg { padding: 20px 20px 4px; text-align: center; } dialog p { margin: 0 0 8px; line-height: 1.4; font-size: 12px; color: var(--muted); }
   dialog p b { color: var(--text); font-size: 13px; }
