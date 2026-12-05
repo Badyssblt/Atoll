@@ -71,7 +71,7 @@
   {:else if win.app === 'fichiers'}<Files />
   {:else if win.app === 'terminal'}<Terminal />
   {:else if win.app === 'claude'}{#await loadClaude() then m}<m.default />{/await}
-  {:else if win.app === 'partages'}{#await loadPartages() then m}<m.default />{/await}
+  {:else if win.app === 'partages'}{#await loadPartages() then m}<m.default props={win.props} />{/await}
   {:else if win.app === 'logs'}<Logs name={win.props.name} />
   {:else if win.app === 'store'}<Store />
   {:else if win.app === 'sauvegardes'}<Backups />

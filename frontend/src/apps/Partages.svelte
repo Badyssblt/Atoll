@@ -3,7 +3,9 @@
   import { session } from '../lib/auth.svelte.js'
   import { suggestName, validateShare, validateUser, accessText, STATES } from '../lib/netshare.js'
 
+  let { props = {} } = $props()
   let d = $state(null)
+  let handled = null
   let error = $state('')
   let form = $state(null)      // partage en cours de création / édition
   let picking = $state(false)
@@ -49,6 +51,13 @@
     dlg.showModal()
   }
   const closeForm = () => { form = null; dlg.close() }
+
+  // Clic droit sur un dossier dans Fichiers › « Partager sur le réseau… » : le formulaire s'ouvre avec ce dossier.
+  $effect(() => {
+    if (!props.share || !d || !dlg || props === handled) return
+    handled = props
+    if (ready) { openForm(null); form.path = props.share; form.name = suggestName(props.share) }
+  })
 
   async function saveShare(e) {
     e.preventDefault()

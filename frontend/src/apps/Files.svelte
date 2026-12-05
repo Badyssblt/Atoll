@@ -872,6 +872,9 @@
         <button role="menuitem" disabled={!rw} onclick={() => askDelete(en, par)}>Supprimer définitivement…</button>
         <hr>
         <button role="menuitem" disabled={par === null || !canShare} onclick={pick((m) => askShare(m.entry, m.parent))}>Partager par lien…</button>
+        {#if en.dir && data?.scope === 'host'}
+          <button role="menuitem" disabled={!canShare} onclick={pick((m) => wm.open('partages', { share: '/' + m.full.replace(/^\/+/, '') }))}>Partager sur le réseau…</button>
+        {/if}
         <button role="menuitem" disabled={par === null} onclick={() => ask('info', en, par)}>Lire les informations</button>
         <button role="menuitem" onclick={pick((m) => copyPath(m.full))}>Copier le chemin</button>
         {#if par !== null && (par !== path || query.trim())}<button role="menuitem" onclick={pick((m) => reveal(m.entry, m.parent))}>Afficher dans le dossier</button>{/if}
@@ -1042,13 +1045,13 @@
   /* Menu contextuel */
   .catch { position: absolute; inset: 0; z-index: 40; }
   .cmenu { position: absolute; z-index: 41; width: 230px; max-height: calc(100% - 8px); overflow-y: auto; padding: 5px; display: flex; flex-direction: column;
-           background: rgba(250,250,250,.97); border-radius: 8px; box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 10px 30px rgba(0,0,0,.25); }
-  @supports (backdrop-filter: blur(1px)) { .cmenu { background: rgba(246,246,246,.82); backdrop-filter: blur(30px) saturate(1.8); } }
+           background: var(--glass-solid); color: var(--text); border-radius: 8px; box-shadow: var(--glass-rim), var(--glass-lift); }
+  @supports (backdrop-filter: blur(1px)) { .cmenu { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   .cmenu p { margin: 0; padding: 3px 10px 2px 24px; font-size: 11px; font-weight: 600; color: var(--muted); }
-  .cmenu hr { margin: 4px 6px; border: 0; border-top: .5px solid rgba(0,0,0,.15); }
+  .cmenu hr { margin: 4px 6px; border: 0; border-top: .5px solid var(--frame); }
   .cmenu button, .cmenu .mi { display: block; height: 22px; line-height: 22px; padding: 0 10px 0 24px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: default; color: inherit; text-decoration: none; font: inherit; }
   .cmenu button:hover:not(:disabled), .cmenu button:focus-visible, .cmenu .mi:hover, .cmenu .mi:focus-visible { background: var(--accent); color: #fff; outline: 0; }
-  .cmenu button:disabled { color: #b0b0b5; }
+  .cmenu button:disabled { color: var(--faint); }
   .cmenu button { position: relative; }
   .cmenu .chk.on::before { content: '✓'; position: absolute; left: 12px; }
 
