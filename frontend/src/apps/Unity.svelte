@@ -12,8 +12,12 @@
   const embed = canEmbed(location.protocol)
 
   // Pas de flux en direct pour les services de l'hôte : on relit l'état tant que la fenêtre est ouverte.
+  // Ouvrir l'app lance Unity, comme une app de bureau (une seule fois par ouverture : « Arrêter » n'est pas défait tout seul).
   onMount(() => {
-    host.refresh()
+    host.refresh().then(() => {
+      const s = host.services.find((x) => x.name === UNITY)
+      if (s && !isOn(s) && !isBusy(s) && !store.readOnly && !host.readOnly) start()
+    })
     const t = setInterval(() => host.refresh(), 3000)
     return () => clearInterval(t)
   })
@@ -67,7 +71,7 @@
   {:else}
     <div class="empty">
       <h2>{starting || busy ? 'Unity démarre…' : 'Unity est arrêté'}</h2>
-      <p>L'éditeur ne tourne que sur demande : il chauffe le serveur. Le premier démarrage prend une à deux minutes.</p>
+      <p>L'éditeur se lance à l'ouverture de cette fenêtre et reste arrêté le reste du temps : il chauffe le serveur. Le démarrage prend une à deux minutes.</p>
       <button class="btn primary" disabled={off || busy} onclick={start}>Démarrer Unity</button>
     </div>
   {/if}
