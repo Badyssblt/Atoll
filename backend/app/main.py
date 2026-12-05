@@ -19,6 +19,7 @@ from .system import UpdateWatch, make_router as system_router
 from .terminal import Tmux, make_router as terminal_router
 from .auth import Auth, make_router as auth_router
 from .files import FileStore, make_admin_scope, make_router as files_router, make_scope
+from .netshare import NetShares, make_router as netshare_router
 from .trash import Trash, make_router as trash_router
 from .shares import Shares, make_router as shares_router
 from .backup import Backups, make_router as backups_router
@@ -185,6 +186,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.state.routes = routes
     app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh, routes))
     app.include_router(traefik_router(routes, docker, audit, actor_of, settings.read_only))
+    netshares = NetShares(settings.db_path, docker, admin_files if admin_files.host else None, settings.store_bind_ip)
+    app.include_router(netshare_router(netshares, audit, actor_of, settings.read_only, guard=lambda request: admin_scope(request)[1]))
     app.include_router(tailnet_router(Access(settings.db_path), routes, audit, actor_of, settings.read_only,
                                       guard=lambda request: admin_scope(request)[1], login_enabled=lambda: auth.enabled,
                                       api_url=settings.tailscale_api_url))

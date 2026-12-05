@@ -14,6 +14,7 @@ export const APPS = {
   sauvegardes: { title: 'Sauvegardes', icon: 'box', tint: '#1d9a5b', about: 'Archives planifiées du dossier partagé, restauration', w: 900, h: 560, unified: true },
   terminal: { title: 'Terminal', icon: 'terminal', tint: '#31363b', about: 'Sessions tmux du serveur', w: 820, h: 520 },
   claude: { title: 'Claude Code', short: 'Claude', icon: 'chat', tint: '#c25a12', about: 'Sessions en direct et demandes de permission', w: 980, h: 620, unified: true },
+  partages: { title: 'Partages réseau', short: 'Partages', icon: 'link', tint: '#0a84a6', about: 'Partager des dossiers du serveur (SMB) par le VPN ou le réseau local', w: 840, h: 600, unified: true },
   store: { title: "Centre d'apps", icon: 'store', tint: '#16a085', about: 'Installer des apps choisies pour le serveur', w: 940, h: 600, unified: true },
   reglages: { title: 'Réglages', icon: 'shield', tint: '#6f7885', about: 'Compte, fuseau horaire, corbeille, Claude Code, état du serveur', w: 760, h: 560 },
   logs: { title: 'Journaux', icon: 'logs', tint: '#5d656d', w: 720, h: 460, hidden: true },

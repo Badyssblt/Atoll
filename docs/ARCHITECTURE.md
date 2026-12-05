@@ -35,6 +35,7 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 | `store.py` + `catalog.json` | Centre d'apps : installation/désinstallation de conteneurs étiquetés. |
 | `tailnet.py` | Gestion du tailnet (`/api/tailnet`) par l'API Tailscale : appareils, DNS fractionné, test DNS. Désactivé par défaut, clé en base. |
 | `traefik.py` | Adresses Traefik (`/api/traefik`) : domaine + noms par service, écrits dans `atoll.yml` (fournisseur « file »). |
+| `netshare.py` | Partages réseau SMB (`/api/netshare`) : comptes, dossiers, accès VPN/réseau local ; recrée le conteneur `atoll-samba` (image servercontainers/samba) d'après la base. Admin seulement. |
 | `scripts/`, `install.sh`, `.github/workflows/` | Installation et publication : `install.sh` (extrait `/dist` de l'image), commande `atoll`, `entrypoint.sh` (UID de l'hôte), workflow de publication sur ghcr.io. |
 | `auth.py` | Compte admin, scrypt, sessions, verrouillage, code d'installation (assistant de première connexion), changement de mot de passe. |
 | `prefs.py` | Réglages modifiables depuis l'interface (corbeille, fuseau, écriture sur le disque) : table SQLite, validation, application à chaud. |

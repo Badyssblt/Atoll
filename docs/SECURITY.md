@@ -63,6 +63,10 @@ et les actions destructives demandent une confirmation.
 - `POST /api/system/power` : administrateur seulement (si la connexion existe), `confirm: true`, mode lecture seule refusé, journalisé avant l'envoi. Atoll ne reçoit aucun droit : il écrit `reboot` ou `poweroff` dans `/run/atoll/power` (dossier 0700 de `APP_UID`). Le service root `atoll-power` de l'hôte ne reconnaît que ces deux mots. Quiconque peut écrire dans ce dossier (l'utilisateur `APP_UID` de l'hôte, et Atoll) peut donc redémarrer ou éteindre le serveur, rien de plus.
 - Santé des disques : le service root `atoll-smart` de l'hôte lance `smartctl --json` (commande fixe, aucun argument venant d'Atoll) et écrit des fichiers lisibles dans `/run/atoll/smart`. Atoll les lit seulement ; un fichier forgé par `APP_UID` ne peut que fausser l'affichage et les alertes.
 
+## Partages réseau (SMB)
+
+Réservés à l'administrateur, refusés en lecture seule, écrits au journal (`netshare-*`). Atoll gère un seul conteneur Samba (`atoll-samba`), jamais privilégié, qu'il recrée à chaque changement. Un dossier doit exister sur le disque de l'hôte vu par Fichiers ; `/etc`, `/var`, `/root`, `/opt`, `/boot`, `/usr`, `/proc`… et les dossiers de secrets (`.ssh`, `.gnupg`…) sont refusés ; dans un partage, secrets, clés et fichiers cachés sont invisibles (`veto files`). Le port 445 n'est publié que sur l'IP Tailscale ; « réseau local » est une case à cocher. Un partage invité est toujours en lecture seule. **Les mots de passe des comptes sont gardés en clair dans la base d'Atoll** (Samba les reçoit dans l'environnement du conteneur à sa création) : jamais renvoyés par l'API ni écrits dans le journal, mais lisibles par quiconque lit la base ou inspecte le conteneur via Docker.
+
 ## Terminal et Claude Code
 
 - Attache seulement aux sessions tmux listées par le serveur tmux de l'hôte. `POST /api/terminal/sessions` ouvre un nouveau shell (`tmux new-session -d -s NOM`, nom limité à `[A-Za-z0-9_-]{1,32}`, jamais de commande libre) ; il refuse si aucun serveur tmux ne tourne sur l'hôte, pour ne jamais lancer de shell *dans le conteneur*. `READ_ONLY=1` : ni création ni saisie.
