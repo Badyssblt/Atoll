@@ -1005,13 +1005,13 @@
            display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .item.sel .label { background: var(--accent); color: #fff; }
   .item.sel:focus-within .pic { background: rgba(0,0,0,.14); }
-  input.rn { width: 100%; min-width: 0; height: 22px; padding: 0 4px; border: 0; border-radius: 4px; background: #fff; color: var(--text); font: inherit; font-size: 12px; text-align: center; outline: 0;
+  input.rn { width: 100%; min-width: 0; height: 22px; padding: 0 4px; border: 0; border-radius: 4px; background: var(--view); color: var(--text); font: inherit; font-size: 12px; text-align: center; outline: 0;
              box-shadow: 0 0 0 2px var(--accent); }
   td.name input.rn { text-align: left; width: 240px; max-width: 100%; }
 
   /* Vue par liste */
   table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
-  th { position: sticky; top: 0; height: 26px; padding: 0; background: #fff; border-bottom: .5px solid var(--frame); box-shadow: inset -.5px 0 0 var(--line);
+  th { position: sticky; top: 0; height: 26px; padding: 0; background: var(--view); border-bottom: .5px solid var(--frame); box-shadow: inset -.5px 0 0 var(--line);
        text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); }
   th button { width: 100%; height: 100%; padding: 0 8px; border: 0; background: transparent; text-align: inherit; font: inherit; color: inherit; cursor: default; }
   th button:hover { color: var(--text); }
@@ -1055,7 +1055,7 @@
   .ups { flex: none; list-style: none; margin: 0; padding: 4px 10px; background: var(--win); border-top: 1px solid var(--line); }
   .ups li { display: flex; align-items: center; gap: 12px; height: 26px; }
   .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .meter { width: 140px; height: 8px; border: 1px solid var(--frame); border-radius: 2px; background: #fff; overflow: hidden; }
+  .meter { width: 140px; height: 8px; border: 1px solid var(--frame); border-radius: 2px; background: var(--view); overflow: hidden; }
   .meter i { display: block; height: 100%; background: var(--accent); }
   .err { color: var(--bad); }
   .drop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent);
@@ -1066,7 +1066,7 @@
   .sbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
   .sbar .btn { height: 24px; } .sbar .mut { color: var(--muted); font-size: 12px; }
   .sm { display: block; font-size: 11px; color: var(--muted); } tr.sel .sm { color: #fff; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: #eceef1; color: var(--text); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: var(--soft); color: var(--text); }
   .pill.ok { background: #dff3e5; color: #17683a; } .pill.warn { background: #fdf0d3; color: #8a5a00; }
   dialog.sharedlg { width: min(360px, calc(100vw - 24px)); } dialog label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
   dialog .field { height: 28px; }

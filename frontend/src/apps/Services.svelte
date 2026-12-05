@@ -167,7 +167,7 @@
   .places small { flex: none; margin-left: 8px; color: var(--muted); }
   .view:focus-visible { outline-offset: -2px; }
   table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
-  thead th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 10px; background: #fff; border-bottom: .5px solid var(--frame);
+  thead th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 10px; background: var(--view); border-bottom: .5px solid var(--frame);
              box-shadow: inset -.5px 0 0 var(--line); text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; }
   th.name { width: auto; } th:nth-child(2) { width: 120px; } th.num { width: 96px; } th.ports { width: 150px; }
   td { height: 44px; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

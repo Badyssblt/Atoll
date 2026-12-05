@@ -14,6 +14,8 @@
   import { shell } from './lib/ui.svelte.js'
   import Window from './components/Window.svelte'
   import AppIcon from './components/AppIcon.svelte'
+  import Widgets from './components/Widgets.svelte'
+  import { theme } from './lib/theme.svelte.js'
   import Notifications from './components/Notifications.svelte'
   import ConfirmDialog from './components/ConfirmDialog.svelte'
   import LoginDialog from './components/LoginDialog.svelte'
@@ -31,6 +33,21 @@
   import Backups from './apps/Backups.svelte'
   import Settings from './apps/Settings.svelte'
   import SetupWizard from './components/SetupWizard.svelte'
+
+  // Raccourcis globaux : Alt+` change de fenêtre, Ctrl+Alt+←/→ de bureau (avec Maj : emporte la fenêtre), Ctrl+Alt+lettre ouvre une app.
+  const GO = { KeyT: 'terminal', KeyC: 'claude', KeyF: 'fichiers', KeyM: 'moniteur', KeyS: 'services' }
+  function shortcuts(e) {
+    if (wm.mobile) return
+    if (e.altKey && !e.ctrlKey && e.code === 'Backquote') { e.preventDefault(); wm.cycle(); return }
+    if (!(e.ctrlKey && e.altKey)) return
+    const step = e.code === 'ArrowRight' ? 1 : e.code === 'ArrowLeft' ? -1 : 0
+    if (step) {
+      e.preventDefault()
+      if (e.shiftKey && wm.focused) wm.sendTo(wm.focused.id, wm.desk + step)
+      else wm.setDesk(wm.desk + step)
+    } else if (GO[e.code]) { e.preventDefault(); wm.activate(GO[e.code]) }
+    else if (e.code === 'KeyD') { e.preventDefault(); wm.toggleDesktop() }
+  }
 
   let ask = $state(null)
   const doConfirm = () => { const { service, action } = ask; ask = null; store.run(service.name, action, true) }
@@ -62,14 +79,18 @@
   {/if}
 {/snippet}
 
+<svelte:window onkeydown={shortcuts} />
+
 <Wallpaper />
 
 {#if !wm.mobile}
   <MenuBar />
+  {#if theme.widgets}<Widgets />{/if}
   <main class="windows" aria-label="Fenêtres">
     {#each wm.windows as win (win.id)}
       <Window {win} title={win.props?.title}>{@render body(win)}</Window>
     {/each}
+    {#if wm.preview}<div class="snap" style:left="{wm.preview.x}px" style:top="{wm.preview.y}px" style:width="{wm.preview.w}px" style:height="{wm.preview.h}px"></div>{/if}
   </main>
   <Dock />
   {#if shell.launchpad}<Launchpad />{/if}
@@ -135,6 +156,8 @@
 <style>
   .windows { position: fixed; inset: 0; pointer-events: none; }
   .windows > :global(*) { pointer-events: auto; }
+  .snap { position: absolute; z-index: 800; border-radius: var(--radius); background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent-line);
+          transition: all .12s; pointer-events: none; }
   .grow { flex: 1; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   .dot.bad { background: var(--bad); }

@@ -183,7 +183,7 @@
   .num { width: 80px; } .inl { display: flex; gap: 8px; align-items: center; color: var(--text); }
   label.chk { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
   .hint { margin: 0; padding: 0; font-size: 12px; color: var(--muted); line-height: 1.45; } p { margin: 0; }
-  code, pre { font-family: ui-monospace, monospace; font-size: 11.5px; } pre { background: #f0f1f4; padding: 8px; border-radius: 6px; overflow: auto; margin: 0; align-self: stretch; }
+  code, pre { font-family: ui-monospace, monospace; font-size: 11.5px; } pre { background: var(--soft); padding: 8px; border-radius: 6px; overflow: auto; margin: 0; align-self: stretch; }
   form { display: flex; flex-direction: column; gap: 8px; align-self: stretch; max-width: 320px; }
   .row { display: flex; gap: 8px; } .err { margin: 0; color: #d1343b; font-size: 12px; }
   dl { display: grid; grid-template-columns: 190px 1fr; gap: 5px 12px; margin: 0; font-size: 12.5px; align-self: stretch; } dt { color: var(--muted); } dd { margin: 0; }

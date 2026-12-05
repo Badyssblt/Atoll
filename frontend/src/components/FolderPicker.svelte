@@ -43,7 +43,7 @@
   .fp { display: flex; flex-direction: column; gap: 8px; }
   .cr { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; font-size: 12px; color: var(--muted); }
   .cr button { border: 0; background: none; padding: 2px 4px; border-radius: 4px; cursor: pointer; color: var(--accent); }
-  ul { list-style: none; margin: 0; padding: 4px; height: 180px; overflow: auto; background: #fff; border-radius: 8px; box-shadow: inset 0 0 0 .5px var(--frame); }
+  ul { list-style: none; margin: 0; padding: 4px; height: 180px; overflow: auto; background: var(--view); border-radius: 8px; box-shadow: inset 0 0 0 .5px var(--frame); }
   li button { width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
   li button:hover { background: var(--accent-soft); }
   .hint { color: var(--muted); padding: 8px; font-size: 12px; }

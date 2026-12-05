@@ -139,7 +139,7 @@
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
   dt { color: var(--muted); } dd { margin: 0; }
   .row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; min-height: 28px; }
-  .meter { display: inline-block; width: 90px; height: 8px; border: 1px solid var(--frame); border-radius: 2px; background: #fff; overflow: hidden; }
+  .meter { display: inline-block; width: 90px; height: 8px; border: 1px solid var(--frame); border-radius: 2px; background: var(--view); overflow: hidden; }
   .meter span { display: block; height: 100%; background: var(--accent); }
   .meter .warn { background: var(--warn); } .meter .hot { background: var(--bad); }
   .quick { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -1,7 +1,8 @@
 <script>
   import Icon from './Icon.svelte'
   import Calendar from './Calendar.svelte'
-  import { APPS, LAUNCHABLE } from '../lib/wm.js'
+  import { APPS, LAUNCHABLE, DESKS } from '../lib/wm.js'
+  import { theme, MODES } from '../lib/theme.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
   import { store } from '../lib/store.svelte.js'
@@ -54,6 +55,11 @@
         <button role="menuitem" onclick={act(() => (shell.center = true))}>État du serveur…</button>
         <button role="menuitem" onclick={act(() => wm.open('store'))}>Centre d'apps…</button>
         <hr>
+        {#each Object.entries(MODES) as [k, label] (k)}
+          <button role="menuitemradio" aria-checked={theme.mode === k} onclick={act(() => theme.set(k))}><span class="check">{theme.mode === k ? '✓' : ''}</span>Apparence : {label}</button>
+        {/each}
+        <button role="menuitemcheckbox" aria-checked={theme.widgets} onclick={act(() => theme.toggleWidgets())}><span class="check">{theme.widgets ? '✓' : ''}</span>Widgets du bureau</button>
+        <hr>
         <button role="menuitem" onclick={act(() => wm.home())}>Tout placer dans le Dock</button>
       </div>
     {/if}
@@ -83,6 +89,11 @@
         <button role="menuitem" disabled={!top} onclick={act(() => wm.minimize(top.id))}>Placer dans le Dock</button>
         <button role="menuitem" disabled={!top} onclick={act(() => wm.toggleMax(top.id))}>{top?.max ? 'Restaurer la taille' : 'Agrandir'}</button>
         <button role="menuitem" disabled={!top} onclick={act(() => wm.close(top.id))}>Fermer la fenêtre</button>
+        <hr>
+        <button role="menuitem" disabled={!top} onclick={act(() => wm.snap(top.id, 'l'))}>Ancrer à gauche</button>
+        <button role="menuitem" disabled={!top} onclick={act(() => wm.snap(top.id, 'r'))}>Ancrer à droite</button>
+        <button role="menuitem" disabled={!top} onclick={act(() => wm.sendTo(top.id, wm.desk + 1))}>Envoyer sur le bureau suivant<kbd>Ctrl Alt Maj →</kbd></button>
+        <button role="menuitem" onclick={act(() => wm.cycle())}>Fenêtre suivante<kbd>Alt `</kbd></button>
         {#if wm.windows.length}
           <hr>
           {#each wm.windows as w (w.id)}
@@ -115,6 +126,12 @@
       <Icon name="shield" size={14} />{asks} demande{asks > 1 ? 's' : ''}
     </button>
   {/if}
+  <span class="desks" role="group" aria-label="Bureaux">
+    {#each Array(DESKS) as _, i (i)}
+      <button class="pip" class:on={wm.desk === i} class:full={wm.windows.some((w) => w.desk === i)} onclick={() => wm.setDesk(i)}
+              aria-label={`Bureau ${i + 1}`} aria-pressed={wm.desk === i} title={`Bureau ${i + 1} (Ctrl Alt ←/→)`}></button>
+    {/each}
+  </span>
   {#if temp != null}<span class="t plain" title="Température la plus chaude">{formatTemp(temp)}</span>{/if}
   <span class="t plain" title={store.live ? 'Docker : données en direct' : 'Docker injoignable'}>
     <span class="dot" class:bad={!store.live}></span>
@@ -188,6 +205,10 @@
   .user.admin { color: #fff; font-weight: 600; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 1.5px rgba(255,255,255,.5); }
   .dot.bad { background: var(--bad); }
+  .desks { display: flex; gap: 5px; align-items: center; padding: 0 8px; }
+  .pip { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.6); }
+  .pip.full { background: rgba(255,255,255,.35); }
+  .pip.on { background: #fff; box-shadow: none; }
   .clock { font-variant-numeric: tabular-nums; }
 
   .catch { position: fixed; inset: 0; z-index: 890; }

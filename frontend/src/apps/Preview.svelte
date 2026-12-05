@@ -44,7 +44,7 @@
 
 <style>
   a.tool { color: inherit; text-decoration: none; }
-  .img { display: flex; background: #e4e6e8; }
+  .img { display: flex; background: var(--soft); }
   img { margin: auto; } img.fit { max-width: 100%; max-height: 100%; object-fit: contain; }
   pre { margin: 0; padding: 10px 12px; font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
 </style>

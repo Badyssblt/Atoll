@@ -1,6 +1,6 @@
 <script>
   import { wm } from '../lib/wm.svelte.js'
-  import { APPS, TITLE_H, MENU_H, DOCK_H } from '../lib/wm.js'
+  import { APPS, TITLE_H, MENU_H, DOCK_H, snapZone, snapRect } from '../lib/wm.js'
 
   let { win, title = '', children } = $props()
   const app = $derived(APPS[win.app])
@@ -39,13 +39,17 @@
       win.x = Math.round(e.clientX - win.w * ratio)
       win.y = MENU_H
     }
+    if (win.snap) { if (mode === 'move') wm.unsnap(win, e.clientX); else win.snap = null }
     drag = { mode, sx: e.clientX, sy: e.clientY, x: win.x, y: win.y, w: win.w, h: win.h }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
   function move(e) {
     if (!drag) return
     const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy
-    if (drag.mode === 'move') wm.setRect(win.id, { x: drag.x + dx, y: drag.y + dy })
+    if (drag.mode === 'move') {
+      wm.setRect(win.id, { x: drag.x + dx, y: drag.y + dy })
+      wm.preview = snapRect(snapZone(e.clientX, e.clientY, wm.vw, wm.vh), wm.vw, wm.vh)
+    }
     else wm.setRect(win.id, {
       w: drag.mode.includes('e') ? drag.w + dx : drag.w,
       h: drag.mode.includes('s') ? drag.h + dy : drag.h,
@@ -53,7 +57,9 @@
   }
   function end(e) {
     if (!drag) return
-    if (drag.mode === 'move' && e.clientY <= MENU_H + 2) { wm.animate(win); win.max = true } // contre la barre de menus : agrandir
+    wm.preview = null
+    const zone = drag.mode === 'move' ? snapZone(e.clientX, e.clientY, wm.vw, wm.vh) : null
+    if (zone) wm.snap(win.id, zone) // contre un bord : moitié, coin : quart, haut : agrandir
     drag = null
     wm.save()
   }
@@ -69,7 +75,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="win" bind:this={el} in:pop|global out:pop|global={{ duration: 160, from: 0.94 }} class:active class:max={win.max} class:min={win.min} class:anim={win.anim} role="dialog" aria-label={label} tabindex="-1"
+<div class="win" bind:this={el} in:pop|global out:pop|global={{ duration: 160, from: 0.94 }} class:active class:max={win.max} class:min={win.min} class:anim={win.anim} class:away={win.desk !== wm.desk && !wm.mobile} role="dialog" aria-label={label} tabindex="-1"
      style:left="{win.x}px" style:top="{win.y}px" style:width="{win.w}px" style:height="{win.h}px" style:z-index={win.z}
      style:--th="{TITLE_H}px" style:--mh="{MENU_H}px" style:--dh="{DOCK_H}px"
      onpointerdown={() => !active && wm.focus(win.id)} onkeydown={keys}>
@@ -105,6 +111,7 @@
   .win { position: absolute; display: flex; flex-direction: column; background: var(--win); border-radius: var(--radius); outline: 0;
          box-shadow: 0 0 0 .5px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.9), 0 10px 30px rgba(0,0,0,.12); }
   .win.active { box-shadow: 0 0 0 .5px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.9), 0 30px 80px rgba(0,0,0,.28), 0 6px 18px rgba(0,0,0,.1); }
+  .win.away { display: none; }
   .win.max { left: 6px !important; top: calc(var(--mh) + 4px) !important; width: calc(100% - 12px) !important;
              height: calc(100% - var(--mh) - var(--dh) - 4px) !important; }
   .win { transition: transform .4s cubic-bezier(.3,.7,.2,1), opacity .3s ease-out, box-shadow .2s, visibility 0s; will-change: transform; }
@@ -123,9 +130,9 @@
   .lights:hover svg, .l:focus-visible svg { opacity: 1; }
   .close { background: #ff5f57; } .min { background: #febc2e; } .zoom { background: #28c840; }
   .win:not(.active) .lights:not(:hover) .l { background: #e3e3e6; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.1); }
-  .label { position: absolute; left: 90px; right: 90px; text-align: center; font-weight: 600; font-size: 13px; color: #1d1d1f;
+  .label { position: absolute; left: 90px; right: 90px; text-align: center; font-weight: 600; font-size: 13px; color: var(--text);
            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-  .win:not(.active) .label { color: #a8a8ad; }
+  .win:not(.active) .label { color: var(--faint); }
   .body { flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 var(--radius) var(--radius); }
   .body.full { border-radius: var(--radius); }
   /* Unifiée : les feux flottent en haut à gauche, dans la barre latérale de l'app (décalée de 8 px du bord). */

@@ -28,7 +28,7 @@ Joignable uniquement par Tailscale.
 - **Design** : façon macOS Tahoe (« Liquid Glass »), accent `#2f7de1`, police Inter. Le verre (variables `--glass-*` d'`app.css`)
   est réservé aux couches qui flottent sur le contenu : barre de menus, Dock, menus, barres latérales, commandes de barre d'outils,
   panneaux, dialogues, notifications ; toujours avec un fond de secours opaque. Le contenu reste opaque. Contrôles en capsule,
-  rayons concentriques (`--radius`, `--radius-panel`, `--radius-card`…). Dégradés : fond d'écran seulement (la barre de menus est une bande en verre flouté).
+  rayons concentriques (`--radius`, `--radius-panel`, `--radius-card`…). Dégradés : fond d'écran seulement (la barre de menus est une bande en verre flouté). Thème clair et sombre : toujours des variables (`--view`, `--soft`, `--text`…), jamais de `#fff` en dur pour un fond.
 - **Langue** : textes d'interface, messages d'erreur, commentaires et docs en français.
 
 ## Commandes utiles (depuis la racine du dépôt)

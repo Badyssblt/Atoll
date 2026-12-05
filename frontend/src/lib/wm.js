@@ -46,6 +46,34 @@ export function place(existing, w, h, vw, vh) {
   return clampRect({ x, y, w, h }, vw, vh)
 }
 
+export const DESKS = 4 // bureaux virtuels
+
+/** Zone d'ancrage sous le pointeur pendant qu'on déplace une fenêtre : contre un bord ou un coin (null ailleurs). */
+export function snapZone(x, y, vw, vh, edge = 6) {
+  const l = x <= edge, r = x >= vw - edge, t = y <= MENU_H + 2, b = y >= vh - edge
+  if (t && l) return 'tl'
+  if (t && r) return 'tr'
+  if (b && l) return 'bl'
+  if (b && r) return 'br'
+  if (l) return 'l'
+  if (r) return 'r'
+  return t ? 'max' : null
+}
+
+/** Rectangle d'une zone d'ancrage : moitié ou quart de l'espace libre (entre la barre de menus et le Dock). */
+export function snapRect(zone, vw, vh) {
+  const gap = 6, top = MENU_H + 4, h = vh - DOCK_H - top
+  const w = Math.floor((vw - gap * 3) / 2), hh = Math.floor((h - gap) / 2)
+  const left = gap, right = gap * 2 + w
+  const rects = {
+    l: { x: left, y: top, w, h }, r: { x: right, y: top, w, h },
+    tl: { x: left, y: top, w, h: hh }, tr: { x: right, y: top, w, h: hh },
+    bl: { x: left, y: top + hh + gap, w, h: hh }, br: { x: right, y: top + hh + gap, w, h: hh },
+    max: { x: gap, y: top, w: vw - gap * 2, h },
+  }
+  return rects[zone] ?? null
+}
+
 /** Fenêtre au premier plan : la plus haute qui n'est pas réduite. */
 export function topWindow(windows) {
   let top = null

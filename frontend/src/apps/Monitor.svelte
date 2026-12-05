@@ -129,7 +129,7 @@
   .muted { color: var(--muted); }
   td:nth-child(2) { white-space: nowrap; }
   .meter { display: inline-block; vertical-align: middle; width: calc(100% - 52px); max-width: 220px; height: 8px; border: 1px solid var(--frame);
-           border-radius: 2px; background: #fff; overflow: hidden; }
+           border-radius: 2px; background: var(--view); overflow: hidden; }
   .meter span { display: block; height: 100%; background: var(--accent); }
   .meter .warn { background: var(--warn); } .meter .hot { background: var(--bad); }
   .pct { display: inline-block; width: 44px; text-align: right; font-variant-numeric: tabular-nums; }

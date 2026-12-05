@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { clampRect, filterApps, place, topWindow, MENU_H, MIN_W, DOCK_H } from './wm.js'
+import { clampRect, filterApps, place, topWindow, snapZone, snapRect, MENU_H, MIN_W, DOCK_H } from './wm.js'
+
+describe('ancrage', () => {
+  it('reconnaît les bords et les coins, rien au milieu', () => {
+    expect(snapZone(2, 300, 1280, 800)).toBe('l')
+    expect(snapZone(1279, 300, 1280, 800)).toBe('r')
+    expect(snapZone(600, 10, 1280, 800)).toBe('max')
+    expect(snapZone(1, 10, 1280, 800)).toBe('tl')
+    expect(snapZone(1279, 799, 1280, 800)).toBe('br')
+    expect(snapZone(600, 400, 1280, 800)).toBeNull()
+  })
+  it('deux moitiés côte à côte sans se recouvrir, dans l\'espace libre', () => {
+    const l = snapRect('l', 1280, 800), r = snapRect('r', 1280, 800)
+    expect(l.x + l.w).toBeLessThan(r.x)
+    expect(r.x + r.w).toBeLessThanOrEqual(1280)
+    expect(l.y).toBeGreaterThanOrEqual(MENU_H)
+    expect(l.y + l.h).toBeLessThanOrEqual(800 - DOCK_H)
+    const tl = snapRect('tl', 1280, 800), bl = snapRect('bl', 1280, 800)
+    expect(tl.y + tl.h).toBeLessThan(bl.y)
+    expect(snapRect('milieu', 1280, 800)).toBeNull()
+  })
+})
 
 describe('clampRect', () => {
   it('garde la barre de titre sous la barre de menus et une taille minimale', () => {

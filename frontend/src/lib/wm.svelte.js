@@ -1,10 +1,13 @@
-import { APPS, LAUNCHABLE, clampRect, place, topWindow } from './wm.js'
+import { APPS, LAUNCHABLE, DESKS, clampRect, place, snapRect, topWindow } from './wm.js'
 
 const KEY = 'homelab.windows.v1'
 const PINS = 'homelab.pinned.v1'
+const DESK = 'homelab.desk.v1'
 
 class WindowManager {
-  windows = $state([]) // { id, app, props, x, y, w, h, z, min, max }
+  windows = $state([]) // { id, app, props, x, y, w, h, z, min, max, desk, snap, restore }
+  desk = $state(0)     // bureau virtuel affiché
+  preview = $state(null) // rectangle d'ancrage montré pendant un glissement
   vw = $state(innerWidth)
   vh = $state(innerHeight)
   pinned = $state(LAUNCHABLE)
@@ -14,9 +17,10 @@ class WindowManager {
   constructor() {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) ?? '[]')
-      this.windows = saved.filter((w) => APPS[w.app]).map((w) => ({ ...w, ...clampRect(w, this.vw, this.vh) }))
+      this.windows = saved.filter((w) => APPS[w.app]).map((w) => ({ ...w, desk: w.desk ?? 0, ...clampRect(w, this.vw, this.vh) }))
       this.#z = Math.max(1, ...this.windows.map((w) => w.z)) + 1
     } catch { this.windows = [] }
+    this.desk = Math.min(DESKS - 1, Math.max(0, Number(localStorage.getItem(DESK)) || 0))
     try {
       const p = JSON.parse(localStorage.getItem(PINS) ?? 'null')
       if (Array.isArray(p)) this.pinned = p.filter((k) => LAUNCHABLE.includes(k))
@@ -29,7 +33,8 @@ class WindowManager {
     if (APPS[deep] && !APPS[deep].hidden) this.open(deep)
   }
 
-  get focused() { return topWindow(this.windows) }
+  get here() { return this.mobile ? this.windows : this.windows.filter((w) => w.desk === this.desk) }
+  get focused() { return topWindow(this.here) }
   get mobile() { return this.vw < 768 }
   get(id) { return this.windows.find((w) => w.id === id) }
 
@@ -47,13 +52,14 @@ class WindowManager {
     }
     const a = APPS[app]
     const rect = place(this.windows, a.w, a.h, this.vw, this.vh)
-    this.windows.push({ id, app, props, ...rect, z: this.#z++, min: false, max: false })
+    this.windows.push({ id, app, props, ...rect, z: this.#z++, min: false, max: false, desk: this.desk })
     this.save()
   }
 
   focus(id) {
     const win = this.get(id)
     if (!win) return
+    if (win.desk !== this.desk) this.setDesk(win.desk) // la fenêtre est sur un autre bureau : on y va
     if (win.z !== this.#z - 1) win.z = this.#z++
     win.min = false
     this.save()
@@ -89,6 +95,50 @@ class WindowManager {
   activate(app) {
     if (this.get(app)) this.focus(app)
     else this.open(app)
+  }
+
+  setDesk(n) {
+    this.desk = ((n % DESKS) + DESKS) % DESKS
+    localStorage.setItem(DESK, String(this.desk))
+  }
+
+  /** Envoie une fenêtre sur un autre bureau (et la suit). */
+  sendTo(id, n) {
+    const win = this.get(id)
+    if (!win) return
+    win.desk = ((n % DESKS) + DESKS) % DESKS
+    this.save()
+    this.focus(id)
+  }
+
+  /** Alt+` : passe à la fenêtre la plus en retrait du bureau (appuis répétés = on les parcourt toutes). */
+  cycle() {
+    const list = [...this.here].sort((a, b) => a.z - b.z)
+    if (list.length > 1) this.focus(list[0].id)
+  }
+
+  /** Ancre une fenêtre sur une moitié, un quart ou tout l'écran ; sa taille d'avant est gardée pour la décrocher. */
+  snap(id, zone) {
+    const win = this.get(id)
+    if (!win) return
+    this.animate(win)
+    if (zone === 'max') { win.max = true; return }
+    const rect = snapRect(zone, this.vw, this.vh)
+    if (!rect) return
+    if (!win.snap) win.restore = { x: win.x, y: win.y, w: win.w, h: win.h }
+    win.snap = zone
+    Object.assign(win, rect)
+    this.save()
+  }
+
+  /** Décroche une fenêtre ancrée : retrouve sa taille d'avant, centrée sous le pointeur. */
+  unsnap(win, pointerX) {
+    const r = win.restore
+    win.snap = null
+    if (!r) return
+    win.w = r.w
+    win.h = r.h
+    win.x = Math.round(pointerX - r.w / 2)
   }
 
   togglePin(app) {
