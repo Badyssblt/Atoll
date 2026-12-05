@@ -171,8 +171,10 @@
 <style>
   /* Tahoe : barre de menus sans fond, posée sur le fond d'écran ; texte clair avec une ombre légère pour rester lisible. */
   .bar { position: fixed; z-index: 900; top: 0; left: 0; right: 0; height: 26px; display: flex; align-items: center; gap: 0; padding: 0 10px;
-         background: linear-gradient(rgba(0,0,0,.22), rgba(0,0,0,0)); color: #fff; font-size: 13px; user-select: none;
-         text-shadow: 0 .5px 2px rgba(0,0,0,.35); }
+         background: rgba(28, 44, 78, .55); color: #fff; font-size: 13px; user-select: none;
+         box-shadow: inset 0 -.5px 0 rgba(255,255,255,.18); text-shadow: 0 .5px 2px rgba(0,0,0,.3); }
+  /* Barre de menus en verre dépoli comme celle de macOS : le fond d'écran transparaît, flouté (fond opaque de secours sinon). */
+  @supports (backdrop-filter: blur(1px)) { .bar { background: rgba(255,255,255,.14); backdrop-filter: blur(30px) saturate(1.8); } }
   .m { position: relative; }
   .t { height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent;
        white-space: nowrap; cursor: default; transition: background .12s; }

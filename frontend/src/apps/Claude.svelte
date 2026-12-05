@@ -22,6 +22,7 @@
   let newCwd = $state('')
   let newText = $state('')
   let creating = $state(false)
+  let otherDir = $state(false)   // dossier saisi à la main plutôt que choisi parmi les récents
   let note = $state('')
   let feed = $state()
   let es
@@ -121,6 +122,7 @@
       if (agentOn) await agentPost(`${selected}/send`, { text: msg })
       else await post('send', { text: msg })
       text = ''
+      if (agentOn) pending = msg
     } catch (e) { note = e.message } finally { sending = false }
   }
 
@@ -147,6 +149,7 @@
   function watchLive(id) {
     ls?.close()
     live = null
+    pending = ''
     ls = new EventSource(`/api/agent/sessions/${id}/live`)
     ls.onmessage = (e) => { live = JSON.parse(e.data); scroll() }
   }
@@ -171,7 +174,8 @@
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.detail || 'Impossible de démarrer la conversation.')
-      const first = { id: d.id, title: newText.trim().slice(0, 60), cwd: newCwd.trim() }
+      const sent = newText.trim()
+      const first = { id: d.id, title: sent.slice(0, 60), cwd: newCwd.trim() }
       newOpen = false
       newText = ''
       events = []; start = 0; panes = null
@@ -179,6 +183,7 @@
       selected = d.id
       meta = first
       watchLive(d.id)
+      pending = sent
       for (let i = 0; i < 30 && selected === d.id; i++) {
         await new Promise((ok) => setTimeout(ok, 1500))
         await refresh()
@@ -197,19 +202,28 @@
   }
 
   // Entrée envoie ; Maj+Entrée (natif) et Ctrl+Entrée font un retour à la ligne. Pas d'envoi pendant une saisie par IME.
-  function onKey(e) {
+  function onKey(e, submit = send) {
     if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return
     e.preventDefault()
     if (e.ctrlKey || e.metaKey) {
       const t = e.currentTarget
       const { selectionStart: a, selectionEnd: b } = t
-      text = text.slice(0, a) + '\n' + text.slice(b)
-      requestAnimationFrame(() => { t.selectionStart = t.selectionEnd = a + 1 })
-    } else send()
+      t.setRangeText('\n', a, b, 'end')
+      t.dispatchEvent(new Event('input'))
+    } else submit()
+  }
+
+  function compose() {
+    close()
+    newOpen = true
+    otherDir = !cwds.length
   }
 
   const groups = $derived(groupSessions(info?.sessions ?? [], { by, query }))
   const blocks = $derived(groupEvents(events))
+  // Message envoyé, affiché tout de suite : le transcript ne le contient qu'une fois écrit par Claude.
+  let pending = $state('')
+  $effect(() => { if (pending && blocks.findLast((b) => b.type === 'user')?.text?.trim() === pending) pending = '' })
   const sum = $derived(summarize(events))
   const sendable = $derived(panes?.sendable ?? false)
   const agentOn = $derived(!!agent?.available && !info?.read_only)
@@ -217,6 +231,8 @@
   const cwds = $derived([...new Set((info?.sessions ?? []).map((x) => x.cwd).filter(Boolean))])
   const busy = $derived(live?.status === 'running' || live?.status === 'waiting')
   const asks = $derived(permissions.pending.filter((q) => q.session_id === selected))
+  $effect(() => { if (!newCwd && cwds.length) newCwd = cwds[0] })
+  const STATUS = { running: 'Claude travaille', waiting: 'En attente de ton accord', stopped: 'Arrêtée', idle: 'Prête' }
   const whyNot = $derived(
     info?.read_only ? 'Mode lecture seule'
       : !panes ? 'Recherche du terminal…'
@@ -232,130 +248,130 @@
     <p class="hint">Application désactivée. Monte <code>~/.claude</code> de l'hôte en lecture seule dans le conteneur et définis <code>CLAUDE_HOME</code> (voir le README).</p>
   {:else if info}
     <div class="split" class:detail={selected || newOpen}>
-      <nav class="list" aria-label="Sessions">
-        {#if agentOn}<button class="newconv" onclick={() => { newOpen = true; selected = null; ls?.close(); es?.close() }}>+ Nouvelle conversation</button>{/if}
+      <nav class="list" aria-label="Conversations">
         <div class="find">
-          <input class="field" type="search" bind:value={query} placeholder="Chercher une session" aria-label="Chercher une session" />
-          <div class="seg" role="group" aria-label="Regrouper">
-            <button class:on={by === 'date'} aria-pressed={by === 'date'} onclick={() => setBy('date')}>Date</button>
-            <button class:on={by === 'project'} aria-pressed={by === 'project'} onclick={() => setBy('project')}>Dossier</button>
-          </div>
+          <input class="field" type="search" bind:value={query} placeholder="Rechercher" aria-label="Rechercher une conversation" />
+          {#if agentOn}
+            <button class="compose" onclick={compose} title="Nouvelle conversation" aria-label="Nouvelle conversation">
+              <svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="M9 3.5H5.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="m8.5 11.5.4-2.3 6.4-6.4a1.3 1.3 0 0 1 1.9 1.9l-6.4 6.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            </button>
+          {/if}
+        </div>
+        <div class="seg" role="group" aria-label="Regrouper">
+          <button class:on={by === 'date'} aria-pressed={by === 'date'} onclick={() => setBy('date')}>Par date</button>
+          <button class:on={by === 'project'} aria-pressed={by === 'project'} onclick={() => setBy('project')}>Par dossier</button>
         </div>
         {#each groups as g (g.label)}
           <h3>{g.label}</h3>
           {#each g.items as s (s.id)}
             <button class="item" class:on={s.id === selected} onclick={() => open(s)} aria-current={s.id === selected ? 'true' : undefined}>
-              <span class="row1">
-                {#if s.active}<span class="live" title="Active ces 10 dernières minutes" aria-label="Active"></span>{/if}
-                <b>{s.title}</b><time>{ago(s.last_activity)}</time>
-              </span>
-              <span class="row2">
-                {#if by === 'date'}<span>{baseName(s.cwd)}</span>{/if}
-                {#if s.branch}<span class="br">{s.branch}</span>{/if}
-              </span>
+              <b>{#if s.active}<span class="live" title="Active ces 10 dernières minutes" aria-label="Active"></span>{/if}{s.title}</b>
+              <small>{#if by === 'date'}{baseName(s.cwd)} · {/if}{ago(s.last_activity)}{#if s.branch} · {s.branch}{/if}</small>
             </button>
           {/each}
         {:else}
-          <p class="hint">{query ? 'Aucune session ne correspond.' : 'Aucune session ces 14 derniers jours.'}</p>
+          <p class="hint">{query ? 'Aucune conversation ne correspond.' : 'Aucune conversation ces 14 derniers jours.'}</p>
         {/each}
       </nav>
 
-      {#if newOpen}
-        <section class="conv" aria-label="Nouvelle conversation">
-          <div class="toolbar" data-drag>
-            <button class="tool back" onclick={() => (newOpen = false)} aria-label="Retour aux sessions">
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
-            <span class="where"><b>Nouvelle conversation</b><small>Claude Code tourne sur le serveur, dans le dossier choisi</small></span>
-          </div>
-          <form class="newform" onsubmit={(ev) => { ev.preventDefault(); createConv() }}>
-            <label><span>Dossier du projet (sur le serveur)</span>
-              <input class="field" list="cwds" bind:value={newCwd} placeholder="/home/toi/mon-projet" required>
-              <datalist id="cwds">{#each cwds as c}<option value={c}></option>{/each}</datalist></label>
-            <label><span>Premier message</span>
-              <textarea class="field" rows="5" bind:value={newText} placeholder="Que veux-tu faire ?" required></textarea></label>
-            {#if note}<p class="note" role="alert">{note}</p>{/if}
-            <div class="actions"><button class="btn primary" disabled={creating || !newCwd.trim() || !newText.trim()}>{creating ? 'Démarrage…' : 'Démarrer'}</button></div>
-          </form>
-        </section>
-      {:else if selected && meta}
+      {#if selected && meta}
         <section class="conv" aria-label="Conversation">
           <div class="toolbar" data-drag>
-            <button class="tool back" onclick={close} aria-label="Retour aux sessions">
+            <button class="tool back" onclick={close} aria-label="Retour aux conversations">
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
-            <span class="where"><b>{meta.title}</b><small>{meta.cwd}{meta.branch ? ` sur ${meta.branch}` : ''}</small></span>
+            <span class="where"><b>{meta.title}</b><small>{meta.cwd}{meta.branch ? ` · ${meta.branch}` : ''}</small></span>
+            {#if live && agentOn}<span class="status {live.status}"><i></i>{STATUS[live.status] ?? ''}</span>{/if}
           </div>
 
           <div class="feed view" bind:this={feed} role="log" aria-live="off">
-            {#if start > 0}
-              <button class="older" onclick={loadOlder} disabled={loadingOlder}>
-                {loadingOlder ? 'Chargement…' : `Afficher les messages précédents (${start} de plus)`}
-              </button>
-            {/if}
-            {#each blocks as b (b.id)}
-              {#if b.type === 'user'}
-                <div class="msg user"><p>{b.text}</p></div>
-              {:else if b.type === 'image'}
-                <a class="shot" href={`/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}`} target="_blank" rel="noopener">
-                  <img src={`/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}`} alt="Image envoyée dans la conversation" loading="lazy" />
-                </a>
-              {:else if b.type === 'assistant'}
-                <div class="msg claude"><div class="md">{@html renderMarkdown(b.text)}</div></div>
+            <div class="column">
+              {#if start > 0}
+                <button class="older" onclick={loadOlder} disabled={loadingOlder}>
+                  {loadingOlder ? 'Chargement…' : `Messages précédents (${start})`}
+                </button>
+              {/if}
+              {#each blocks as b (b.id)}
+                {#if b.type === 'user'}
+                  <div class="msg user"><p>{b.text}</p></div>
+                {:else if b.type === 'image'}
+                  <a class="shot" href={`/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}`} target="_blank" rel="noopener">
+                    <img src={`/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}`} alt="Envoyée dans la conversation" loading="lazy" />
+                  </a>
+                {:else if b.type === 'assistant'}
+                  <div class="msg claude md">{@html renderMarkdown(b.text)}</div>
+                {:else}
+                  <details class="tools" class:fail={b.failures.length}>
+                    <summary><span>{toolsSummary(b.items)}</span>{#if b.failures.length}<em>{b.failures.length} échec{b.failures.length > 1 ? 's' : ''}</em>{/if}</summary>
+                    <div class="ops">
+                      {#each b.items as e (e.id)}
+                        <div class="op {e.category}" class:test={e.test}><span>{TOOL_LABELS[e.category] ?? e.tool}</span><code>{e.target || e.tool}</code></div>
+                      {/each}
+                      {#each b.failures as f (f.id)}
+                        <div class="op fail"><span>Échec</span><code>{f.text || f.tool}</code></div>
+                      {/each}
+                    </div>
+                  </details>
+                {/if}
               {:else}
-                <details class="tools" class:fail={b.failures.length}>
-                  <summary><span>{toolsSummary(b.items)}</span>{#if b.failures.length}<em>{b.failures.length} échec{b.failures.length > 1 ? 's' : ''}</em>{/if}</summary>
-                  {#each b.items as e (e.id)}
-                    <div class="op {e.category}" class:test={e.test}><span>{TOOL_LABELS[e.category] ?? e.tool}</span><code>{e.target || e.tool}</code></div>
-                  {/each}
-                  {#each b.failures as f (f.id)}
-                    <div class="op fail"><span>Échec</span><code>{f.text || f.tool}</code></div>
-                  {/each}
-                </details>
-              {/if}
-            {:else}
-              <p class="hint">Aucun message pour l'instant.</p>
-            {/each}
-            {#if live}
-              {#each live.blocks as b, i (i)}
-                {#if b.type === 'text'}<div class="msg claude streaming"><div class="md">{@html renderMarkdown(b.text)}</div></div>
-                {:else if b.type === 'thinking'}<p class="think">Réflexion… <span>{b.text.slice(-240)}</span></p>
-                {:else if b.type === 'tool_use'}<div class="op live"><span>{b.name}</span><code>{b.target}</code></div>{/if}
+                {#if !live?.blocks.length && !pending}<p class="hint">Aucun message pour l'instant.</p>{/if}
               {/each}
-              {#if live.agents.length}
-                <div class="agents" aria-label="Sous-agents">
-                  {#each live.agents as a (a.id)}
-                    <div class="agent {a.status}"><b>{a.title}</b>
-                      <small>{a.kind || 'sous-agent'} · {a.status === 'running' ? `${a.steps} étape${a.steps > 1 ? 's' : ''}` : a.status === 'done' ? 'terminé' : 'échec'}</small>
-                      {#if a.status === 'running' && a.last}<code>{a.last}</code>{/if}</div>
-                  {/each}
-                </div>
+              {#if pending}<div class="msg user"><p>{pending}</p></div>{/if}
+
+              {#if live}
+                {#each live.blocks as b, i (i)}
+                  {#if b.type === 'text'}<div class="msg claude md streaming">{@html renderMarkdown(b.text)}</div>
+                  {:else if b.type === 'thinking'}<p class="think"><span>Réflexion</span>{b.text.slice(-280)}</p>
+                  {:else if b.type === 'tool_use'}<div class="op running"><span class="spin" aria-hidden="true"></span><span>{b.name}</span><code>{b.target}</code></div>{/if}
+                {/each}
+                {#each live.agents as a (a.id)}
+                  <div class="agent {a.status}">
+                    <span class="ic" aria-hidden="true">{#if a.status === 'running'}<span class="spin"></span>{:else if a.status === 'done'}✓{:else}✕{/if}</span>
+                    <div>
+                      <b>{a.title}</b>{#if a.kind}<em>{a.kind}</em>{/if}
+                      <small>{a.status === 'running' ? `Sous-agent · ${a.steps} étape${a.steps > 1 ? 's' : ''}` : a.status === 'done' ? `Sous-agent terminé · ${a.steps} étape${a.steps > 1 ? 's' : ''}` : 'Sous-agent en échec'}</small>
+                      {#if a.status === 'running' && a.last}<code>{a.last}</code>{/if}
+                    </div>
+                  </div>
+                {/each}
+                {#each asks as q (q.id)}
+                  <div class="ask" role="alertdialog" aria-label="Demande d'autorisation">
+                    <p><b>Claude veut utiliser {q.tool}</b></p>
+                    {#if q.target}<code>{q.target}</code>{/if}
+                    {#if q.detail}<small>{q.detail}</small>{/if}
+                    <div class="row">
+                      <button class="btn" disabled={permissions.busy[q.id]} onclick={() => permissions.decide(q.id, 'deny')}>Refuser</button>
+                      <button class="btn primary" disabled={permissions.busy[q.id]} onclick={() => permissions.decide(q.id, 'allow')}>Autoriser</button>
+                    </div>
+                  </div>
+                {/each}
+                {#if live.status === 'running' && !live.blocks.length && !live.agents.some((a) => a.status === 'running')}
+                  <p class="working" aria-label="Claude travaille"><i></i><i></i><i></i></p>
+                {/if}
+                {#if live.error}<p class="note bad" role="alert">{live.error}</p>{/if}
               {/if}
-              {#each asks as q (q.id)}
-                <div class="ask"><b>Claude demande l'autorisation</b><code>{q.tool}{q.target ? ` : ${q.target}` : ''}</code>
-                  {#if q.detail}<small>{q.detail}</small>{/if}
-                  <span><button class="btn primary" disabled={permissions.busy[q.id]} onclick={() => permissions.decide(q.id, 'allow')}>Autoriser</button>
-                    <button class="btn" disabled={permissions.busy[q.id]} onclick={() => permissions.decide(q.id, 'deny')}>Refuser</button></span></div>
-              {/each}
-              {#if live.status === 'running' && !live.blocks.length}<p class="working"><span class="spin" aria-hidden="true"></span>Claude travaille…</p>{/if}
-              {#if live.error}<p class="note" role="alert">{live.error}</p>{/if}
-            {/if}
+            </div>
           </div>
 
           <form class="composer" onsubmit={(ev) => { ev.preventDefault(); send() }}>
-            <textarea class="field" bind:value={text} onkeydown={onKey} rows="2" disabled={!canType} aria-label="Message pour Claude"
+            <textarea bind:value={text} onkeydown={(e) => onKey(e)} rows="1" disabled={!canType} aria-label="Message pour Claude"
                       placeholder={canType ? 'Répondre à Claude…' : whyNot}></textarea>
             <div class="bar">
-              <button type="button" class="chip" onclick={nextMode} disabled={!sendable}
-                      title={sendable ? 'Passe au mode suivant (Maj+Tab dans Claude Code)' : whyNot}>
-                <span class="dot {TONE[modeTone(meta.mode)]}"></span>{meta.mode_label ?? 'Mode inconnu'}
-              </button>
-              <span class="spacer">{sendable ? 'Entrée pour envoyer · Ctrl+Entrée pour un retour à la ligne' : ''}</span>
-              {#if panes?.startable && !agentOn}
-                <button type="button" class="chip" onclick={launchClaude} disabled={starting}>{starting ? 'Démarrage…' : 'Lancer Claude Code'}</button>
+              {#if !agentOn}
+                <button type="button" class="chip" onclick={nextMode} disabled={!sendable} title={sendable ? 'Passe au mode suivant (Maj+Tab dans Claude Code)' : whyNot}>
+                  <span class="dot {TONE[modeTone(meta.mode)]}"></span>{meta.mode_label ?? 'Mode inconnu'}
+                </button>
+                {#if panes?.startable}
+                  <button type="button" class="chip" onclick={launchClaude} disabled={starting}>{starting ? 'Démarrage…' : 'Lancer Claude Code'}</button>
+                {/if}
               {/if}
-              {#if busy}<button type="button" class="chip" onclick={interrupt}>Interrompre</button>{/if}
-              <button class="send" disabled={!canType || sending || !text.trim()} aria-label="Envoyer">
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </button>
+              <span class="spacer"></span>
+              {#if busy}
+                <button type="button" class="send stop" onclick={interrupt} aria-label="Interrompre" title="Interrompre"><i></i></button>
+              {:else}
+                <button class="send" disabled={!canType || sending || !text.trim()} aria-label="Envoyer">
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+              {/if}
             </div>
           </form>
           {#if note}<p class="note" role="status">{note}</p>{/if}
@@ -369,101 +385,175 @@
             </span>
           </footer>
         </section>
+      {:else if agentOn}
+        <section class="conv home" aria-label="Nouvelle conversation">
+          <div class="toolbar" data-drag>
+            <button class="tool back" onclick={() => (newOpen = false)} aria-label="Retour aux conversations">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+          </div>
+          <div class="hello">
+            <span class="glyph" aria-hidden="true">✻</span>
+            <h2>Que veux-tu faire ?</h2>
+            <p>Claude Code travaille sur le serveur, dans le dossier choisi. Il te demandera avant de modifier un fichier ou de lancer une commande.</p>
+            <form class="composer big" onsubmit={(ev) => { ev.preventDefault(); createConv() }}>
+              <!-- svelte-ignore a11y_autofocus -->
+              <textarea bind:value={newText} onkeydown={(e) => onKey(e, createConv)} rows="3" autofocus aria-label="Premier message" placeholder="Décris la tâche…"></textarea>
+              <div class="bar">
+                <label class="folder" title="Dossier du projet sur le serveur">
+                  <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.6 1.6h5.8a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H2.5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+                  {#if otherDir || !cwds.length}
+                    <input bind:value={newCwd} placeholder="/home/toi/projet" aria-label="Dossier du projet" spellcheck="false">
+                  {:else}
+                    <select bind:value={newCwd} onchange={(e) => { if (e.currentTarget.value === '') { otherDir = true; newCwd = '' } }} aria-label="Dossier du projet">
+                      {#each cwds as c}<option value={c}>{baseName(c)}</option>{/each}
+                      <option value="">Autre dossier…</option>
+                    </select>
+                  {/if}
+                </label>
+                <span class="spacer">{newCwd}</span>
+                <button class="send" disabled={creating || !newCwd.trim() || !newText.trim()} aria-label="Démarrer la conversation">
+                  {#if creating}<span class="spin light"></span>{:else}<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>{/if}
+                </button>
+              </div>
+            </form>
+            {#if note}<p class="note bad" role="alert">{note}</p>{/if}
+          </div>
+        </section>
       {:else}
-        <p class="hint pick">Choisis une session à gauche pour suivre sa conversation.</p>
+        <p class="hint pick">Choisis une conversation à gauche.{#if agent && !agent.available}<br><small>Pour en démarrer depuis l'app, installe le service atoll-claude (relance la commande d'installation).</small>{/if}</p>
       {/if}
     </div>
   {:else}
-    <p class="hint">Lecture des sessions…</p>
+    <p class="hint">Lecture des conversations…</p>
   {/if}
 </div>
 
 <style>
   .split { flex: 1; min-height: 0; display: flex; }
-  .list { width: 290px; flex: none; overflow-y: auto; padding: 48px 6px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); }
-  .find { display: flex; flex-direction: column; gap: 6px; padding: 0 2px 4px; }
-  .find .field { width: 100%; }
-  .seg { display: flex; padding: 2px; border-radius: 999px; background: rgba(0,0,0,.06); }
-  .seg button { flex: 1; height: 22px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; }
+  .list { width: 270px; flex: none; overflow-y: auto; padding: 48px 8px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); }
+  .find { display: flex; gap: 6px; align-items: center; }
+  .find .field { flex: 1; min-width: 0; }
+  .compose { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%;
+             background: transparent; color: var(--text); }
+  .compose:hover { background: rgba(0,0,0,.07); }
+  .seg { display: flex; margin: 8px 0 2px; padding: 2px; border-radius: 999px; background: rgba(0,0,0,.06); }
+  .seg button { flex: 1; height: 22px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 11.5px; }
   .seg button.on { background: var(--win); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
-  h3 { margin: 12px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
-  .item { width: 100%; display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; margin-bottom: 1px; border: 1px solid transparent;
-          border-radius: 8px; background: transparent; text-align: left; cursor: default; }
+  h3 { margin: 14px 8px 4px; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .item { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: default; }
   .item:hover { background: rgba(0,0,0,.05); }
-  .item.on { background: rgba(0,0,0,.1); }
-  .row1 { display: flex; gap: 6px; align-items: center; }
-  .row1 b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-  .live { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #2fa84f); }
-  time, .br { color: var(--muted); font-size: 11.5px; flex: none; }
-  .row2 { display: flex; gap: 8px; font-size: 11.5px; color: var(--muted); min-width: 0; }
-  .row2 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item.on { background: var(--accent); color: #fff; } .item.on small { color: rgba(255,255,255,.8); }
+  .item b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .live { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--ok); vertical-align: 1px; }
+
   .conv { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .conv .toolbar { padding-top: 0; gap: 10px; }
+  .conv .toolbar { padding-top: 0; gap: 10px; min-height: 44px; }
   .back { display: none; }
   .where { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
   .where b, .where small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .where small { color: var(--muted); font-size: 12px; }
-  .feed { padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
-  .older { align-self: center; height: 26px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(0,0,0,.06); color: var(--muted); font-size: 12px; }
-  .older:hover:not(:disabled) { background: rgba(0,0,0,.1); }
-  .msg { max-width: min(74ch, 100%); }
-  .msg.user { align-self: flex-end; background: var(--accent-soft, rgba(47,125,225,.12)); border-radius: 16px 16px 4px 16px; padding: 8px 13px; }
+  .where small { color: var(--muted); font-size: 11.5px; }
+  .status { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: rgba(0,0,0,.05); font-size: 12px; color: var(--muted); }
+  .status i { width: 7px; height: 7px; border-radius: 50%; background: #b8b8bf; }
+  .status.running i { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; } .status.waiting i { background: var(--warn); }
+  .status.running, .status.waiting { color: var(--text); }
+
+  .feed { flex: 1; padding: 20px 24px 12px; }
+  .column { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .older { align-self: center; height: 26px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(0,0,0,.05); color: var(--muted); font-size: 12px; }
+  .older:hover:not(:disabled) { background: rgba(0,0,0,.09); }
+  .msg.user { align-self: flex-end; max-width: 80%; background: #eef0f4; border-radius: 20px; padding: 9px 15px; }
   .msg.user p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
-  .shot { align-self: flex-end; max-width: min(360px, 100%); border-radius: 12px; overflow: hidden; box-shadow: var(--glass-rim); line-height: 0; }
+  .shot { align-self: flex-end; max-width: min(360px, 100%); border-radius: 14px; overflow: hidden; line-height: 0; box-shadow: 0 0 0 .5px rgba(0,0,0,.12); }
   .shot img { display: block; max-width: 100%; max-height: 300px; object-fit: contain; background: rgba(0,0,0,.04); }
-  .md { line-height: 1.55; overflow-wrap: anywhere; }
-  .md :global(p) { margin: 0 0 8px; } .md :global(p:last-child) { margin-bottom: 0; }
-  .md :global(p.h) { font-weight: 600; margin-top: 10px; }
-  .md :global(ul), .md :global(ol) { margin: 0 0 8px; padding-left: 22px; }
-  .md :global(code) { font-family: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 12px; background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 5px; }
-  .md :global(pre) { margin: 4px 0 8px; padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,.06); overflow-x: auto; }
+  .md { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+  .md :global(p) { margin: 0 0 10px; } .md :global(p:last-child) { margin-bottom: 0; }
+  .md :global(p.h) { font-weight: 600; margin-top: 12px; }
+  .md :global(ul), .md :global(ol) { margin: 0 0 10px; padding-left: 22px; }
+  .md :global(code) { font-family: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 12.5px; background: rgba(0,0,0,.055); padding: 1px 5px; border-radius: 5px; }
+  .md :global(pre) { margin: 4px 0 10px; padding: 12px 14px; border-radius: 12px; background: #f5f5f7; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.08); overflow-x: auto; }
   .md :global(pre code) { background: none; padding: 0; white-space: pre; }
-  .tools { align-self: flex-start; max-width: 100%; border-radius: 10px; background: rgba(0,0,0,.04); font-size: 12.5px; }
-  .tools summary { display: flex; gap: 8px; align-items: center; padding: 5px 11px; cursor: default; color: var(--muted); list-style: none; }
+  .streaming :global(> :last-child)::after { content: ''; display: inline-block; width: 8px; height: 15px; margin-left: 2px; vertical-align: -2px;
+                                              border-radius: 2px; background: var(--accent); animation: blink 1s steps(1) infinite; }
+
+  .tools { align-self: flex-start; max-width: 100%; font-size: 12.5px; }
+  .tools summary { display: inline-flex; gap: 8px; align-items: center; height: 26px; padding: 0 12px 0 10px; border-radius: 999px; background: rgba(0,0,0,.045);
+                   cursor: default; color: var(--muted); list-style: none; }
+  .tools summary:hover { background: rgba(0,0,0,.075); }
   .tools summary::-webkit-details-marker { display: none; }
-  .tools summary::before { content: '›'; transition: transform .12s; } .tools[open] summary::before { transform: rotate(90deg); }
-  .tools summary em { font-style: normal; color: #d1343b; }
-  .tools[open] { padding-bottom: 6px; }
-  .op { display: flex; gap: 8px; align-items: baseline; min-width: 0; margin: 0 11px; padding: 1px 0 1px 10px; border-left: 2px solid var(--line); }
-  .op span { flex: none; width: 64px; color: var(--muted); }
+  .tools summary::before { content: '›'; font-size: 15px; transition: transform .12s; } .tools[open] summary::before { transform: rotate(90deg); }
+  .tools summary em { font-style: normal; color: var(--bad); }
+  .ops { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0 14px; padding-left: 12px; border-left: 1.5px solid var(--line); }
+  .op { display: flex; gap: 10px; align-items: baseline; min-width: 0; font-size: 12.5px; }
+  .op span { flex: none; min-width: 64px; color: var(--muted); }
   .op code { font-family: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .op.edit, .op.write { border-left-color: var(--warn); } .op.edit span, .op.write span { color: #a34d00; }
-  .op.test { border-left-color: var(--accent); }
-  .op.fail { border-left-color: var(--bad); } .op.fail span, .op.fail code { color: #d1343b; }
-  .composer { flex: none; margin: 0 14px 8px; padding: 8px 10px 6px; border-radius: 18px; background: var(--win); box-shadow: var(--glass-rim), 0 1px 6px rgba(0,0,0,.08); }
-  .composer textarea.field { width: 100%; height: auto; padding: 4px 2px; resize: none; border: 0; background: transparent; box-shadow: none; outline: none; }
-  .bar { display: flex; align-items: center; gap: 8px; }
-  .spacer { flex: 1; color: var(--muted); font-size: 11.5px; text-align: right; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: rgba(0,0,0,.06); font-size: 12px; }
-  .chip:hover:not(:disabled) { background: rgba(0,0,0,.1); }
+  .op.edit span, .op.write span { color: #a34d00; } .op.test span { color: var(--accent); }
+  .op.fail span, .op.fail code { color: #d1343b; }
+  .op.running { align-items: center; color: var(--muted); } .op.running span:not(.spin) { min-width: 0; color: var(--text); font-weight: 500; }
+  .think { margin: 0; padding-left: 12px; border-left: 1.5px solid var(--line); color: var(--muted); font-size: 12.5px; font-style: italic; line-height: 1.5; overflow-wrap: anywhere; }
+  .think span { display: block; font-style: normal; font-weight: 600; font-size: 11.5px; margin-bottom: 2px; }
+
+  .agent { display: flex; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #f6f6f8; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.07); font-size: 12.5px; }
+  .agent .ic { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-size: 11px; font-weight: 700; }
+  .agent.done .ic { background: rgba(40,167,69,.15); color: #1f8a3b; } .agent.error .ic { background: rgba(229,72,77,.15); color: #d1343b; }
+  .agent div { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .agent b { font-weight: 600; } .agent em { font-style: normal; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: rgba(0,0,0,.06); color: var(--muted); font-size: 11px; }
+  .agent small { color: var(--muted); } .agent code { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .ask { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 16px; background: var(--win);
+         box-shadow: 0 0 0 1px rgba(47,125,225,.35), 0 6px 20px rgba(47,125,225,.12); font-size: 13px; }
+  .ask p { margin: 0; } .ask code { font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 12px; padding: 6px 9px; border-radius: 8px; background: #f5f5f7; overflow-wrap: anywhere; }
+  .ask small { color: var(--muted); white-space: pre-wrap; max-height: 90px; overflow: auto; }
+  .ask .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+  .working { display: flex; gap: 5px; margin: 2px 0; }
+  .working i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); opacity: .3; animation: dots 1.2s ease-in-out infinite; }
+  .working i:nth-child(2) { animation-delay: .15s; } .working i:nth-child(3) { animation-delay: .3s; }
+
+  .composer { flex: none; width: calc(100% - 48px); max-width: 720px; margin: 0 auto 10px; padding: 10px 10px 8px 16px; border-radius: 22px; background: var(--win);
+              box-shadow: 0 0 0 .5px rgba(0,0,0,.14), 0 4px 16px rgba(0,0,0,.07); }
+  .composer:focus-within { box-shadow: 0 0 0 1px rgba(47,125,225,.5), 0 4px 16px rgba(0,0,0,.08); }
+  .composer textarea { display: block; width: 100%; min-height: 22px; max-height: 200px; padding: 2px 0; resize: none; field-sizing: content;
+                       border: 0; background: transparent; outline: none; font: inherit; font-size: 14px; line-height: 1.5; color: var(--text); }
+  .bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .spacer { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: rgba(0,0,0,.055); font-size: 12px; }
+  .chip:hover:not(:disabled) { background: rgba(0,0,0,.09); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
   .dot.ok { background: #2fa84f; } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
-  .send { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
-  .send:disabled { background: rgba(0,0,0,.15); }
-  .note { margin: 0; padding: 0 20px 6px; color: var(--muted); font-size: 12.5px; }
+  .send { flex: none; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--accent); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+  .send:disabled { background: rgba(0,0,0,.12); color: rgba(255,255,255,.9); }
+  .send.stop { background: var(--text); } .send.stop i { width: 10px; height: 10px; border-radius: 2px; background: #fff; }
+  .note { width: calc(100% - 48px); max-width: 720px; margin: 0 auto 8px; color: var(--muted); font-size: 12.5px; } .note.bad { color: #d1343b; }
   .statusbar { margin: 0; }
+
+  .home { background: var(--win); }
+  .hello { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 24px 60px; text-align: center; }
+  .glyph { font-size: 40px; line-height: 1; color: #d97757; }
+  .hello h2 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+  .hello > p { margin: 0 0 14px; max-width: 460px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .composer.big { width: 100%; margin: 0; text-align: left; }
+  .composer.big textarea { min-height: 66px; }
+  .folder { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: rgba(0,0,0,.055); color: var(--text); font-size: 12.5px; }
+  .folder select, .folder input { border: 0; background: transparent; font: inherit; color: inherit; outline: none; max-width: 220px; }
+  .folder input { width: 200px; font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 12px; }
+
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid rgba(47,125,225,.25); border-top-color: var(--accent); border-radius: 50%; animation: spin .9s linear infinite; }
+  .spin.light { border-color: rgba(255,255,255,.35); border-top-color: #fff; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes pulse { 50% { opacity: .35; } }
+  @keyframes dots { 40% { opacity: 1; transform: translateY(-2px); } }
+  @media (prefers-reduced-motion: reduce) { .spin, .working i, .status i, .streaming :global(> :last-child)::after { animation: none; } }
+
   .pick { flex: 1; text-align: center; padding-top: 80px; background: var(--view); }
+  .pick small { color: var(--muted); }
   @media (max-width: 767px) {
-    .list { width: 100%; border-right: 0; }
+    .list { width: 100%; margin: 0; border-radius: 0; }
     .conv, .pick { display: none; }
     .split.detail .list { display: none; } .split.detail .conv { display: flex; }
     .back { display: inline-flex; } .where small { display: none; }
+    .feed { padding: 14px 12px 8px; } .composer { width: calc(100% - 20px); }
   }
   .app > .hint { padding-top: 60px; } /* sous les feux de la fenêtre unifiée */
-  .newconv { width: calc(100% - 16px); margin: 8px; height: 30px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; }
-  .newform { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
-  .newform label { display: flex; flex-direction: column; gap: 4px; } .newform .actions { display: flex; }
-  .streaming { opacity: .92; border-left: 2px solid var(--accent); }
-  .think { margin: 6px 14px; color: var(--muted); font-size: 12px; font-style: italic; overflow-wrap: anywhere; }
-  .op.live code { color: var(--muted); }
-  .agents { display: flex; flex-direction: column; gap: 6px; margin: 8px 14px; }
-  .agent { display: grid; gap: 2px; padding: 8px 10px; border-radius: 12px; background: rgba(0,0,0,.05); border-left: 3px solid var(--accent); font-size: 12.5px; }
-  .agent.done { border-left-color: var(--ok); } .agent.error { border-left-color: var(--bad); }
-  .agent small { color: var(--muted); } .agent code { color: var(--muted); overflow-wrap: anywhere; }
-  .ask { display: grid; gap: 4px; margin: 8px 14px; padding: 10px 12px; border-radius: 14px; background: var(--accent-soft); font-size: 12.5px; }
-  .ask code { overflow-wrap: anywhere; } .ask span { display: flex; gap: 6px; margin-top: 4px; }
-  .working { display: flex; align-items: center; gap: 8px; margin: 8px 14px; color: var(--muted); font-size: 12.5px; }
-  .spin { width: 12px; height: 12px; border: 2px solid var(--accent-soft); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 </style>

@@ -14,6 +14,7 @@ import uvicorn
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "backend"))
 from app.config import Settings  # noqa: E402
+from app.agent import Runner  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.terminal import Tmux  # noqa: E402
 
@@ -103,11 +104,48 @@ async def runner(cmd):
     return "claude-1\t2\t1\t1765000000\nminecraft\t1\t0\t1764000000\n"
 
 
+class FakeAgents(Runner):
+    """Faux service atoll-claude : chaque message reçoit une réponse écrite mot à mot, un sous-agent et une demande de permission."""
+    def __init__(self):
+        super().__init__("fake")
+        self.queues: dict[str, asyncio.Queue] = {}
+
+    async def call(self, req, timeout=10):
+        q = self.queues.setdefault(req.get("sid", ""), asyncio.Queue())
+        if req["op"] == "send":
+            asyncio.ensure_future(self.reply(q, req["text"]))
+        if req["op"] == "respond":
+            q.put_nowait({"type": "user", "parent_tool_use_id": None, "message": {"content": [{"type": "tool_result", "tool_use_id": "w1", "content": "ok"}]}})
+        return {"ok": True, "sessions": []}
+
+    async def reply(self, q, text):
+        ev = lambda e: q.put_nowait({"type": "stream_event", "parent_tool_use_id": None, "event": e})
+        ev({"type": "message_start"})
+        ev({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+        for w in f"Bien reçu : « {text} ». Je regarde le projet, puis je lance un **sous-agent** pour chercher les tests.".split(" "):
+            await asyncio.sleep(.12)
+            ev({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": w + " "}})
+        await asyncio.sleep(.5)
+        q.put_nowait({"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Task", "input": {"description": "Cherche les tests du menu", "subagent_type": "Explore"}}]}})
+        for i, g in enumerate(["PauseMenu", "def test_", "InputAction"]):
+            await asyncio.sleep(1)
+            q.put_nowait({"type": "assistant", "parent_tool_use_id": "t1", "message": {"content": [{"type": "tool_use", "id": f"g{i}", "name": "Grep", "input": {"pattern": g}}]}})
+        q.put_nowait({"type": "user", "parent_tool_use_id": None, "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "3 fichiers"}]}})
+        q.put_nowait({"type": "control_request", "request_id": "w1", "request": {"subtype": "can_use_tool", "tool_name": "Write",
+                      "input": {"file_path": f"{CWD}/Assets/PauseMenu.cs", "content": "public class PauseMenu : MonoBehaviour {}"}}})
+
+    async def attach(self, sid):
+        q = self.queues.setdefault(sid, asyncio.Queue())
+        while True:
+            yield await q.get()
+
+
 settings = Settings.from_env()
 app = create_app(Settings(**{**settings.__dict__, "files_root": str(share), "tmux_socket": "fake",
                              "db_path": os.getenv("DEV_DB") or str(root / "audit.db"),
                              "claude_home": str(root / "claude_home"), "hook_token": "dev",
                              "admin_password": os.getenv("DEV_PASSWORD", "dev"), "setup_code": "ABCD-EFGH-JKLM", "files_host_root": str(host), "files_host_write": True,
                              "files_share_path": "/srv/partage"}),
-                 tmux=Tmux("fake", runner=runner, spawn=FakePty))
+                 tmux=Tmux("fake", runner=runner, spawn=FakePty), runner=FakeAgents())
 uvicorn.run(app, port=int(os.getenv("DEV_PORT", "8000")))

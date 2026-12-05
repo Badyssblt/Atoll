@@ -22,7 +22,8 @@
   import Monitor from './apps/Monitor.svelte'
   import Files from './apps/Files.svelte'
   import Terminal from './apps/Terminal.svelte'
-  import Claude from './apps/Claude.svelte'
+  // Chargée à l'ouverture : l'app Claude est grosse et le JS au démarrage est plafonné à 300 Ko.
+  const loadClaude = () => import('./apps/Claude.svelte')
   import Logs from './apps/Logs.svelte'
   import Preview from './apps/Preview.svelte'
   import WebApp from './apps/WebApp.svelte'
@@ -51,7 +52,7 @@
   {:else if win.app === 'moniteur'}<Monitor />
   {:else if win.app === 'fichiers'}<Files />
   {:else if win.app === 'terminal'}<Terminal />
-  {:else if win.app === 'claude'}<Claude />
+  {:else if win.app === 'claude'}{#await loadClaude() then m}<m.default />{/await}
   {:else if win.app === 'logs'}<Logs name={win.props.name} />
   {:else if win.app === 'store'}<Store />
   {:else if win.app === 'sauvegardes'}<Backups />
