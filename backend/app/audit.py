@@ -25,9 +25,12 @@ class Audit:
         self._db.execute("INSERT INTO audit (ts, actor, action, target, outcome, detail) VALUES (?,?,?,?,?,?)", row)
         self._db.commit()
 
-    def recent(self, limit: int = 50) -> list[dict]:
+    def recent(self, limit: int = 50, q: str = "", outcome: str = "") -> list[dict]:
+        like = f"%{q.replace('%', '').replace('_', '')}%"
         cur = self._db.execute(
-            "SELECT id, ts, actor, action, target, outcome, detail FROM audit ORDER BY id DESC LIMIT ?", (limit,))
+            "SELECT id, ts, actor, action, target, outcome, detail FROM audit "
+            "WHERE (? = '' OR outcome = ?) AND (? = '%%' OR action || ' ' || target || ' ' || actor || ' ' || detail LIKE ?) ORDER BY id DESC LIMIT ?",
+            (outcome, outcome, like, like, limit))
         keys = ("id", "ts", "actor", "action", "target", "outcome", "detail")
         return [dict(zip(keys, r)) for r in cur.fetchall()]
 

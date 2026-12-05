@@ -16,6 +16,7 @@ export const APPS = {
   claude: { title: 'Claude Code', short: 'Claude', icon: 'chat', tint: '#c25a12', about: 'Sessions en direct et demandes de permission', w: 980, h: 620, unified: true },
   partages: { title: 'Partages réseau', short: 'Partages', icon: 'link', tint: '#0a84a6', about: 'Partager des dossiers du serveur (SMB) par le VPN ou le réseau local', w: 840, h: 600, unified: true },
   unity: { title: 'Unity', icon: 'game', tint: '#2b3138', about: "L'éditeur Unity du serveur, affiché dans une fenêtre (démarre à la demande)", w: 1180, h: 760, unified: true },
+  journaux: { title: 'Journaux', icon: 'logs', tint: '#5d656d', about: "Notifications, actions d'Atoll et journal du système", w: 900, h: 600, unified: true },
   store: { title: "Centre d'apps", icon: 'store', tint: '#16a085', about: 'Installer des apps choisies pour le serveur', w: 940, h: 600, unified: true },
   reglages: { title: 'Réglages', icon: 'shield', tint: '#6f7885', about: 'Compte, fuseau horaire, corbeille, Claude Code, état du serveur', w: 760, h: 560 },
   logs: { title: 'Journaux', icon: 'logs', tint: '#5d656d', w: 720, h: 460, hidden: true },

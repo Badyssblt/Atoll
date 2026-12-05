@@ -12,3 +12,5 @@ dev/host/
 dev/trash/
 dev/*.db
 .env
+
+dev/ctl/

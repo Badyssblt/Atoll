@@ -96,6 +96,7 @@
     <div class="view" tabindex="0" onkeydown={keys} role="grid" aria-label="Services" aria-rowcount={shown.length}>
       {#if onHost}
         <HostServices />
+        {#await import('../components/TasksPanel.svelte') then m}<m.default />{/await}
       {:else if !store.loaded}
         <p class="hint">Lecture des conteneurs…</p>
       {:else if !shown.length}

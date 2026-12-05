@@ -15,11 +15,12 @@ class Session {
     this.loaded = true
   }
 
-  async login(username, password) {
+  async login(username, password, code = '') {
     const r = await fetch('/api/auth/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, code }),
     })
     const j = await r.json().catch(() => ({}))
+    if (j.detail === 'code_required') throw Object.assign(new Error('Entre le code de ton application d\'authentification.'), { needsCode: true })
     if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Connexion impossible.')
     await this.refresh()
   }

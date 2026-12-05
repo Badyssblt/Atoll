@@ -4,6 +4,8 @@
   import { shell } from '../lib/ui.svelte.js'
   import { update } from '../lib/update.svelte.js'
   import TailnetAccess from '../components/TailnetAccess.svelte'
+  const loadSecurity = () => import('../components/SecurityPanel.svelte')
+  const loadUpdates = () => import('../components/SystemUpdates.svelte')   // à la demande : garde le JS au démarrage sous 300 Ko
   import { timezones, hookSnippet, MIN_PASSWORD } from '../lib/settings.js'
 
   let values = $state(null)    // valeurs effectives { trash_days, timezone, host_write }
@@ -113,6 +115,7 @@
             <div class="row"><button class="btn" disabled={pw.busy || !pw.old || !pw.next}>Changer le mot de passe</button></div>
           </form>
         {/if}
+        {#if session.admin}{#await loadSecurity() then m}<m.default />{/await}{/if}
       </section>
     {/if}
 
@@ -156,6 +159,13 @@
       {/if}
       <p class="hint">Les montages, les ports et l’accès à Docker ne se changent pas depuis l’app (elle ne peut pas élargir ses propres droits) : utilise la commande <code>atoll</code> sur le serveur (<code>atoll status</code>, <code>atoll update</code>, <code>atoll reconfigure</code>).</p>
     </section>
+
+    {#if allowed && sys?.os}
+      <section>
+        <h2>Mises à jour du système</h2>
+        {#await loadUpdates() then m}<m.default onreboot={sys.power ? () => { powerAsk = 'reboot'; powerDlg.showModal() } : null} />{/await}
+      </section>
+    {/if}
   {/if}
 </div>
 

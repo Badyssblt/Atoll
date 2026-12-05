@@ -243,6 +243,64 @@ ExecStart=/usr/local/sbin/atoll-update
 UNIT
     systemctl daemon-reload && systemctl enable --now atoll-update.path >/dev/null 2>&1 \
       || warn "Le service atoll-update n'a pas démarré : « Mettre à jour » restera indisponible dans l'interface (atoll update sur le serveur)."
+    # Mises à jour du système depuis l'interface : Atoll dépose seulement « check » ou « upgrade » dans /run/atoll/apt ; ce service (root) lance
+    # alors $DIR/atoll-apt.py (apt-get update, puis upgrade : jamais de suppression de paquets) et écrit son état dans /run/atoll/apt.json.
+    # Le script est lu dans $DIR (propriété de root) : « atoll update » le tient à jour sans rejouer cette installation.
+    if [ -f "$DIR/atoll-apt.py" ] && command -v python3 >/dev/null && command -v apt-get >/dev/null; then
+      cat > /etc/systemd/system/atoll-apt.path <<'UNIT'
+[Unit]
+Description=Demande de mise à jour du système venant d'Atoll
+
+[Path]
+PathExists=/run/atoll/apt
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      cat > /etc/systemd/system/atoll-apt.service <<UNIT
+[Unit]
+Description=Mettre à jour le système à la demande d'Atoll
+
+[Service]
+Type=oneshot
+ExecStart=$(command -v python3) $DIR/atoll-apt.py
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-apt.path >/dev/null 2>&1         || warn "Le service atoll-apt n'a pas démarré : les mises à jour du système resteront indisponibles dans Réglages (apt sur le serveur)."
+    fi
+    # Mode silencieux (Moniteur) : Atoll dépose seulement « quiet », « balanced » ou « full » dans /run/atoll/perf ; ce service (root) lance
+    # $DIR/atoll-perf.py, qui règle le turbo et le plafond de fréquence du processeur dans /sys, et rétablit le dernier choix à chaque démarrage.
+    if [ -f "$DIR/atoll-perf.py" ] && command -v python3 >/dev/null; then
+      cat > /etc/systemd/system/atoll-perf.path <<'UNIT'
+[Unit]
+Description=Demande de réglage de performance venant d'Atoll
+
+[Path]
+PathExists=/run/atoll/perf
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      cat > /etc/systemd/system/atoll-perf.service <<UNIT
+[Unit]
+Description=Régler la performance du processeur à la demande d'Atoll
+
+[Service]
+Type=oneshot
+ExecStart=$(command -v python3) $DIR/atoll-perf.py
+UNIT
+      cat > /etc/systemd/system/atoll-perf-boot.service <<UNIT
+[Unit]
+Description=Rétablir le dernier réglage de performance choisi dans Atoll
+
+[Service]
+Type=oneshot
+ExecStart=$(command -v python3) $DIR/atoll-perf.py boot
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-perf.path atoll-perf-boot.service >/dev/null 2>&1         || warn "Le service atoll-perf n'a pas démarré : le mode silencieux restera indisponible dans le Moniteur."
+    fi
     # Conversations Claude Code depuis l'app : Atoll ne lance rien lui-même. Ce service (sous TON utilisateur, jamais root) écoute sur
     # /run/atoll/claude.sock (visible d'Atoll en /ctl, lisible par toi seul) et ne comprend que quelques ordres JSON fixes : lancer ou
     # reprendre « claude -p » dans un dossier existant (permissions toujours demandées), lui envoyer un message, l'interrompre.

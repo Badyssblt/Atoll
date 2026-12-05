@@ -6,15 +6,23 @@ Atoll n'a aucun droit sur l'hôte. Ce petit service est la seule porte vers `sys
 
   {"op":"list"}                                         état des services autorisés
   {"op":"do","name":"unity-editor","action":"start"}    start | stop | restart, pour un service autorisé
+  {"op":"ps"} {"op":"kill","pid":N,"token":"…","sig":"TERM"|"KILL"}   processus (arrêt : seulement ceux de cet utilisateur) — hostops.py
+  {"op":"journal",…}                                     journalctl avec des filtres validés — hostops.py
+  {"op":"tasks"} {"op":"task_save"|"task_delete"|"task_run"|"task_history",…}   planificateur (désactivé sans ~/.config/atoll/allow-tasks) — hosttasks.py
 
 La liste blanche est un fichier que SEUL l'utilisateur écrit (`~/.config/atoll/host-services`, une unité par ligne, `#` pour
 commenter) : Atoll ne peut ni la lire pour s'en servir ailleurs, ni l'allonger. Relue à chaque ordre, sans redémarrage.
 """
 import asyncio
+import getpass
 import json
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hostops  # noqa: E402  processus et journal du système
+import hosttasks  # noqa: E402  planificateur de tâches
 
 SOCK = os.environ.get("ATOLL_SERVICES_SOCK", "/run/atoll/services.sock")
 ALLOW = os.environ.get("ATOLL_SERVICES_FILE", os.path.join(os.path.expanduser("~"), ".config", "atoll", "host-services"))
@@ -92,6 +100,23 @@ async def handle(req: dict) -> dict:
             await systemctl("reset-failed", f"{name}.service")  # un service tombé « failed » repart proprement
         code, out = await systemctl(action, f"{name}.service")
         return {"ok": True} if code == 0 else {"error": out.strip()[-300:] or "échec"}
+    op = req.get("op")
+    if op == "ps":
+        return await hostops.list_procs(getpass.getuser())
+    if op == "kill":
+        return hostops.kill(req.get("pid"), req.get("token"), req.get("sig"), os.getuid(), me_pids=(os.getpid(), os.getppid()))
+    if op == "journal":
+        return await hostops.read_journal(req)
+    if op == "tasks":
+        return hosttasks.view()
+    if op == "task_save":
+        return hosttasks.save(req.get("task"))
+    if op == "task_delete":
+        return hosttasks.delete(req.get("id"))
+    if op == "task_run":
+        return hosttasks.run_now(req.get("id"))
+    if op == "task_history":
+        return hosttasks.history(req.get("id"))
     return {"error": "ordre inconnu"}
 
 
@@ -114,6 +139,7 @@ async def main() -> None:
     old = os.umask(0o077)  # le socket n'est lisible que par l'utilisateur de ce service
     server = await asyncio.start_unix_server(client, path=SOCK)
     os.umask(old)
+    asyncio.ensure_future(hosttasks.scheduler())
     print(f"host-services : à l'écoute sur {SOCK}", flush=True)
     async with server:
         await server.serve_forever()

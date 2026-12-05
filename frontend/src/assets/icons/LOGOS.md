@@ -7,6 +7,6 @@
 - Ajoutés le 2026-12-04, même source : `logo-{metube,adguard-home,vikunja,trilium,drawio,komga,homebox,traefik}.svg` et, faute de SVG dans ce dépôt, `logo-convertx.png` et `logo-wallos.png` (PNG 512 px). Relus : aucun script ni image externe ; `drawio`, `komga` et `vikunja` contiennent seulement un bloc `<style>` de couleurs/polices.
 - `cat-<id>.svg` : dessins maison, utilisés quand aucun logo officiel n'a été trouvé (Dashy, PairDrop, Gokapi, DNS du tailnet : dnsmasq n'a pas de logo).
 - `unity.svg` : logo officiel d'Unity récupéré le 2026-12-05 depuis dashboard-icons (jsDelivr, `svg/unity.svg`), relu (un seul tracé, aucun script ni image externe), repeint en blanc sur une tuile sombre.
-- Les autres fichiers (`accueil`, `services`, `moniteur`, `fichiers`, `sauvegardes`, `terminal`, `claude`, `partages`, `store`, `reglages`, `logs`, `apercu`) sont les icônes des apps du bureau, dessinées pour ce projet. **Règle : toute nouvelle app du bureau reçoit son icône ici (logo officiel si possible), jamais la tuile générique.**
+- Les autres fichiers (`accueil`, `services`, `moniteur`, `fichiers`, `sauvegardes`, `terminal`, `claude`, `partages`, `journaux`, `store`, `reglages`, `logs`, `apercu`) sont les icônes des apps du bureau, dessinées pour ce projet. **Règle : toute nouvelle app du bureau reçoit son icône ici (logo officiel si possible), jamais la tuile générique.**
 
 Pour changer un logo : déposer `logo-<id>.svg` (l'identifiant est celui de `catalog.json`).

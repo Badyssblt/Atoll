@@ -159,11 +159,43 @@ class FakeHost(HostServices):
                              for n, (d, e) in info.items()]}
 
 
+
+# Faux service atoll-apt : le vrai script (scripts/atoll-apt.py) avec un faux apt-get, dans un dossier à part.
+ctl = Path(os.getenv("DEV_CTL") or root / "ctl")
+ctl.mkdir(exist_ok=True)
+import importlib.util  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+_spec = importlib.util.spec_from_file_location("atoll_apt", Path(__file__).parents[1] / "scripts" / "atoll-apt.py")
+apt = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(apt)
+apt.BOX = str(ctl)
+FAKE = {"left": [{"name": "openssl", "old": "3.0.13-0ubuntu3.4", "new": "3.0.13-0ubuntu3.5", "security": True},
+                 {"name": "linux-image-generic", "old": "6.8.0-48", "new": "6.8.0-51", "security": True},
+                 {"name": "htop", "old": "3.2.2-2", "new": "3.3.0-4", "security": False}], "reboot": False}
+
+
+def fake_sh(cmd, log, timeout):
+    log.write("$ " + " ".join(cmd[len(apt.APT):]) + "\n")
+    for i in range(4):
+        log.write(f"Réception de l'archive {i + 1}/4…\n")
+        log.flush()
+        time.sleep(1)
+    if "upgrade" in cmd:
+        FAKE["left"], FAKE["reboot"] = [], True
+    return 0
+
+
+apt.sh = fake_sh
+apt.survey = lambda: {"upgradable": FAKE["left"], "reboot_required": FAKE["reboot"], "reboot_pkgs": ["linux-image-6.8.0-51"] if FAKE["reboot"] else []}
+threading.Thread(target=lambda: [apt.main() if (ctl / "apt").exists() else time.sleep(.3) for _ in iter(int, 1)], daemon=True).start()
+
+
 settings = Settings.from_env()
 app = create_app(Settings(**{**settings.__dict__, "files_root": str(share), "tmux_socket": "fake",
                              "db_path": os.getenv("DEV_DB") or str(root / "audit.db"),
                              "claude_home": str(root / "claude_home"), "hook_token": "dev",
                              "admin_password": os.getenv("DEV_PASSWORD", "dev"), "setup_code": "ABCD-EFGH-JKLM", "files_host_root": str(host), "files_host_write": True,
-                             "files_share_path": "/srv/partage"}),
+                             "files_share_path": "/srv/partage", "ctl_dir": str(ctl)}),
                  tmux=Tmux("fake", runner=runner, spawn=FakePty), runner=FakeAgents(), hostsvc=FakeHost())
 uvicorn.run(app, port=int(os.getenv("DEV_PORT", "8000")))

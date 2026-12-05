@@ -32,7 +32,7 @@ d'une sauvegarde échouée (recoupe les alertes ci-dessous), modification d'un l
 
 - [ ] **Tableau de bord d'accueil** : widgets (stockage, services, derniers événements, sessions Claude).
 - [ ] **Réglages réseau** : statut Tailscale, ports ouverts, reverse proxy HTTPS (Caddy), DNS local.
-- [ ] **Mises à jour et système** : version d'Atoll, mises à jour de l'OS, redémarrer / éteindre le serveur, thème clair / sombre.
+- [x] **Mises à jour et système** : version d'Atoll, mises à jour de l'OS, redémarrer / éteindre le serveur, thème clair / sombre.
 - [ ] **Lecteur multimédia** intégré (musique, vidéo, photos du dossier partagé).
 
 ## Idées pour l'explorateur de fichiers
@@ -40,6 +40,50 @@ d'une sauvegarde échouée (recoupe les alertes ci-dessous), modification d'un l
 - [ ] Aperçu rapide flottant (barre d'espace), colonnes / galerie, étiquettes de couleur, favoris.
 - [ ] Sauvegardes incrémentielles (déduplication) ; chiffrement des archives.
 - [ ] Quotas par utilisateur, recherche par contenu, historique des versions d'un fichier.
+
+## Vision : un bureau multifonction selon l'usage du homelab
+
+Le socle est commun ; Atoll s'adapte à ce que l'on veut faire (stockage, média, domotique, jeux, développement, réseau).
+
+**Socle commun**
+- [x] Services Docker, Moniteur, Terminal, Fichiers, Corbeille, Sauvegardes, liens de partage, Centre d'apps, alertes ntfy, Claude Code, services de l'hôte (Unity…).
+- [ ] **Profils d'usage** : à la première connexion on coche ce que l'on veut faire ; Atoll installe les apps conseillées, épingle les bonnes apps dans le Dock et propose les widgets.
+- [x] **Mises à jour du système (apt) et redémarrage depuis l'interface** (Réglages › Mises à jour du système).
+- [x] Gestionnaire de processus (voir, tuer) ; planificateur de tâches (cron avec journal).
+- [x] Centre de journaux unifié ; centre de notifications.
+- [ ] Utilisateurs et droits par dossier (fait : 2FA, sessions actives).
+- [x] Mode silencieux (turbo / fréquence du processeur) et courbe de température.
+- [ ] Unity qui s'arrête après inactivité.
+
+**Stockage / NAS**
+- [x] Partages réseau SMB, sauvegardes zip, corbeille.
+- [ ] État des disques détaillé (SMART lisible, espace par dossier), montage des disques USB.
+- [ ] RAID / ZFS : état et snapshots ; sauvegarde incrémentale, vers un serveur distant ou le cloud (rclone).
+- [ ] Synchronisation type Drive (Syncthing), accès WebDAV.
+- [ ] Recherche dans les fichiers, galerie photos, visionneuse de documents.
+
+**Réseau et accès**
+- [x] Tailscale, routes Traefik.
+- [ ] Panneau DNS / AdGuard, pare-feu (ufw), Wake-on-LAN, test de débit.
+- [ ] Appareils et ACL Tailscale, certificats et domaines, DDNS.
+
+**Média**
+- [ ] Pack Jellyfin + Sonarr / Radarr + qBittorrent avec un tableau de bord commun (téléchargements, bibliothèque).
+- [ ] Transcodage GPU (après correction du pilote Nvidia).
+
+**Domotique et caméras**
+- [ ] Widgets Home Assistant (états, scènes), MQTT, caméras (Frigate), consommation d'énergie, onduleur (NUT).
+
+**Jeux**
+- [x] Unity dans une fenêtre.
+- [ ] Serveur de jeu (Minecraft…) : démarrer / arrêter, console, joueurs, whitelist, sauvegarde du monde, mods.
+
+**Développement**
+- [x] Terminal, Claude, Unity.
+- [ ] App Forgejo : dépôts, tickets, builds ; déploiements en un clic, variables d'environnement et secrets, mise à jour des conteneurs avec retour en arrière.
+
+**Sécurité**
+- [ ] Coffre de mots de passe (Vaultwarden en un clic), fail2ban, audit par utilisateur.
 
 ## Non vérifié sur un vrai serveur
 

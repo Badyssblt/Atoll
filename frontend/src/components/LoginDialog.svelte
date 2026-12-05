@@ -8,9 +8,11 @@
   let password = $state('')
   let error = $state('')
   let busy = $state(false)
+  let needCode = $state(false)
+  let code = $state('')
 
   $effect(() => {
-    if (shell.login && !dlg.open) { password = ''; error = ''; dlg.showModal() }
+    if (shell.login && !dlg.open) { password = ''; code = ''; needCode = false; error = ''; dlg.showModal() }
     if (!shell.login && dlg.open) dlg.close()
   })
   const close = () => (shell.login = false)
@@ -20,14 +22,15 @@
     busy = true
     error = ''
     try {
-      await session.login(user.trim(), password)
+      await session.login(user.trim(), password, code.trim())
       store.toast(`Connecté en tant que ${session.user}`)
       close()
     } catch (err) {
-      error = err.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : err.message
+      needCode = !!err.needsCode || needCode
+      error = err.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : err.needsCode ? '' : err.message
     } finally {
       busy = false
-      password = ''
+      if (!needCode) password = ''
     }
   }
 </script>
@@ -39,10 +42,11 @@
     <p class="sub">Donne accès à tout le disque du serveur, hors secrets. Chaque action est inscrite au journal.</p>
     <label>Identifiant<input class="field" bind:value={user} autocomplete="username" required></label>
     <label>Mot de passe<input class="field" type="password" bind:value={password} autocomplete="current-password" required></label>
+    {#if needCode}<label>Code à 6 chiffres<input class="field" bind:value={code} inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>{/if}
     {#if error}<p class="err" role="alert">{error}</p>{/if}
     <div class="row">
       <button type="button" class="btn" onclick={close}>Annuler</button>
-      <button class="btn primary" disabled={busy || !password}>{busy ? 'Connexion…' : 'Se connecter'}</button>
+      <button class="btn primary" disabled={busy || !password || (needCode && !code.trim())}>{busy ? 'Connexion…' : 'Se connecter'}</button>
     </div>
   </form>
 </dialog>

@@ -15,12 +15,15 @@ from .audit import Audit
 from .collector import Collector
 from .config import Settings
 from .alerts import Alerts
+from .events import Events, make_router as events_router
 from .system import UpdateWatch, make_router as system_router
 from .terminal import Tmux, make_router as terminal_router
 from .auth import Auth, make_router as auth_router
 from .files import FileStore, make_admin_scope, make_router as files_router, make_scope
 from .netshare import NetShares, make_router as netshare_router
 from .hostsvc import HostServices, make_router as hostsvc_router
+from .aptup import make_router as apt_router
+from .perf import TempLog, make_router as perf_router
 from .trash import Trash, make_router as trash_router
 from .shares import Shares, make_router as shares_router
 from .backup import Backups, make_router as backups_router
@@ -78,6 +81,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     trash = Trash(settings.db_path, trash_dir, settings.trash_days)
     shares = Shares(settings.db_path)
     updates = UpdateWatch(ctl_dir=settings.ctl_dir)
+    templog = TempLog(settings.db_path)
     monitor = monitor or SystemMonitor(settings.host_proc, settings.host_sys, settings.disks,
                                        interval=settings.monitor_interval, nvidia_smi=settings.nvidia_smi,
                                        smart_dir=str(Path(settings.ctl_dir) / "smart") if settings.ctl_dir else "")
@@ -95,26 +99,31 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
                     await asyncio.to_thread(trash.purge_old)
                     await asyncio.to_thread(shares.purge_expired)
                 await asyncio.sleep(30)
-        chores = watcher = None
+        chores = watcher = temps = None
         if poll:
             collector.start()
             monitor.start()
             chores = asyncio.create_task(housekeeping())
             watcher = asyncio.create_task(updates.run())
+            temps = asyncio.create_task(templog.run(monitor))
         yield
         if chores:
             chores.cancel()
         if watcher:
             watcher.cancel()
+        if temps:
+            temps.cancel()
         await backups.wait_idle(5)  # laisse finir une sauvegarde en cours avant de fermer les bases
         await collector.stop()
         await monitor.stop()
         audit.close()
+        events.close()
         auth.close()
         trash.close()
         shares.close()
         backups.close()
         prefs.close()
+        templog.close()
 
     app = FastAPI(title="Atoll", lifespan=lifespan)
     app.state.collector = collector
@@ -164,8 +173,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
                 "hook": {"configured": bool(settings.hook_token), "token": settings.hook_token if logged else None}}
     backups = Backups(settings.db_path, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})}, audit)
     app.state.backups = backups
-    alerts = (Alerts(settings.ntfy_url, settings.disk_alert_percent, monitor, collector, backups, temp_celsius=settings.temp_alert_celsius)
-              if settings.ntfy_url else None)
+    events = Events(settings.db_path)
+    alerts = Alerts(settings.ntfy_url, settings.disk_alert_percent, monitor, collector, backups, temp_celsius=settings.temp_alert_celsius, events=events)
     app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of, trash=trash))
     app.include_router(trash_router(trash, scope, audit, settings.read_only))
     app.include_router(backups_router(backups, scope, auth, audit, settings.read_only))
@@ -175,6 +184,10 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     admin_scope = make_admin_scope(scope, auth)
     app.include_router(system_router(settings.files_host_root, ctl_dir=settings.ctl_dir, audit=audit, read_only=settings.read_only,
                                      watch=updates, guard=lambda request: admin_scope(request)[1]))
+    app.include_router(perf_router(templog, str(Path(settings.host_sys) / "devices/system/cpu"), settings.ctl_dir,
+                                   lambda request: admin_scope(request)[1], audit, settings.read_only))
+    app.include_router(events_router(events, lambda request: admin_scope(request)[1]))
+    app.include_router(apt_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit, settings.read_only))
     app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only))
     claude = claude or ClaudeSessions(settings.claude_home)
     broker = broker or PermissionBroker()
@@ -277,8 +290,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
         )
 
     @app.get("/api/audit")
-    async def get_audit(limit: int = 50):
-        return {"entries": audit.recent(max(1, min(limit, 500)))}
+    async def get_audit(limit: int = 50, q: str = "", outcome: str = ""):
+        return {"entries": audit.recent(max(1, min(limit, 500)), q.strip()[:80], outcome[:20])}
 
     @app.get("/api/services/{name}/logs")
     async def logs(name: str, tail: int = 200):

@@ -99,3 +99,29 @@ def test_drive_and_cpu_problems():
         assert part in sent[0]
     tick(a)
     assert len(sent) == 1  # pas de répétition tant que ça dure
+
+
+def test_events_are_recorded_even_without_ntfy():
+    from app.events import Events
+    a, monitor, collector, sent, failed = build()
+    ev = Events(":memory:")
+    a.events = ev
+    monitor.snapshot = {"disks": [disk(95)]}
+    tick(a)
+    tick(a)  # même problème : pas de doublon
+    assert [e["text"] for e in ev.recent()] == ["Disque Système plein à 95 %"]
+    nourl = Alerts("", 90, monitor, collector, SimpleNamespace(failed_runs=lambda s: []), events=ev)
+    collector.snapshot = {"services": [svc("x", "stopped")]}
+    tick(nourl)
+    assert any("Conteneur x" in e["text"] for e in ev.recent())
+
+
+def test_events_are_pruned():
+    from app.events import Events, KEEP_ROWS
+    ev = Events(":memory:")
+    for i in range(KEEP_ROWS + 20):
+        ev.add("alerte", f"n{i}")
+    assert len(ev.recent(1000)) == KEEP_ROWS
+    ev.add("alerte", "vieux", now=1)
+    ev.add("alerte", "récent")  # l'élagage se fait à chaque ajout
+    assert all(e["text"] != "vieux" for e in ev.recent(1000))

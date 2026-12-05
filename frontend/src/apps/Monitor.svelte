@@ -30,6 +30,10 @@
         <Chart values={col('temp')} color="#e67e22" label="Température" now={formatTemp(last('temp'))} sub="Capteur le plus chaud" />
       </div>
 
+      {#await import('../components/PerfPanel.svelte') then m}<m.default />{/await}
+
+      {#await import('../components/ProcessesPanel.svelte') then m}<m.default />{/await}
+
       <div class="cols">
         <section>
           <h3>Disques</h3>

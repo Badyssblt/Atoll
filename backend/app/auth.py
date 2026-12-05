@@ -9,7 +9,11 @@ désactivée et tout le monde est « invité ».
 
 Une session = un jeton aléatoire dans un cookie HttpOnly + SameSite=Strict ; seule son empreinte SHA-256
 est gardée en base, avec une date d'expiration. Les échecs de connexion sont limités par adresse.
+
+Double authentification (TOTP, RFC 6238, SHA-1, 6 chiffres, 30 s) : facultative, activée par l'administrateur avec son mot de passe.
+Le secret est gardé en clair en base (il faut pouvoir calculer le code) ; chaque code n'est accepté qu'une fois.
 """
+import base64
 import hashlib
 import hmac
 import re
@@ -50,6 +54,25 @@ MIN_PASSWORD = 10
 USER_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 
 
+def totp_code(secret: str, counter: int) -> str:
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    mac = hmac.new(key, counter.to_bytes(8, "big"), "sha1").digest()
+    o = mac[-1] & 15
+    return f"{(int.from_bytes(mac[o:o + 4], 'big') & 0x7FFFFFFF) % 10**6:06d}"
+
+
+def totp_check(secret: str, code: str, now: float | None = None, after: int = -1) -> int | None:
+    """Pas de temps du code s'il est valable (±30 s) et plus récent que `after` (anti-rejeu), sinon None."""
+    code = re.sub(r"\s", "", code or "")
+    if not re.fullmatch(r"\d{6}", code):
+        return None
+    step = int((now if now is not None else time.time()) // 30)
+    for c in (step - 1, step, step + 1):
+        if c > after and hmac.compare_digest(totp_code(secret, c), code):
+            return c
+    return None
+
+
 def new_setup_code() -> str:
     c = "".join(secrets.choice(CODE_ALPHABET) for _ in range(12))
     return f"{c[:4]}-{c[4:8]}-{c[8:]}"
@@ -59,6 +82,16 @@ class Auth:
     def __init__(self, path: str, admin_user: str = "admin", admin_password: str = "", setup_code: str = ""):
         self._db = sqlite3.connect(path, check_same_thread=False)
         self._db.executescript(SCHEMA)
+        for col in ("created REAL", "ip TEXT", "ua TEXT"):  # bases créées avant la liste des sessions
+            try:
+                self._db.execute(f"ALTER TABLE sessions ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass
+        for col in ("totp TEXT", "totp_step INTEGER DEFAULT -1"):
+            try:
+                self._db.execute(f"ALTER TABLE users ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass
         self.env_managed = bool(admin_password)  # le compte suit ADMIN_PASSWORD : pas de changement depuis l'interface
         if self.env_managed:
             self._db.execute("INSERT INTO users (username, pw, role) VALUES (?,?,'admin') "
@@ -123,20 +156,73 @@ class Auth:
         self._fails[key] = recent
         return len(recent) >= MAX_FAILS
 
-    def login(self, username: str, password: str, key: str) -> str | None:
+    def has_totp(self, username: str) -> bool:
+        row = self._db.execute("SELECT totp FROM users WHERE username = ?", (username,)).fetchone()
+        return bool(row and row[0])
+
+    def login(self, username: str, password: str, key: str, code: str = "", ip: str = "", ua: str = "") -> str | None:
+        """Jeton de session ; None si refusé. Lève PermissionError("code_required") quand le mot de passe est bon mais qu'il manque le code 2FA."""
         if not self.enabled or self.locked(key):
             return None
-        row = self._db.execute("SELECT pw, role FROM users WHERE username = ?", (username,)).fetchone()
+        row = self._db.execute("SELECT pw, role, totp, totp_step FROM users WHERE username = ?", (username,)).fetchone()
         # Même travail de hachage que l'utilisateur existe ou non : pas de différence de durée à exploiter.
         ok = check_password(password, row[0] if row else hash_password("x"))
         if not (row and ok):
             self._fails.setdefault(key, []).append(time.time())
             return None
+        if row[2]:
+            if not code:
+                raise PermissionError("code_required")
+            step = totp_check(row[2], code, after=row[3] if row[3] is not None else -1)
+            if step is None:
+                self._fails.setdefault(key, []).append(time.time())
+                return None
+            self._db.execute("UPDATE users SET totp_step = ? WHERE username = ?", (step, username))
         self._fails.pop(key, None)
+        return self._open(username, row[1], ip, ua)
+
+    def _open(self, username: str, role: str, ip: str = "", ua: str = "") -> str:
         token = secrets.token_urlsafe(32)
-        self._db.execute("INSERT INTO sessions VALUES (?,?,?,?)", (self._digest(token), username, row[1], time.time() + SESSION_TTL))
+        now = time.time()
+        self._db.execute("INSERT INTO sessions (token, username, role, expires, created, ip, ua) VALUES (?,?,?,?,?,?,?)",
+                         (self._digest(token), username, role, now + SESSION_TTL, now, ip[:60], ua[:160]))
         self._db.commit()
         return token
+
+    def sessions(self, username: str, current: str | None) -> list[dict]:
+        cur = self._digest(current) if current else ""
+        rows = self._db.execute("SELECT token, created, expires, ip, ua FROM sessions WHERE username = ? AND expires > ? ORDER BY created DESC",
+                                (username, time.time())).fetchall()
+        return [{"id": r[0][:12], "created": r[1], "expires": r[2], "ip": r[3] or "", "ua": r[4] or "", "current": r[0] == cur} for r in rows]
+
+    def revoke(self, username: str, sid: str) -> bool:
+        if not re.fullmatch(r"[0-9a-f]{12}", sid or ""):
+            return False
+        n = self._db.execute("DELETE FROM sessions WHERE username = ? AND substr(token, 1, 12) = ?", (username, sid)).rowcount
+        self._db.commit()
+        return n > 0
+
+    def revoke_others(self, username: str, current: str | None) -> int:
+        n = self._db.execute("DELETE FROM sessions WHERE username = ? AND token != ?", (username, self._digest(current or ""))).rowcount
+        self._db.commit()
+        return n
+
+    def _verify(self, username: str, password: str) -> None:
+        row = self._db.execute("SELECT pw FROM users WHERE username = ?", (username,)).fetchone()
+        if not row or not check_password(password, row[0]):
+            raise PermissionError("Mot de passe incorrect.")
+
+    def totp_enable(self, username: str, password: str, secret: str, code: str) -> None:
+        self._verify(username, password)
+        if not re.fullmatch(r"[A-Z2-7]{32}", secret or "") or totp_check(secret, code) is None:
+            raise ValueError("Code incorrect : vérifie l'heure de ton téléphone et recommence.")
+        self._db.execute("UPDATE users SET totp = ?, totp_step = ? WHERE username = ?", (secret, totp_check(secret, code), username))
+        self._db.commit()
+
+    def totp_disable(self, username: str, password: str) -> None:
+        self._verify(username, password)
+        self._db.execute("UPDATE users SET totp = NULL, totp_step = -1 WHERE username = ?", (username,))
+        self._db.commit()
 
     def who(self, token: str | None) -> tuple[str, str] | None:
         """(utilisateur, rôle) d'une session valide, sinon None."""
@@ -159,12 +245,23 @@ class Auth:
 class LoginBody(BaseModel):
     username: str = ""
     password: str = ""
+    code: str = ""
 
 
 class SetupBody(BaseModel):
     code: str = ""
     username: str = ""
     password: str = ""
+
+
+class TotpBody(BaseModel):
+    password: str = ""
+    secret: str = ""
+    code: str = ""
+
+
+class RevokeBody(BaseModel):
+    confirm: bool = False
 
 
 class PasswordBody(BaseModel):
@@ -192,7 +289,10 @@ def make_router(auth: Auth, audit, actor_of) -> APIRouter:
         if auth.locked(key):
             await audit.record(key, "login", body.username[:40], "refused", "trop d'échecs")
             raise HTTPException(429, "Trop d'essais. Réessaie dans quelques minutes.")
-        token = auth.login(body.username, body.password, key)
+        try:
+            token = auth.login(body.username, body.password, key, body.code, key, request.headers.get("user-agent", ""))
+        except PermissionError:  # mot de passe bon, code de double authentification à fournir
+            raise HTTPException(401, "code_required")
         if not token:
             await audit.record(key, "login", body.username[:40], "refused", "identifiants incorrects")
             raise HTTPException(401, "Identifiant ou mot de passe incorrect.")
@@ -231,11 +331,67 @@ def make_router(auth: Auth, audit, actor_of) -> APIRouter:
             raise HTTPException(403, str(e)) from e
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
-        token = auth.login(s[0], body.new, client_key(request))  # garde cet appareil connecté
+        token = auth._open(s[0], s[1], client_key(request), request.headers.get("user-agent", ""))  # garde cet appareil connecté
         secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
         if token:
             response.set_cookie(COOKIE, token, max_age=SESSION_TTL, httponly=True, samesite="strict", secure=secure, path="/")
         await audit.record(s[0], "password", "compte", "ok")
+        return {"ok": True}
+
+    def admin_only(request: Request) -> tuple[str, str]:
+        s = auth.who(request.cookies.get(COOKIE))
+        if not s or s[1] != "admin":
+            raise HTTPException(403, "Réservé à l'administrateur")
+        return s[0], request.cookies.get(COOKIE)
+
+    @r.get("/sessions")
+    def sessions(request: Request):
+        user, token = admin_only(request)
+        return {"sessions": auth.sessions(user, token), "totp": auth.has_totp(user)}
+
+    @r.delete("/sessions/{sid}")
+    async def revoke(sid: str, request: Request):
+        user, _ = admin_only(request)
+        if not auth.revoke(user, sid):
+            raise HTTPException(404, "Session introuvable")
+        await audit.record(user, "session-revoke", sid, "ok")
+        return {"ok": True}
+
+    @r.post("/sessions/revoke-others")
+    async def revoke_others(request: Request):
+        user, token = admin_only(request)
+        n = auth.revoke_others(user, token)
+        await audit.record(user, "session-revoke", "les autres appareils", "ok", f"{n} session(s)")
+        return {"revoked": n}
+
+    @r.post("/2fa/start")
+    def totp_start(request: Request):
+        user, _ = admin_only(request)
+        secret = base64.b32encode(secrets.token_bytes(20)).decode()
+        return {"secret": secret, "uri": f"otpauth://totp/Atoll:{user}?secret={secret}&issuer=Atoll"}
+
+    @r.post("/2fa/enable")
+    async def totp_on(body: TotpBody, request: Request):
+        user, _ = admin_only(request)
+        try:
+            auth.totp_enable(user, body.password, body.secret, body.code)
+        except PermissionError as e:
+            await audit.record(user, "2fa-enable", "compte", "refused", str(e))
+            raise HTTPException(403, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        await audit.record(user, "2fa-enable", "compte", "ok")
+        return {"ok": True}
+
+    @r.post("/2fa/disable")
+    async def totp_off(body: TotpBody, request: Request):
+        user, _ = admin_only(request)
+        try:
+            auth.totp_disable(user, body.password)
+        except PermissionError as e:
+            await audit.record(user, "2fa-disable", "compte", "refused", str(e))
+            raise HTTPException(403, str(e)) from e
+        await audit.record(user, "2fa-disable", "compte", "ok")
         return {"ok": True}
 
     @r.post("/logout")

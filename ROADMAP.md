@@ -94,6 +94,14 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 - Piles d'apps / Authentik : jamais lancées pour de vrai. À vérifier : tag `ghcr.io/goauthentik/server:2026.8.3` (sources contradictoires sur la dernière version), variables `AUTHENTIK_POSTGRESQL__*` et absence de Redis (supprimé en 2025.10), que Docker résout `authentik-db` par son nom sur le réseau créé, démarrage de la base avant le serveur (le serveur réessaie tout seul), que `atoll update` applique `NETWORKS: 1`, mémoire (~1 Go). Pas encore : brancher Authentik devant les apps (Traefik forward-auth), Immich et Paperless-ngx sur le même mécanisme.
 - RustDesk : image `rustdesk-server-s6` (hbbs + hbbr dans un conteneur). Ports 21115-21119 imposés, 21116 aussi en UDP.
 
+## Mises à jour du système : points non vérifiés
+
+- Sur un vrai serveur : `atoll-apt.path` / `.service` installés par `install.sh`, sortie réelle de `apt list --upgradable` (paquets retenus, ESM, suites `-security`), `apt-get upgrade` non interactif (`needrestart`, fichiers de configuration modifiés), reprise de l'état après un redémarrage de Docker en cours d'opération, verrou apt déjà pris (mise à jour automatique d'Ubuntu).
+
+## Processus, tâches, journaux, 2FA : points non vérifiés
+- Sur le vrai serveur : sortie de `ps -eo … user:20=` (colonnes), lecture de `journalctl` par l'utilisateur (groupes adm / systemd-journal), signaux envoyés aux processus Unity, planificateur après un redémarrage d'`atoll-services`, test du lien symbolique de `atoll-apt` / `atoll-perf` sous Linux, écriture dans `/sys` par `atoll-perf`, saisie de la clé TOTP dans une vraie application (Aegis, Google Authenticator).
+- Pas fait : utilisateurs multiples et droits par dossier (demande de refonte du modèle « un administrateur + invités » de `files.py` : à concevoir à part).
+
 ## Services de l'hôte : points non vérifiés
 
 - Installation par `install.sh` du service `atoll-services` sur un serveur réel (socket dans `/run/atoll`, `XDG_RUNTIME_DIR` / bus `--user` vus d'un service système, linger), noms de la sortie de `systemctl --user show` pour plusieurs unités, unité absente ou en échec.
