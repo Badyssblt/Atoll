@@ -31,14 +31,14 @@ KEEP = {"daily": 7, "weekly": 4, "monthly": 6}
 ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,60}$")
 
 
-def take(name: str) -> str:
+def take(name: str, limit: int = 32) -> str:
     path = os.path.join(BOX, name)
     try:
         fd = os.open(path, os.O_RDONLY | NOFOLLOW)
     except OSError:
         return ""
     try:
-        text = os.read(fd, 32).decode("ascii", "ignore").strip()
+        text = os.read(fd, limit).decode("utf-8", "replace").strip()
     finally:
         os.close(fd)
     try:
@@ -63,9 +63,12 @@ def hide_credentials(repo: str) -> str:
 
 def load_conf(path: str = "") -> dict | None:
     try:
-        c = json.load(open(path or CONF, encoding="utf-8"))
+        return clean_conf(json.load(open(path or CONF, encoding="utf-8")))
     except (OSError, ValueError):
         return None
+
+
+def clean_conf(c) -> dict | None:
     if not (isinstance(c, dict) and isinstance(c.get("repo"), str) and c["repo"] and isinstance(c.get("password"), str) and c["password"]):
         return None
     paths = [p for p in c.get("paths", []) if isinstance(p, str) and os.path.isabs(p)]
@@ -119,6 +122,14 @@ def publish(status: dict) -> None:
         write_atomic(os.path.join(BOX, "offsite.json"), json.dumps(status), 0o644)
 
 
+def ensure_repo(conf: dict) -> None:
+    """Crée le dépôt s'il n'existe pas ; lève RuntimeError s'il est injoignable ou refusé."""
+    if restic(conf, "cat", "config", timeout=120).returncode:
+        r = restic(conf, "init", timeout=300)
+        if r.returncode:
+            raise RuntimeError("Dépôt injoignable ou refusé : " + hide_credentials((r.stderr or r.stdout).strip()[-300:]))
+
+
 def backup(conf: dict) -> dict:
     """Une copie complète ; renvoie les champs d'état à ajouter. Lève RuntimeError (message affichable)."""
     if not shutil.which("restic"):
@@ -128,10 +139,7 @@ def backup(conf: dict) -> dict:
     missing = [p for p in conf["paths"] if not os.path.exists(p)]
     if missing:
         raise RuntimeError(f"Dossier introuvable : {missing[0]}")
-    if restic(conf, "cat", "config", timeout=120).returncode:
-        r = restic(conf, "init", timeout=300)
-        if r.returncode:
-            raise RuntimeError("Dépôt injoignable ou refusé : " + (r.stderr or r.stdout).strip()[-300:])
+    ensure_repo(conf)
     r = restic(conf, "backup", "--json", "--tag", "atoll", *conf["paths"])
     out = parse_summary(r.stdout)
     if r.returncode not in (0, 3) or not out:  # 3 = certains fichiers illisibles : la copie existe quand même
@@ -151,15 +159,15 @@ def run_once(conf: dict | None, now: float | None = None) -> dict:
         st = {**prev, "configured": False}
         publish(st)
         return st
-    base = {**prev, "configured": True, "repo": hide_credentials(conf["repo"]), "running": True, "started": int(t0)}
+    base = {**prev, "configured": True, "repo": hide_credentials(conf["repo"]), "paths": conf["paths"], "running": True, "started": int(t0)}
     publish(base)
     try:
         out = backup(conf)
         end = int(time.time())
-        st = {"configured": True, "repo": base["repo"], "running": False, "ok": True, "at": end, "last_success": end,
+        st = {"configured": True, "repo": base["repo"], "paths": base["paths"], "running": False, "ok": True, "at": end, "last_success": end,
               "duration": end - int(t0), "message": out.get("warning", ""), **{k: out[k] for k in ("snapshot", "files", "added", "total") if k in out}}
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:
-        st = {**prev, "configured": True, "repo": base["repo"], "running": False, "ok": False, "at": int(time.time()), "message": str(e) or "Échec."}
+        st = {**prev, "configured": True, "repo": base["repo"], "paths": base["paths"], "running": False, "ok": False, "at": int(time.time()), "message": str(e) or "Échec."}
     publish(st)
     return st
 
@@ -173,6 +181,35 @@ def locked_run(conf: dict | None) -> None:
         except OSError:
             return  # une copie est déjà en cours
         run_once(conf)
+
+
+def apply_config(raw: str) -> None:
+    """Réglages envoyés par Atoll (JSON) : teste le dépôt, les enregistre (root, 0600), répond dans offsite-config.json, puis lance la première copie."""
+    at = int(time.time())
+
+    def answer(ok: bool, message: str = "") -> None:
+        write_atomic(os.path.join(BOX, "offsite-config.json"), json.dumps({"at": at, "ok": ok, "message": message}), 0o644)
+
+    try:
+        c = json.loads(raw)
+        old = load_conf() or {}
+        conf = clean_conf({"repo": c.get("repo", ""), "password": c.get("password") or old.get("password", ""),  # champ vide : on garde l'ancien
+                           "env": c.get("env") or old.get("env", {}), "paths": c.get("paths", []), "keep": old.get("keep", {})})
+        if not (conf and conf["paths"]):
+            raise RuntimeError("Dépôt, mot de passe et dossiers (chemins absolus) sont obligatoires.")
+        if not shutil.which("restic"):
+            raise RuntimeError("restic n'est pas installé sur le serveur (apt install restic).")
+        missing = [p for p in conf["paths"] if not os.path.exists(p)]
+        if missing:
+            raise RuntimeError(f"Dossier introuvable sur le serveur : {missing[0]}")
+        ensure_repo(conf)
+    except (ValueError, AttributeError, RuntimeError, OSError, subprocess.SubprocessError) as e:
+        answer(False, hide_credentials(str(e)) or "Échec.")
+        return
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    write_atomic(CONF, json.dumps(conf, indent=2), 0o600)
+    answer(True)
+    locked_run(conf)
 
 
 def setup() -> int:
@@ -220,6 +257,10 @@ def main() -> int:
         return setup()
     if arg == "run":
         locked_run(load_conf())
+        return 0
+    cfg = take("offsite-config", 65536)
+    if cfg:
+        apply_config(cfg)
         return 0
     order = take("offsite")
     if order == "run":

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ago, offsiteView } from './offsite.js'
+import { ago, offsiteView, configBody, configForm } from './offsite.js'
 
 const now = 1_000_000
 const cfg = (s, extra = {}) => ({ state: { configured: true, ok: true, last_success: now - 5 * 3600, ...s }, problem: null, ...extra })
@@ -17,5 +17,24 @@ describe('copie hors site', () => {
     expect(offsiteView(cfg({ running: true }), now).tone).toBe('warn')
     expect(offsiteView(cfg({ ok: false, message: 'dépôt injoignable' }), now)).toMatchObject({ tone: 'bad', sub: 'dépôt injoignable' })
     expect(offsiteView(cfg({}, { problem: 'x' }), now).tone).toBe('warn')
+  })
+})
+
+describe('configBody', () => {
+  const f = { repo: ' /mnt/d ', password: 'mdp', env: 'B2_ACCOUNT_ID=abc\n\nB2_KEY=a=b', paths: '/srv/a\n /srv/b ', hasPassword: false }
+  it('découpe variables et dossiers', () => {
+    expect(configBody(f).body).toEqual({ repo: '/mnt/d', password: 'mdp', env: { B2_ACCOUNT_ID: 'abc', B2_KEY: 'a=b' }, paths: ['/srv/a', '/srv/b'] })
+  })
+  it('refuse le vide, un chemin relatif, une variable mal écrite', () => {
+    expect(configBody({ ...f, repo: '' }).error).toMatch(/dépôt/)
+    expect(configBody({ ...f, password: '' }).error).toMatch(/mot de passe/)
+    expect(configBody({ ...f, password: '', hasPassword: true }).body.password).toBe('')
+    expect(configBody({ ...f, paths: '' }).error).toMatch(/dossier/)
+    expect(configBody({ ...f, paths: 'srv' }).error).toMatch(/absolu/)
+    expect(configBody({ ...f, env: 'minuscule=1' }).error).toMatch(/Variable invalide/)
+  })
+  it('préremplit dépôt et dossiers sans secret', () => {
+    expect(configForm({ state: { configured: true, repo: '/mnt/d', paths: ['/a', '/b'] } })).toEqual({ repo: '/mnt/d', password: '', env: '', paths: '/a\n/b', hasPassword: true })
+    expect(configForm(null).hasPassword).toBe(false)
   })
 })

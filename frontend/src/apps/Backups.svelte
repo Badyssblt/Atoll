@@ -6,7 +6,7 @@
   import { store } from '../lib/store.svelte.js'
   import { session } from '../lib/auth.svelte.js'
   import { offsite } from '../lib/offsite.svelte.js'
-  import { offsiteView } from '../lib/offsite.js'
+  import { offsiteView, configBody, configForm } from '../lib/offsite.js'
   import { postJson } from '../lib/files.js'
   import { formatSize } from '../lib/format.js'
   import { describeSchedule, statusOf, whenText, durationText, jobBody, formFromJob, validateForm, WEEKDAYS } from '../lib/backups.js'
@@ -127,6 +127,18 @@
   const off = $derived(offsiteView(offsite.data))
   let offBusy = $state(false)
   $effect(() => { session.role; offsite.load() })
+  let offForm = $state(null)   // { repo, password, env, paths, hasPassword }
+  let offError = $state('')
+  let offDlg = $state()
+  const openOff = () => { offForm = configForm(offsite.data); offError = ''; offDlg.showModal() }
+  const closeOff = () => { offDlg.close(); offForm = null }
+  async function offSave(ev) {
+    ev.preventDefault()
+    const c = configBody(offForm)
+    if (c.error) { offError = c.error; return }
+    busy = true; offError = ''
+    try { await offsite.save(c.body); store.toast('Copie hors site enregistrée'); closeOff() } catch (e) { offError = errText(e) } finally { busy = false }
+  }
   async function offRun() {
     offBusy = true
     try { await offsite.run() } catch (e) { store.toast(e.message, 'err') } finally { offBusy = false }
@@ -151,7 +163,13 @@
         <h4>Hors site</h4>
         {#if off}
           <p><span class="state {off.tone}">{off.value}</span> <small>{off.sub}</small></p>
-          {#if offsite.data.read_only !== true && canEdit}<button class="btn" disabled={offBusy || offsite.data.state.running} onclick={offRun}>Copier maintenant</button>{/if}
+          {#if offsite.data.read_only !== true && canEdit}
+            <button class="btn" disabled={offBusy || offsite.data.state.running} onclick={offRun}>Copier maintenant</button>
+            <button class="btn" disabled={offsite.data.state.running} onclick={openOff}>Modifier…</button>
+          {/if}
+        {:else if offsite.data.available && offsite.data.read_only !== true && canEdit}
+          <p><small>Non configurée.</small></p>
+          <button class="btn" onclick={openOff}>Configurer…</button>
         {:else}
           <p><small>Non configurée : <code>sudo atoll offsite</code> sur le serveur.</small></p>
         {/if}
@@ -249,6 +267,21 @@
   {/if}
 </dialog>
 
+<dialog bind:this={offDlg} oncancel={() => (offForm = null)} aria-labelledby="off-title">
+  {#if offForm}
+    <form onsubmit={offSave}>
+      <h2 id="off-title">Copie hors site</h2>
+      <label>Dépôt restic<input class="field" bind:value={offForm.repo} placeholder="sftp:user@hote:/chemin · s3:… · b2:seau:dossier · /mnt/disque" autocomplete="off" spellcheck="false"></label>
+      <label>Mot de passe du dépôt<input class="field" type="password" bind:value={offForm.password} placeholder={offForm.hasPassword ? 'Inchangé' : ''} autocomplete="new-password"></label>
+      <small class="note">Il chiffre les copies : sans lui, elles sont perdues. Garde-le aussi ailleurs que sur le serveur.</small>
+      <label>Variables du fournisseur<textarea class="field" rows="3" bind:value={offForm.env} placeholder="B2_ACCOUNT_ID=valeur" autocomplete="off" spellcheck="false"></textarea></label>
+      <label>Dossiers à copier (sur le serveur, un par ligne)<textarea class="field" rows="3" bind:value={offForm.paths} placeholder="/srv/atoll" spellcheck="false"></textarea></label>
+      {#if offError}<p class="err" role="alert">{offError}</p>{/if}
+      <div class="row"><button type="button" class="btn" onclick={closeOff}>Annuler</button><button class="btn primary" disabled={busy}>{busy ? 'Test du dépôt…' : 'Tester et enregistrer'}</button></div>
+    </form>
+  {/if}
+</dialog>
+
 <dialog class="small" bind:this={dlgConfirm} oncancel={() => (confirmDel = null)} aria-labelledby="bkc-title">
   {#if confirmDel}
     <form onsubmit={(e) => { e.preventDefault(); doDelete() }}>
@@ -299,7 +332,7 @@
   dialog form, .box { display: flex; flex-direction: column; gap: 10px; padding: 18px 22px; }
   dialog h2 { font-size: 15px; text-align: center; overflow-wrap: anywhere; } dialog .sub { text-align: center; }
   label, .fld { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); } label .field, .fld .btn { align-self: stretch; }
-  .field { height: 28px; } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .two:has(label:only-child) { grid-template-columns: 1fr; }
+  .field { height: 28px; } textarea.field { height: auto; padding: 6px 10px; resize: vertical; font: inherit; } .note { color: var(--muted); font-size: 11.5px; } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .two:has(label:only-child) { grid-template-columns: 1fr; }
   label.chk { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
   .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
   .chips li { background: var(--accent-soft); border-radius: 12px; padding: 2px 4px 2px 10px; font-size: 12px; color: var(--text); }

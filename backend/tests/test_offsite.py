@@ -181,6 +181,66 @@ def test_router_guest_read_only_and_missing_service(tmp_path):
     assert make(tmp_path / "absent")[0].post("/api/offsite/run").status_code == 503
 
 
+def test_config_from_atoll_is_tested_then_saved_and_secret_kept_when_blank(host, monkeypatch, tmp_path):
+    box, _ = host
+    calls = fake_restic(monkeypatch)
+    monkeypatch.setitem(sys.modules, "fcntl", SimpleNamespace(flock=lambda *a: None, LOCK_EX=2, LOCK_NB=4))
+    monkeypatch.setattr(script.sys, "argv", ["atoll-offsite.py"])
+    new = {"repo": "/mnt/disque", "password": "", "env": {}, "paths": [str(tmp_path)]}
+    (box / "offsite-config").write_text(json.dumps(new))
+    script.main()
+    saved = json.loads(Path(script.CONF).read_text())
+    assert saved["repo"] == "/mnt/disque" and saved["password"] == "mdp" and saved["env"] == {"AWS_ACCESS_KEY_ID": "k"}
+    assert not (box / "offsite-config").exists() and json.loads((box / "offsite-config.json").read_text())["ok"] is True
+    assert [c[0] for c in calls] == ["cat", "cat", "backup", "forget"]               # test du dépôt, puis la première copie
+
+
+def test_config_refused_keeps_the_previous_one_and_never_leaks_the_password(host, monkeypatch, tmp_path):
+    box, _ = host
+    before = Path(script.CONF).read_text()
+    fake_restic(monkeypatch, repo_exists=False, init_ok=False)
+    for bad in ({"repo": "/x", "password": "p", "paths": [str(tmp_path)]}, {"repo": "/x", "password": "p", "paths": [str(tmp_path / "absent")]},
+                {"repo": "", "paths": []}, ["pas", "un", "objet"]):
+        (box / "offsite-config").write_text(json.dumps(bad))
+        script.main()
+        answer = json.loads((box / "offsite-config.json").read_text())
+        assert answer["ok"] is False and answer["message"]
+    assert Path(script.CONF).read_text() == before
+    assert "motdepasse" not in script.hide_credentials("sftp:alice:motdepasse@hote:/d")
+
+
+def test_router_config_sends_a_private_file_and_reports_the_host_answer(tmp_path):
+    c, audit = make(tmp_path)
+    body = {"repo": "/mnt/d", "password": "mdp", "paths": ["/srv/data"], "env": {"B2_ACCOUNT_ID": "x"}}
+    seen = {}
+
+    def host_loop(ok, message=""):
+        def loop():
+            end = time.time() + 3
+            while time.time() < end:
+                f = tmp_path / "offsite-config"
+                if f.exists():
+                    seen["mode"] = f.stat().st_mode & 0o777
+                    seen["body"] = json.loads(f.read_text())
+                    f.unlink()
+                    (tmp_path / "offsite-config.json").write_text(json.dumps({"at": int(time.time()) + 1, "ok": ok, "message": message}))
+                    return
+                time.sleep(0.05)
+        threading.Thread(target=loop, daemon=True).start()
+
+    host_loop(True)
+    assert c.post("/api/offsite/config", json=body).json() == {"ok": True}
+    assert seen["body"]["password"] == "mdp" and (seen["mode"] == 0o600 or sys.platform == "win32")
+    assert audit.entries[-1][1] == "offsite-config" and "mdp" not in str(audit.entries)
+    host_loop(False, "Dépôt injoignable")
+    r = c.post("/api/offsite/config", json=body)
+    assert r.status_code == 400 and "injoignable" in r.json()["detail"]
+    assert c.post("/api/offsite/config", json={**body, "paths": ["relatif"]}).status_code == 400
+    assert c.post("/api/offsite/config", json={**body, "env": {"mauvais nom": "x"}}).status_code == 400
+    assert make(tmp_path, admin=False)[0].post("/api/offsite/config", json=body).status_code == 403
+    assert make(tmp_path, read_only=True)[0].post("/api/offsite/config", json=body).status_code == 403
+
+
 def test_alerts_report_offsite_problem_once():
     sent = []
 

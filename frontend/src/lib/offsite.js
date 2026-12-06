@@ -19,3 +19,26 @@ export function offsiteView(d, now = Date.now() / 1000) {
   if (d.problem) return { tone: 'warn', value: ago(s.last_success, now), sub: 'Aucune copie récente' }
   return { tone: 'ok', value: ago(s.last_success, now), sub: s.message || 'Dernière copie réussie' }
 }
+
+const ENV_LINE = /^([A-Z][A-Z0-9_]{1,60})=(.+)$/
+
+/** Formulaire → corps de POST /api/offsite/config, ou { error }. Variables : une « NOM=valeur » par ligne ; dossiers : un par ligne. */
+export function configBody(f) {
+  const repo = f.repo.trim()
+  const paths = f.paths.split('\n').map((p) => p.trim()).filter(Boolean)
+  const env = {}
+  for (const line of f.env.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const m = ENV_LINE.exec(line)
+    if (!m) return { error: `Variable invalide : « ${line.split('=')[0]} » (format NOM=valeur, nom en majuscules).` }
+    env[m[1]] = m[2]
+  }
+  if (!repo) return { error: 'Indique le dépôt.' }
+  if (!f.password && !f.hasPassword) return { error: 'Choisis un mot de passe.' }
+  if (!paths.length) return { error: 'Indique au moins un dossier à copier.' }
+  const bad = paths.find((p) => !p.startsWith('/'))
+  if (bad) return { error: `Chemin absolu attendu : ${bad}` }
+  return { body: { repo, password: f.password, env, paths } }
+}
+
+/** Valeurs de départ du formulaire : le dépôt et les dossiers déjà enregistrés (les secrets ne reviennent jamais). */
+export const configForm = (d) => ({ repo: d?.state?.repo ?? '', password: '', env: '', paths: (d?.state?.paths ?? []).join('\n'), hasPassword: !!d?.state?.configured })

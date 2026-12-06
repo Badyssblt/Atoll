@@ -390,6 +390,7 @@ Description=Demande de copie hors site venant d'Atoll
 
 [Path]
 PathExists=/run/atoll/offsite
+PathExists=/run/atoll/offsite-config
 
 [Install]
 WantedBy=multi-user.target

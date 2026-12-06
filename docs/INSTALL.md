@@ -92,7 +92,7 @@ les ports des services restent ouverts sur l'adresse Tailscale (les noms s'ajout
 | `atoll status` / `url` / `code` | état, adresse, code d'installation |
 | `atoll logs [service]` | journaux en direct |
 | `atoll start` / `stop` / `restart` | cycle de vie |
-| `atoll offsite` | configure la copie chiffrée hors site (restic ; `sudo apt install restic` d'abord) : dépôt, mot de passe, dossiers. Une copie part ensuite chaque nuit ; « Copier maintenant » est dans Sauvegardes |
+| `atoll offsite` | configure la copie chiffrée hors site en terminal (restic ; `sudo apt install restic` d'abord), même formulaire que Sauvegardes › Hors site : dépôt, mot de passe, dossiers. Une copie part ensuite chaque nuit ; « Copier maintenant » est dans Sauvegardes |
 | `atoll update [--version X.Y.Z]` | (aussi proposé par une carte de notification dans l'app quand une version sort : voir ci-dessous) télécharge la dernière image (ou celle indiquée), met à jour les fichiers d'installation et relance (quelques secondes) ; revenir en arrière = `atoll update --version <ancienne>` |
 | `atoll reconfigure --disk-write` / `--no-disk-write` / `--share DIR` / `--gpu` / `--no-gpu` | change la configuration de l'hôte et relance |
 | `atoll uninstall [--purge]` | arrête ; `--purge` supprime aussi base, corbeille et historique (le dossier partagé n'est jamais touché) |

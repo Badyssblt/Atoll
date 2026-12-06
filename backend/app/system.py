@@ -145,9 +145,17 @@ class UpdateBody(BaseModel):
     confirm: bool = False
 
 
-async def hand_over(box: Path, name: str, content: str, service: str, wait: float) -> None:
-    """Dépose `content` dans le fichier `name` de la boîte aux lettres et attend que le service de l'hôte le prenne."""
-    (box / f".{name}.tmp").write_text(content)
+async def hand_over(box: Path, name: str, content: str, service: str, wait: float, private: bool = False) -> None:
+    """Dépose `content` dans le fichier `name` de la boîte aux lettres et attend que le service de l'hôte le prenne.
+    `private` : fichier lisible par le seul propriétaire (identifiants)."""
+    tmp = box / f".{name}.tmp"
+    if private:
+        tmp.unlink(missing_ok=True)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+    else:
+        tmp.write_text(content)
     os.replace(box / f".{name}.tmp", box / name)  # atomique : le service ne lit jamais un fichier à moitié écrit
     end = time.monotonic() + wait
     while (box / name).exists():  # le service de l'hôte supprime le fichier dès qu'il l'a lu
@@ -157,10 +165,10 @@ async def hand_over(box: Path, name: str, content: str, service: str, wait: floa
         await asyncio.sleep(0.1)
 
 
-async def ask_host(box: Path, name: str, line: str, service: str, wait: float, settle: float) -> dict:
+async def ask_host(box: Path, name: str, line: str, service: str, wait: float, settle: float, private: bool = False) -> dict:
     """Dépose `line` dans la boîte `name`, puis attend que le service de l'hôte réécrive `name.json` (état daté d'après le dépôt)."""
     start = int(time.time())
-    await hand_over(box, name, line, service, wait)
+    await hand_over(box, name, line, service, wait, private)
     end = time.monotonic() + settle
     while time.monotonic() < end:
         try:

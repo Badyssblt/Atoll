@@ -135,7 +135,7 @@ Administrateur, refusé en lecture seule, audit `perf-mode`. Atoll dépose un se
 
 ## Copie hors site (restic)
 
-- Mot de passe du dépôt et clés du fournisseur : uniquement dans `/etc/atoll/offsite.json` (root, 0600), écrit par `sudo atoll offsite`. Atoll ne les lit pas et l'interface ne les demande pas.
-- Atoll ne peut déposer que le mot « run » dans `/run/atoll/offsite` (administrateur, mode lecture seule refusé, audit). Dossiers et dépôt ne viennent jamais d'une requête.
+- Mot de passe du dépôt et clés du fournisseur : uniquement dans `/etc/atoll/offsite.json` (root, 0600), écrit par `sudo atoll offsite` ou par le formulaire Sauvegardes › Hors site. Atoll ne les relit jamais : le formulaire les dépose une fois dans `/run/atoll/offsite-config` (fichier 0600, tmpfs), le service root les teste, les enregistre et supprime le fichier ; mot de passe vide = on garde l'ancien.
+- Administrateur seulement, mode lecture seule refusé, audit (sans aucun secret) : le mot « run » dans `/run/atoll/offsite`, et la configuration (`POST /api/offsite/config`, noms de variables et chemins absolus contrôlés côté Atoll puis par le service root). Un compte administrateur d'Atoll peut donc changer la destination des copies.
 - L'état publié (`/run/atoll/offsite.json`, lisible par tous) ne contient ni mot de passe ni identifiants d'URL.
 - Sans le mot de passe du dépôt, les copies sont illisibles : le garder ailleurs que sur ce serveur.
