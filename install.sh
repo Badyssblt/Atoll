@@ -381,6 +381,29 @@ WantedBy=multi-user.target
 UNIT
       systemctl daemon-reload && systemctl enable --now atoll-battery.path >/dev/null 2>&1 && systemctl enable atoll-battery.service >/dev/null 2>&1         || warn "Le service atoll-battery n'a pas démarré : la limite de charge de la batterie restera indisponible."
     fi
+    # Wi-Fi allumé / éteint : Atoll dépose seulement « on » ou « off » dans /run/atoll/wifi ; ce service (root) lance $DIR/atoll-wifi.py,
+    # qui bloque ou débloque la radio (rfkill) et refuse d'éteindre sans connexion filaire.
+    if [ -f "$DIR/atoll-wifi.py" ] && command -v python3 >/dev/null; then
+      cat > /etc/systemd/system/atoll-wifi.path <<'UNIT'
+[Unit]
+Description=Demande Wi-Fi allumé ou éteint venant d'Atoll
+
+[Path]
+PathExists=/run/atoll/wifi
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      cat > /etc/systemd/system/atoll-wifi.service <<UNIT
+[Unit]
+Description=Wi-Fi allumé ou éteint à la demande d'Atoll
+
+[Service]
+Type=oneshot
+ExecStart=$(command -v python3) $DIR/atoll-wifi.py
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-wifi.path >/dev/null 2>&1         || warn "Le service atoll-wifi n'a pas démarré : l'interrupteur Wi-Fi restera indisponible."
+    fi
     # Copie chiffrée hors site (restic) : les identifiants du dépôt restent sur le serveur (« sudo atoll offsite » écrit /etc/atoll/offsite.json, root).
     # Atoll dépose seulement « run » dans /run/atoll/offsite ; un minuteur lance la copie chaque nuit. Sans configuration, ces services ne font rien.
     if [ -f "$DIR/atoll-offsite.py" ] && command -v python3 >/dev/null; then

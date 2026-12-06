@@ -133,6 +133,11 @@ Administrateur, refusé en lecture seule, audit `perf-mode`. Atoll dépose un se
 - Le secret du client est gardé en clair en base (comme le secret de la double authentification : il faut pouvoir l'envoyer à Authentik). L'adresse de retour est limitée à l'adresse d'Atoll utilisée au moment de l'activation.
 - Si Authentik tombe, la connexion locale (mot de passe) reste disponible : ne supprime pas le compte administrateur local.
 
+## Wi-Fi
+
+- Atoll dépose seulement `on` ou `off` dans `/run/atoll/wifi` (administrateur, mode lecture seule refusé, audit). Le service root `atoll-wifi` n'écrit que `soft` des radios rfkill de type `wlan`.
+- Éteindre est refusé sans connexion filaire établie (vérifié par Atoll pour le message, par le service root pour la sécurité) : on ne peut pas se couper soi-même. Allumer reste toujours permis.
+
 ## Copie hors site (restic)
 
 - Mot de passe du dépôt et clés du fournisseur : uniquement dans `/etc/atoll/offsite.json` (root, 0600), écrit par `sudo atoll offsite` ou par le formulaire Sauvegardes › Hors site. Atoll ne les relit jamais : le formulaire les dépose une fois dans `/run/atoll/offsite-config` (fichier 0600, tmpfs), le service root les teste, les enregistre et supprime le fichier ; mot de passe vide = on garde l'ancien.

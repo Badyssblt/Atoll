@@ -35,7 +35,7 @@ COPY --from=front /front/dist ./static
 ARG IMAGE_REF=ghcr.io/badyssblt/atoll:latest
 COPY install.sh docker-compose.yml docker-compose.gpu.yml docker-compose.build.yml /dist/
 COPY scripts/atoll /dist/atoll
-COPY scripts/claude-runner.py scripts/host-services.py scripts/atoll-apt.py scripts/atoll-perf.py scripts/atoll-storage.py scripts/atoll-expose.py scripts/atoll-battery.py scripts/atoll-offsite.py scripts/hostops.py scripts/hosttasks.py scripts/hostunity.py /dist/
+COPY scripts/claude-runner.py scripts/host-services.py scripts/atoll-apt.py scripts/atoll-perf.py scripts/atoll-storage.py scripts/atoll-expose.py scripts/atoll-battery.py scripts/atoll-offsite.py scripts/atoll-wifi.py scripts/hostops.py scripts/hosttasks.py scripts/hostunity.py /dist/
 COPY hook/ /dist/hook/
 RUN sed -i "s|^IMAGE_DEFAULT=.*|IMAGE_DEFAULT=\"${IMAGE_REF}\"|" /dist/install.sh && chmod 755 /dist/install.sh /dist/atoll
 

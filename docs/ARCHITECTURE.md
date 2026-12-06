@@ -45,6 +45,7 @@ Navigateur (Svelte)  ──HTTP/SSE/WebSocket──►  Atoll (FastAPI, 1 worker
 | `offsite.py` (+ `scripts/atoll-offsite.py`) | Copie chiffrée hors site (`/api/offsite`), boîte aux lettres `/ctl/offsite`, service root `atoll-offsite` + minuteur de nuit ; état publié sans secret. Admin seulement. |
 | `oidc.py` | Connexion à Atoll avec Authentik (`/api/auth/oidc/*`), table `oidc` de `auth.py`, groupe Authentik → administrateur. |
 | `battery.py` (+ `scripts/atoll-battery.py`) | Limite de charge de la batterie (`/api/battery/limit`), boîte aux lettres `/ctl/battery`, service root `atoll-battery` (réapplique le seuil au démarrage). Admin seulement. |
+| `wifi.py` (+ `scripts/atoll-wifi.py`) | Wi-Fi allumé / éteint (`/api/wifi`, lecture de `/sys/class/rfkill`), boîte aux lettres `/ctl/wifi` (`on` / `off`), service root `atoll-wifi` (rfkill) ; refuse d'éteindre sans connexion filaire. Interrupteur dans Moniteur › Réseau. |
 | `expose.py` (+ `scripts/atoll-expose.py`) | Exposition sur Internet par Tailscale Funnel (`/api/expose`), boîte aux lettres `/ctl/expose`, service root `atoll-expose`. Admin seulement. |
 | `store.py` (`CustomApps`, `check_app`, `build_custom`) | Apps Docker personnalisées (`/api/store/custom`), modèles en SQLite, revalidés à la lecture. |
 | `usage.py` | Espace occupé (`GET /api/usage?path=&refresh=`) : taille de chaque élément d'un dossier et plus gros fichiers, portée de Fichiers, un parcours à la fois, cache 10 min. App `Stockage.svelte` (treemap : `lib/storage.js`). |

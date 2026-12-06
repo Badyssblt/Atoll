@@ -126,6 +126,7 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 - Copie hors site : `restic` sur le vrai serveur (installation, `restic init` sur un vrai dépôt, parsing de `backup --json`, code de retour 3), minuteur de nuit, republication de l'état au démarrage ; test de restauration à faire à la main (`restic restore latest`).
 - Connexion Authentik d'Atoll : flux complet jamais joué contre un vrai Authentik (création du fournisseur « atoll », découverte `.well-known`, claim `groups` dans `userinfo`, adresse de retour via `tailscale serve`).
 - Limite de charge : portable réel (BAT1) dont le noyau expose `charge_control_end_threshold` (sinon les boutons n'apparaissent pas) ; seuil réappliqué au démarrage par `atoll-battery.service` ; unité créée par `atoll update` (`--units-only`).
+- Wi-Fi : portable réel avec radio rfkill (`/sys/class/rfkill/*/type` = `wlan`) ; écriture de `soft` par le service root, état conservé au redémarrage par systemd-rfkill ; détection du câble (`device` sans `wireless`, `operstate` = `up`) sur le vrai matériel.
 - Funnel : syntaxe de `tailscale funnel` avec cible `http://<ip-tailscale>:port`, forme de `tailscale serve status --json`, ports 8443/10000 seulement (443 pris par Atoll), prérequis (HTTPS activé, attribut Funnel dans les ACL). `atoll-expose` jamais lancé : relancer l'installation pour créer l'unité.
 - Batterie : sysfs et NUT (`upsc`) jamais lus sur du vrai matériel.
 - Apps perso : image réelle, droits des dossiers de données créés par Docker en root.

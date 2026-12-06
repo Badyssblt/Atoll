@@ -7,6 +7,8 @@
   import { groupTemps } from '../lib/temps.js'
   import { offsite } from '../lib/offsite.svelte.js'
   import { offsiteView } from '../lib/offsite.js'
+  import { store } from '../lib/store.svelte.js'
+  import { wifiView } from '../lib/wifi.js'
   import { onMount } from 'svelte'
   import { sparkPath, formatBytes, formatPercent, formatDuration, formatTemp, formatRate, tempTone, diskTone } from '../lib/format.js'
 
@@ -40,6 +42,23 @@
     up: G('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.3 1.4"/>'),
   }
   const off = $derived(offsiteView(offsite.data))
+  let wifi = $state(null)   // { present, enabled, hard, wired, can_set } ; null : invité ou pas encore lu
+  let wifiBusy = $state(false)
+  const wv = $derived(wifiView(wifi))
+  async function wifiLoad() {
+    try { const r = await fetch('/api/wifi'); wifi = r.ok ? await r.json() : null } catch { /* on garde la dernière lecture */ }
+  }
+  async function wifiSet(enabled) {
+    wifiBusy = true
+    try {
+      const r = await fetch('/api/wifi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Action refusée.')
+      wifi = j
+      store.toast(enabled ? 'Wi-Fi allumé' : 'Wi-Fi éteint')
+    } catch (e) { store.toast(e.message, 'err') } finally { wifiBusy = false }
+  }
+  $effect(() => { if (tab === 'net') wifiLoad() })
   onMount(() => { offsite.load(); const t = setInterval(() => offsite.load(), 60000); return () => clearInterval(t) })
   const worst = $derived(Math.max(0, ...(d?.disks ?? []).filter((k) => !k.error).map((k) => k.percent)))
   const tiles = $derived([
@@ -174,6 +193,10 @@
           {/if}
 
         {:else if tab === 'net'}
+          {#if wv}
+            <div class="wifi"><span>Wi-Fi <span class="state {wv.tone}">{wv.label}</span>{#if wv.hint} <small class="muted">{wv.hint}</small>{/if}</span>
+              {#if wv.canToggle}<button class="btn" disabled={wifiBusy} onclick={() => wifiSet(!wifi.enabled)}>{wifi.enabled ? 'Éteindre' : 'Allumer'}</button>{/if}</div>
+          {/if}
           <table>
             <thead><tr><th>Interface</th><th>Lien</th><th class="num">Reçu</th><th class="num">Envoyé</th></tr></thead>
             <tbody>
@@ -266,6 +289,7 @@
   td { height: 36px; padding: 0 2px; border-bottom: .5px solid var(--line); }
   tr:last-child td { border-bottom: 0; }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .wifi { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 14px 0; font-size: 12.5px; }
   .muted { color: var(--muted); } p.muted { margin: 12px 14px; }
   td:nth-child(2) { white-space: nowrap; }
   .meter { display: inline-block; vertical-align: middle; width: calc(100% - 52px); max-width: 220px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
