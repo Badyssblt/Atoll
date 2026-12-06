@@ -44,6 +44,7 @@ export const SETTINGS_PANES = [
   { id: 'desktop', label: 'Bureau et Dock', icon: 'layers', words: 'dock taille icônes loupe widgets agrandissement' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', words: 'push téléphone pwa alertes appareil permission claude' },
   { id: 'network', label: 'Réseau', icon: 'link', words: 'tailscale tailnet dns vpn adresses' },
+  { id: 'lan', label: 'Réseau local', icon: 'pulse', words: 'ports ouverts écoute appareils wake on lan réveil débit speedtest pare-feu ufw règles firewall' },
   { id: 'security', label: 'Sécurité', icon: 'shield', words: 'compte mot de passe double authentification appareils connexion' },
   { id: 'storage', label: 'Stockage', icon: 'save', words: 'disque corbeille espace écriture volume' },
   { id: 'updates', label: 'Mises à jour', icon: 'download', words: 'atoll système apt redémarrage version' },

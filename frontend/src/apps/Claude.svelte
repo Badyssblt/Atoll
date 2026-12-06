@@ -382,8 +382,9 @@
                 {#if b.type === 'user'}
                   <div class="msg user"><p>{b.text}</p></div>
                 {:else if b.type === 'image'}
-                  <a class="shot" href={`/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}`} target="_blank" rel="noopener">
-                    <img src={`/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}`} alt="Envoyée dans la conversation" loading="lazy" />
+                  {@const src = `/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}${b.sub != null ? `?sub=${b.sub}` : ''}`}
+                  <a class="shot" class:seen={b.tool} href={src} target="_blank" rel="noopener">
+                    <img {src} alt={b.tool ? 'Image regardée par Claude' : 'Envoyée dans la conversation'} loading="lazy" />
                   </a>
                 {:else if b.type === 'assistant'}
                   <div class="msg claude">
@@ -610,6 +611,7 @@
   .msg.user { align-self: flex-end; max-width: 80%; background: var(--soft); border-radius: 20px; padding: 9px 15px; }
   .msg.user p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
   .shot { align-self: flex-end; max-width: min(360px, 100%); border-radius: 14px; overflow: hidden; line-height: 0; box-shadow: 0 0 0 .5px rgba(0,0,0,.12); }
+  .shot.seen { align-self: flex-start; max-width: min(560px, 100%); }
   .shot img { display: block; max-width: 100%; max-height: 300px; object-fit: contain; background: rgba(0,0,0,.04); }
   .md { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
   .md :global(p) { margin: 0 0 10px; } .md :global(p:last-child) { margin-bottom: 0; }

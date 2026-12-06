@@ -45,6 +45,7 @@ from .usage import make_router as usage_router
 from .storage import make_router as storage_router
 from .battery import make_router as battery_router
 from .wifi import make_router as wifi_router
+from .netctl import Speed, make_router as net_router
 from .expose import make_router as expose_router
 from .offsite import make_router as offsite_router, problem as offsite_problem, read_state as offsite_state
 from .oidc import make_router as oidc_router
@@ -259,6 +260,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.include_router(battery_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit,
                                       lambda: monitor.power.read(), settings.read_only))
     app.include_router(wifi_router(settings.host_sys, settings.ctl_dir, lambda request: admin_scope(request)[1], audit, settings.read_only))
+    app.include_router(net_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit, settings.read_only, Speed(settings.db_path)))
     app.include_router(hostsvc_router(hostsvc, audit, actor_of, settings.read_only, guard=lambda request: admin_scope(request)[1]))
     app.include_router(tailnet_router(Access(settings.db_path), routes, audit, actor_of, settings.read_only,
                                       guard=lambda request: admin_scope(request)[1], login_enabled=lambda: auth.enabled,
@@ -266,7 +268,9 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.include_router(claude_router(claude, broker, tmux, audit, actor_of, settings.read_only,
                                      settings.hook_token, settings.hook_wait), dependencies=admin_only)
     runner = runner or Runner(str(Path(settings.ctl_dir) / "claude.sock") if settings.ctl_dir else "")
-    app.include_router(agent_router(Agents(runner, broker, settings.hook_wait), claude, audit, actor_of, settings.read_only),
+    agents = Agents(runner, broker, settings.hook_wait)
+    agents.notify = lambda title, text, sid: push.notify(title, text, app="claude", tag=f"done-{sid}")
+    app.include_router(agent_router(agents, claude, audit, actor_of, settings.read_only),
                        dependencies=admin_only)
 
     @app.get("/api/live")

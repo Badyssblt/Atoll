@@ -7,6 +7,7 @@ dans le transcript (claude.py) ; ce module n'ajoute que ce qui se passe *mainten
 """
 import asyncio
 import json
+import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, Request
@@ -17,6 +18,7 @@ from .claude import SESSION_RE, ClaudeSessions, clip, tool_summary
 from .permissions import PermissionBroker
 
 TEXT_MAX = 20_000
+NOTIFY_AFTER = 20.0  # un tour plus court que ça ne vaut pas une notification : tu regardais l'écran
 SUBAGENT_TOOLS = ("Task", "Agent")
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
@@ -93,6 +95,7 @@ class Live:
         self.waiting = 0
         self.error = ""
         self.result: dict | None = None
+        self.turn_start: float | None = None  # heure d'envoi du dernier message d'Atoll (monotonic)
 
     def feed(self, ev: dict) -> None:
         t, parent = ev.get("type"), ev.get("parent_tool_use_id")
@@ -153,6 +156,7 @@ class Agents:
     def __init__(self, runner: Runner, broker: PermissionBroker, hook_wait: float = 540.0):
         self.runner, self.broker, self.hook_wait = runner, broker, hook_wait
         self.live: dict[str, Live] = {}
+        self.notify = None  # async (titre, texte, sid) : Web Push « Claude a terminé »
         self._tasks: dict[str, asyncio.Task] = {}
         self._subs: dict[str, set[asyncio.Queue]] = {}
 
@@ -180,6 +184,9 @@ class Agents:
         try:
             async for ev in self.runner.attach(live.sid):
                 live.feed(ev)
+                if ev.get("type") == "result" and self.notify and live.turn_start and time.monotonic() - live.turn_start >= NOTIFY_AFTER:
+                    live.turn_start = None  # seuls les tours lancés d'ici comptent : le rejeu de l'historique (durée ≈ 0) ne notifie pas
+                    asyncio.ensure_future(self._done(live, bool(ev.get("is_error"))))
                 req = ev.get("request") or {}
                 if ev.get("type") == "control_request" and req.get("subtype") == "can_use_tool":
                     asyncio.ensure_future(self._ask(live, ev))
@@ -188,6 +195,17 @@ class Agents:
             live.error, live.stopped = str(e), True
         live.running = False
         self._publish(live.sid)
+
+    async def _done(self, live: Live, failed: bool) -> None:
+        try:
+            await self.notify("Claude a rencontré une erreur" if failed else "Claude a terminé", live.cwd.rstrip("/").rsplit("/", 1)[-1], live.sid)
+        except Exception:  # une notification ratée ne doit jamais gêner la conversation
+            pass
+
+    async def send(self, sid: str, text: str) -> None:
+        await self.runner.call({"op": "send", "sid": sid, "text": text})
+        if sid in self.live:
+            self.live[sid].turn_start = time.monotonic()
 
     def cancel(self, sid: str) -> None:
         """Interruption ou arrêt : les demandes d'autorisation encore en attente pour cette session n'ont plus lieu d'être."""
@@ -291,7 +309,7 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
 
         async def go():
             await agents.ensure(sid, body.cwd, False, body.mode, body.model)
-            await agents.runner.call({"op": "send", "sid": sid, "text": text})
+            await agents.send(sid, text)
         await run(who, "agent-start", sid, go(), f"{body.cwd[:120]} · {body.mode} · {body.model} · {len(text)} caractères")
         return {"id": sid}
 
@@ -307,7 +325,7 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
 
         async def go():
             await agents.ensure(sid, cwd, bool(path), live.mode if live else "default", live.model if live else "default")
-            await agents.runner.call({"op": "send", "sid": sid, "text": text})
+            await agents.send(sid, text)
         await run(who, "agent-send", sid, go(), f"{len(text)} caractères")
         return {"sent": True}
 

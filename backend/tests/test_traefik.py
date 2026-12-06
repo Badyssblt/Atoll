@@ -186,3 +186,39 @@ def test_check_flags_dead_dns_and_unreachable_traefik(mock_docker, tmp_path, mon
         by = {s["id"]: s for s in c.get("/api/traefik/check").json()["steps"]}
         assert by["traefik"]["ok"] is False and by["dns"]["ok"] is False and by["routes"]["ok"] is False
         assert "film.maison.lan" in by["routes"]["detail"]
+
+
+# ---------- HTTPS : autorité locale limitée au domaine ----------
+
+def test_https_issues_a_cert_limited_to_the_domain(mock_docker, tmp_path):
+    from cryptography import x509
+
+    containers(mock_docker)
+    with TestClient(app_for(tmp_path)) as c:
+        assert c.put("/api/traefik/https", json={"on": True}).status_code == 409                      # pas de domaine
+        c.put("/api/traefik/domain", json={"domain": "maison.lan"})
+        c.put("/api/traefik/routes", json={"routes": [{"key": "jellyfin:8096", "host": "film"}]})
+        assert "tls" not in written(tmp_path) and c.get("/api/traefik/ca.pem").status_code == 404
+        assert c.put("/api/traefik/https", json={"on": True}).json()["on"] is True
+        conf = written(tmp_path)
+        assert conf["http"]["routers"]["film"]["entryPoints"] == ["web", "websecure"] and conf["http"]["routers"]["film"]["tls"] == {}
+        assert conf["tls"]["certificates"] == [{"certFile": "/etc/traefik/dynamic/atoll-cert.pem", "keyFile": "/etc/traefik/dynamic/atoll-key.pem"}]
+        leaf = x509.load_pem_x509_certificate((tmp_path / "atoll-cert.pem").read_bytes())
+        ca = x509.load_pem_x509_certificate(c.get("/api/traefik/ca.pem").content)
+        names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+        assert names == ["maison.lan", "*.maison.lan"] and leaf.issuer == ca.subject
+        leaf.verify_directly_issued_by(ca)
+        nc = ca.extensions.get_extension_for_class(x509.NameConstraints).value
+        assert [n.value for n in nc.permitted_subtrees] == ["maison.lan"]       # l'autorité ne vaut que pour ce domaine
+        assert not any(f.name.startswith("ca") for f in tmp_path.iterdir())     # la clé de l'autorité n'est jamais écrite pour Traefik
+        assert "PRIVATE KEY" not in ca.public_bytes(__import__("cryptography").hazmat.primitives.serialization.Encoding.PEM).decode()
+        v = c.get("/api/traefik").json()["https"]
+        assert v["on"] is True and v["ca"] is True and v["expires"]
+        first = (tmp_path / "atoll-cert.pem").read_bytes()
+        c.put("/api/traefik/routes", json={"routes": []})
+        c.put("/api/traefik/routes", json={"routes": [{"key": "jellyfin:8096", "host": "film"}]})
+        assert (tmp_path / "atoll-cert.pem").read_bytes() == first               # pas de nouveau certificat à chaque écriture
+        c.put("/api/traefik/domain", json={"domain": "autre.lan"})                # autre domaine : nouvelle autorité, à réinstaller
+        assert x509.load_pem_x509_certificate(c.get("/api/traefik/ca.pem").content).subject != ca.subject
+        assert c.put("/api/traefik/https", json={"on": False}).json()["on"] is False
+        assert "tls" not in written(tmp_path)

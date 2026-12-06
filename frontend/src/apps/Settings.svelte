@@ -2,6 +2,7 @@
   import Icon from '../components/Icon.svelte'
   import TailnetAccess from '../components/TailnetAccess.svelte'
   import ExposePanel from '../components/ExposePanel.svelte'
+  import LanPanel from '../components/LanPanel.svelte'
   import { session } from '../lib/auth.svelte.js'
   import { store } from '../lib/store.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
@@ -242,6 +243,16 @@
         <div class="embed grp pad"><TailnetAccess /></div>
         <h2>Exposer sur Internet</h2>
         <div class="embed grp pad"><ExposePanel /></div>
+
+      {:else if pane === 'lan'}
+        <h2>Ports en écoute</h2>
+        <div class="embed grp pad"><LanPanel part="ports" /></div>
+        <h2>Appareils du réseau</h2>
+        <div class="embed grp pad"><LanPanel part="devices" /></div>
+        <h2>Débit</h2>
+        <div class="embed grp pad"><LanPanel part="speed" /></div>
+        <h2>Pare-feu</h2>
+        <div class="embed grp pad"><LanPanel part="firewall" /></div>
 
       {:else if pane === 'security'}
         {#if session.enabled}

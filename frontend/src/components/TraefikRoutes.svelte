@@ -3,7 +3,7 @@
   import { store } from '../lib/store.svelte.js'
   import { validDomain, hostErrors, routesPayload, addressOf } from '../lib/traefik.js'
 
-  let { httpPort = null } = $props()
+  let { httpPort = null, httpsPort = null } = $props()
 
   let domain = $state('')
   let rows = $state([])
@@ -32,6 +32,10 @@
   async function verify() {
     checking = true; err = ''
     try { report = await t.check() } catch (e) { err = e.message } finally { checking = false }
+  }
+  async function toggleHttps(on) {
+    busy = true; err = ''
+    try { await t.setHttps(on); store.toast(on ? 'HTTPS activé' : 'HTTPS désactivé') } catch (e) { err = e.message } finally { busy = false }
   }
   async function apply() {
     touched = true
@@ -84,7 +88,16 @@
     </table>
     {#if err}<p class="err" role="alert">{err}</p>{/if}
     <div class="actions"><button class="btn primary" disabled={!t.enabled || busy || !dirty} onclick={apply}>Appliquer</button></div>
-    <p class="muted small">Adresses servies en HTTP seulement.</p>
+    <h3>HTTPS</h3>
+    <label class="check">
+      <input type="checkbox" checked={t.https.on} disabled={!t.enabled || busy} onchange={(e) => toggleHttps(e.currentTarget.checked)}>
+      <span>Chiffrer les adresses{#if t.https.on && t.https.expires}<small class="muted"> (certificat valable jusqu'au {t.https.expires})</small>{/if}</span>
+    </label>
+    {#if t.https.on}
+      <p class="muted small">Atoll crée une autorité locale limitée à <span class="mono">{t.domain}</span> et signe le certificat de Traefik. Installe-la une fois sur chaque appareil, sinon le navigateur affiche un avertissement. Adresses en HTTPS sur le port {httpsPort ?? 'HTTPS de Traefik'}.</p>
+      <div class="actions"><a class="btn" href="/api/traefik/ca.pem" download="atoll-ca.pem">Télécharger l'autorité (.pem)</a></div>
+      <p class="muted small">Si le domaine change, une nouvelle autorité est créée : à réinstaller.</p>
+    {/if}
 
     <h3>Vérification</h3>
     <div class="actions"><button class="btn" onclick={verify} disabled={checking}>{checking ? 'Vérification…' : 'Vérifier'}</button></div>
@@ -98,7 +111,7 @@
         {/each}
       </ul>
       {#if report.addresses.length}
-        <p class="muted small">Adresses prêtes (HTTP, port {report.port}) :</p>
+        <p class="muted small">Adresses prêtes (port {report.port}) :</p>
         <ul class="steps">
           {#each report.addresses as a (a.host)}
             <li><span class="mark {a.ok ? 'ok' : 'ko'}" aria-hidden="true">{a.ok ? '✓' : '✗'}</span><a href={a.url} target="_blank" rel="noopener">{a.url}</a><small class="muted"> {a.name}</small></li>
@@ -113,6 +126,8 @@
   h3 { margin: 18px 0 8px; font-size: 13px; }
   .muted { color: var(--muted); } .small { font-size: 12px; line-height: 1.45; }
   .err { color: #d1343b; }
+  label.check { flex-direction: row; align-items: center; gap: 8px; }
+  a.btn { text-decoration: none; }
   .note { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 12px; line-height: 1.5; }
   label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
   .row { display: flex; gap: 6px; } .row .field { flex: 1; min-width: 0; }

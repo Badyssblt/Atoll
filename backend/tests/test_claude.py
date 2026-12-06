@@ -456,3 +456,20 @@ def test_usage_model_and_context_count_each_message_once(home):
     assert (m["model"], m["context"]) == ("claude-opus-5-5", 1210)
     todo = next(e for e in h["events"] if e.get("todos"))
     assert todo["todos"] == [{"text": "Lire", "status": "completed"}, {"text": "Corriger", "status": "in_progress"}]
+
+
+def test_images_that_claude_looked_at_are_shown_from_the_tool_result(home):
+    seen = "bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee"
+    session_file(home, SID2, [dict(type="user", uuid=IMG_UUID, message={"role": "user", "content": "Montre"}),
+        dict(type="user", uuid=seen, message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": [
+            {"type": "text", "text": "capture"}, {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/svg+xml", "data": PNG}}]}]}),
+        *convo("v9")[1:]])
+    s = ClaudeSessions(str(home))
+    path = s.find(SID2)
+    (img,) = [e for e in s.history(path)["events"] if e["kind"] == "image"]  # le SVG est écarté
+    assert (img["uuid"], img["index"], img["sub"], img["tool"]) == (seen, 0, 1, True) and "data" not in img
+    assert s.image(path, seen, 0, 1) == (PNG_BYTES, "image/png")
+    assert s.image(path, seen, 0, 0) is None and s.image(path, seen, 0, 9) is None and s.image(path, seen, 1, 1) is None
+    r = TestClient(app_for(home, FakeTmux(PANES))).get(f"/api/claude/sessions/{SID2}/images/{seen}/0?sub=1")
+    assert r.status_code == 200 and r.content == PNG_BYTES

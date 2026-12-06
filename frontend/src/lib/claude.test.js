@@ -95,7 +95,10 @@ describe('conversation', () => {
   })
   it('garde les images comme blocs à part', () => {
     const blocks = groupEvents([{ id: 'u:1', kind: 'image', uuid: 'u', index: 1 }, { id: 'a', kind: 'assistant', text: 'Vu' }])
-    expect(blocks).toEqual([{ type: 'image', id: 'u:1', uuid: 'u', index: 1 }, { type: 'assistant', id: 'a', text: 'Vu', ts: undefined }])
+    expect(blocks).toEqual([{ type: 'image', id: 'u:1', uuid: 'u', index: 1, sub: undefined, tool: false }, { type: 'assistant', id: 'a', text: 'Vu', ts: undefined }])
+  })
+  it('marque les images que Claude a regardées', () => {
+    expect(groupEvents([{ id: 'x', kind: 'image', uuid: 'u', index: 0, sub: 1, tool: true }])[0]).toMatchObject({ sub: 1, tool: true })
   })
   it('garde seulement les échecs, rattachés à leur série', () => {
     const blocks = groupEvents([

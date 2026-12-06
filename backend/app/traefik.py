@@ -8,14 +8,20 @@ Le fichier est du JSON (valide en YAML), produit par `json.dumps` : un nom ou un
 de configuration, et ils sont de toute façon validés par expression régulière avant d'être enregistrés.
 """
 import asyncio
+import datetime as dt
 import json
 import os
 import re
 import sqlite3
 from pathlib import Path
 
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from .docker_client import DockerClient, DockerUnavailable
@@ -26,6 +32,55 @@ LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$")
 DOMAIN_RE = re.compile(r"^(?=.{4,100}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,60}:\d{1,5}$")
 SKIP = ("docker-socket-proxy", "frame-proxy")  # briques d'Atoll : jamais proposées
+
+
+CERT_DIR = "/etc/traefik/dynamic"  # où Traefik voit les fichiers écrits par Atoll (volume atoll-traefik-dynamic)
+CERT_DAYS, RENEW_DAYS = 800, 30    # au-delà de ~825 jours, Apple refuse le certificat
+
+
+def _pem_key(k) -> str:
+    return k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+
+
+def make_ca(domain: str) -> tuple[str, str]:
+    """Autorité locale « Atoll » limitée à `domain` et ses sous-domaines (name constraints) : même installée sur un appareil,
+    elle ne peut pas servir à usurper un autre site. Renvoie (clé PEM, certificat PEM)."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"Atoll local CA ({domain})")])
+    now = dt.datetime.now(dt.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=3650))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
+            .add_extension(x509.NameConstraints([x509.DNSName(domain)], None), critical=True)
+            .sign(key, hashes.SHA256()))
+    return _pem_key(key), cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+def make_leaf(domain: str, ca_key_pem: str, ca_cert_pem: str) -> tuple[str, str]:
+    """Certificat de *.domain et domain signé par l'autorité locale. Renvoie (clé PEM, certificat PEM)."""
+    ca_key = serialization.load_pem_private_key(ca_key_pem.encode(), None)
+    ca = x509.load_pem_x509_certificate(ca_cert_pem.encode())
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = dt.datetime.now(dt.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"*.{domain}")])).issuer_name(ca.subject)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=CERT_DAYS))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(domain), x509.DNSName(f"*.{domain}")]), critical=False)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+            .sign(ca_key, hashes.SHA256()))
+    return _pem_key(key), cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+def leaf_ok(path: Path, domain: str) -> bool:
+    """Le certificat écrit existe, couvre bien ce domaine et ne expire pas dans moins de RENEW_DAYS jours."""
+    try:
+        cert = x509.load_pem_x509_certificate(path.read_bytes())
+        names = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+    except (OSError, ValueError, x509.ExtensionNotFound):
+        return False
+    return f"*.{domain}" in names and cert.not_valid_after_utc > dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=RENEW_DAYS)
 
 
 class Routes:
@@ -51,6 +106,52 @@ class Routes:
         self._db.execute("INSERT INTO traefik_meta (key, value) VALUES ('domain', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (domain,))
         self._db.commit()
         self.render()
+
+    def _meta(self, key: str) -> str:
+        row = self._db.execute("SELECT value FROM traefik_meta WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else ""
+
+    def _set_meta(self, key: str, value: str) -> None:
+        self._db.execute("INSERT INTO traefik_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+        self._db.commit()
+
+    @property
+    def https(self) -> bool:
+        return self._meta("https") == "1"
+
+    def set_https(self, on: bool) -> None:
+        self._set_meta("https", "1" if on else "0")
+        self.render()
+
+    def ca_pem(self) -> str:
+        """Certificat (public) de l'autorité locale, à installer sur les appareils ; vide tant qu'elle n'existe pas."""
+        return self._meta("ca_cert") if self._meta("ca_domain") == self.domain else ""
+
+    def cert_expires(self) -> str:
+        try:
+            return x509.load_pem_x509_certificate((Path(self.out).parent / "atoll-cert.pem").read_bytes()).not_valid_after_utc.date().isoformat()
+        except (OSError, ValueError):
+            return ""
+
+    def ensure_cert(self) -> bool:
+        """Écrit le certificat de Traefik si besoin (autorité refaite quand le domaine change : à réinstaller sur les appareils).
+        La clé de l'autorité reste dans la base d'Atoll ; Traefik ne voit que le certificat du site."""
+        domain = self.domain
+        if not (self.enabled and domain):
+            return False
+        if self._meta("ca_domain") != domain or not self._meta("ca_key"):
+            key, cert = make_ca(domain)
+            self._set_meta("ca_key", key); self._set_meta("ca_cert", cert); self._set_meta("ca_domain", domain)
+            (Path(self.out).parent / "atoll-cert.pem").unlink(missing_ok=True)
+        folder = Path(self.out).parent
+        if not leaf_ok(folder / "atoll-cert.pem", domain):
+            key, cert = make_leaf(domain, self._meta("ca_key"), self._meta("ca_cert"))
+            for name, text in (("atoll-key.pem", key), ("atoll-cert.pem", cert)):
+                tmp = folder / f".{name}.tmp"
+                tmp.write_text(text, encoding="ascii", newline="\n")
+                os.chmod(tmp, 0o644)  # shortcut : Traefik doit pouvoir lire la clé du site (jamais celle de l'autorité) ; durcir si Traefik passe non-root
+                os.replace(tmp, folder / name)
+        return True
 
     def routes(self) -> dict[str, str]:
         return dict(self._db.execute("SELECT key, host FROM traefik_routes ORDER BY host").fetchall())
@@ -83,11 +184,18 @@ class Routes:
         if not domain:
             return {}
         routers, services = {}, {}
+        tls = self.https and self.ensure_cert()
         for key, host in self.routes().items():
             port = key.rsplit(":", 1)[1]
-            routers[host] = {"rule": f"Host(`{host}.{domain}`)", "service": host, "entryPoints": ["web"]}
+            routers[host] = {"rule": f"Host(`{host}.{domain}`)", "service": host, "entryPoints": ["web", "websecure"] if tls else ["web"],
+                             **({"tls": {}} if tls else {})}
             services[host] = {"loadBalancer": {"servers": [{"url": f"http://{self.bind_ip}:{port}"}]}}
-        return {"http": {"routers": routers, "services": services}} if routers else {}
+        if not routers:
+            return {}
+        out = {"http": {"routers": routers, "services": services}}
+        if tls:
+            out["tls"] = {"certificates": [{"certFile": f"{CERT_DIR}/atoll-cert.pem", "keyFile": f"{CERT_DIR}/atoll-key.pem"}]}
+        return out
 
     def render(self) -> None:
         if not self.enabled:
@@ -118,11 +226,11 @@ async def candidates(docker: DockerClient, bind_ip: str) -> tuple[dict[str, dict
     return found, traefik
 
 
-async def traefik_port(docker: DockerClient) -> int | None:
-    """Port de l'hôte où Traefik écoute en HTTP (celui de son port 80), s'il est installé."""
+async def traefik_port(docker: DockerClient, private: int = 80) -> int | None:
+    """Port de l'hôte où Traefik écoute en HTTP (son port 80) ou en HTTPS (443), s'il est installé."""
     for c in await docker.list_containers():
         if (c.get("Labels") or {}).get(LABEL) == "traefik":
-            return next((p["PublicPort"] for p in c.get("Ports") or [] if p.get("PrivatePort") == 80 and p.get("PublicPort")), None)
+            return next((p["PublicPort"] for p in c.get("Ports") or [] if p.get("PrivatePort") == private and p.get("PublicPort")), None)
     return None
 
 
@@ -144,6 +252,10 @@ def default_host(info: dict, siblings: int) -> str:
 
 class DomainBody(BaseModel):
     domain: str = ""
+
+
+class HttpsBody(BaseModel):
+    on: bool
 
 
 class RouteItem(BaseModel):
@@ -171,7 +283,8 @@ def make_router(routes: Routes, docker: DockerClient, audit, actor_of, read_only
         services = [{"key": k, **info, "on": k in chosen, "host": chosen.get(k) or default_host(info, per_name[info["name"]])}
                     for k, info in sorted(found.items())]
         return {"enabled": routes.enabled and not read_only, "read_only": read_only, "installed": installed,
-                "domain": routes.domain, "services": services}
+                "domain": routes.domain, "services": services,
+                "https": {"on": routes.https, "expires": routes.cert_expires() if routes.https else "", "ca": bool(routes.ca_pem())}}
 
     @r.get("/check")
     async def check():
@@ -179,6 +292,7 @@ def make_router(routes: Routes, docker: DockerClient, audit, actor_of, read_only
         try:
             found, installed = await candidates(docker, routes.bind_ip)
             port = await traefik_port(docker)
+            tls_port = await traefik_port(docker, 443) if routes.https else None
         except DockerUnavailable:
             raise HTTPException(503, "Docker est injoignable")
         domain, ip = routes.domain, routes.bind_ip
@@ -208,7 +322,8 @@ def make_router(routes: Routes, docker: DockerClient, audit, actor_of, read_only
         for key, host in routes.routes().items():
             if key in found and port is not None:
                 code = await probe(ip, port, f"{host}.{domain}")
-                addresses.append({"name": found[key]["name"], "host": f"{host}.{domain}", "url": f"http://{host}.{domain}:{port}/",
+                url = f"https://{host}.{domain}:{tls_port}/" if routes.https and tls_port else f"http://{host}.{domain}:{port}/"
+                addresses.append({"name": found[key]["name"], "host": f"{host}.{domain}", "url": url,
                                   "status": code, "ok": code is not None and code < 400})
         bad = [a["host"] for a in addresses if not a["ok"]]
         step("routes", not bad if addresses else None,
@@ -229,6 +344,25 @@ def make_router(routes: Routes, docker: DockerClient, audit, actor_of, read_only
         routes.set_domain(value)
         await audit.record(who, "traefik-domain", value or "(aucun)", "ok")
         return {"domain": value}
+
+    @r.put("/https")
+    async def https(body: HttpsBody, request: Request):
+        """HTTPS sur les adresses : Atoll fait une autorité locale limitée au domaine et signe un certificat pour Traefik."""
+        who = actor_of(request)
+        if read_only or not routes.enabled:
+            raise HTTPException(403, "Mode lecture seule" if read_only else "Adresses Traefik désactivées (voir l'installation)")
+        if body.on and not routes.domain:
+            raise HTTPException(409, "Choisis d'abord un domaine")
+        routes.set_https(body.on)
+        await audit.record(who, "traefik-https", routes.domain or "(aucun)", "ok", "activé" if body.on else "désactivé")
+        return {"on": routes.https, "expires": routes.cert_expires() if routes.https else "", "ca": bool(routes.ca_pem())}
+
+    @r.get("/ca.pem")
+    async def ca():
+        pem = routes.ca_pem()
+        if not pem:
+            raise HTTPException(404, "Aucune autorité : active d'abord HTTPS")
+        return Response(pem, media_type="application/x-pem-file", headers={"Content-Disposition": 'attachment; filename="atoll-ca.pem"'})
 
     @r.put("/routes")
     async def put_routes(body: RoutesBody, request: Request):

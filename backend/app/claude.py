@@ -91,6 +91,11 @@ def events_from(obj: dict) -> list[dict]:
         elif kind == "tool_result":
             out.append({"id": eid, "ts": ts, "kind": "result", "tool_use_id": b.get("tool_use_id"),
                         "ok": not b.get("is_error"), "text": clip(result_text(b.get("content")).strip(), 400)})
+            for j, x in enumerate(b.get("content") if isinstance(b.get("content"), list) else []):
+                src = x.get("source") or {} if isinstance(x, dict) and x.get("type") == "image" else {}
+                if src.get("type") == "base64" and src.get("media_type") in IMAGE_TYPES and base:
+                    # Image que Claude a regardée (capture lue avec Read, rendu du Model Studio…) : `sub` = rang dans le résultat.
+                    out.append({"id": f"{eid}:{j}", "ts": ts, "kind": "image", "uuid": base, "index": i, "sub": j, "media": src["media_type"], "tool": True})
     return out
 
 
@@ -241,8 +246,9 @@ class ClaudeSessions:
                 break
         return out
 
-    def image(self, path: Path, uuid: str, index: int) -> tuple[bytes, str] | None:
-        """Octets et type de l'image n°`index` du message `uuid` (relue dans le transcript, jamais mise en mémoire)."""
+    def image(self, path: Path, uuid: str, index: int, sub: int | None = None) -> tuple[bytes, str] | None:
+        """Octets et type de l'image n°`index` du message `uuid` (relue dans le transcript, jamais mise en mémoire).
+        `sub` : rang de l'image dans le résultat d'outil n°`index` (images que Claude a regardées)."""
         if not SESSION_RE.match(uuid):
             return None
         needle = uuid.encode()
@@ -254,6 +260,9 @@ class ClaudeSessions:
                     content = (obj.get("message") or {}).get("content")
                     if obj.get("uuid") == uuid and isinstance(content, list) and 0 <= index < len(content):
                         b = content[index]
+                        if sub is not None:
+                            inner = b.get("content") if isinstance(b, dict) and b.get("type") == "tool_result" else None
+                            b = inner[sub] if isinstance(inner, list) and 0 <= sub < len(inner) else None
                         src = b.get("source") or {} if isinstance(b, dict) and b.get("type") == "image" else {}
                         if src.get("type") == "base64" and src.get("media_type") in IMAGE_TYPES:
                             try:

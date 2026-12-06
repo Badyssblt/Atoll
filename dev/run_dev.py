@@ -99,6 +99,17 @@ rows = [
     dict(type="user", uuid="u2", timestamp="2026-12-03T09:00:20Z", message=dict(role="user", content=[
         dict(type="tool_result", tool_use_id="t3", is_error=True, content="2 tests échoués")])),
 ]
+import base64, struct, zlib  # noqa: E402
+
+
+def demo_png(w=320, h=180):  # dégradé, sans dépendance : un faux rendu que Claude « a regardé »
+    raw = b"".join(bytes([0]) + bytes(v for x in range(w) for v in (40 + x * 150 // w, 90 + y * 120 // h, 200)) for y in range(h))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return bytes([137]) + b"PNG" + bytes([13, 10, 26, 10]) + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+rows.append(dict(type="user", uuid="33333333-3333-3333-3333-333333333333", timestamp="2026-12-03T09:00:30Z", message=dict(role="user", content=[
+    dict(type="tool_result", tool_use_id="t1", content=[dict(type="image", source=dict(type="base64", media_type="image/png", data=base64.b64encode(demo_png()).decode()))])])))
 (proj / f"{SID}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
 
 
@@ -270,6 +281,52 @@ def fake_expose_act(line, data):
 
 expose.survey, expose.act = fake_expose_survey, fake_expose_act
 threading.Thread(target=lambda: [expose.main() if (ctl / "expose").exists() else time.sleep(.3) for _ in iter(int, 1)], daemon=True).start()
+
+
+# Faux service réseau : le vrai script, avec de fausses commandes système (ss, ip neigh, ufw, speedtest) gardées en mémoire.
+_spec = importlib.util.spec_from_file_location("atoll_net", Path(__file__).parents[1] / "scripts" / "atoll-net.py")
+net = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(net)
+net.BOX = str(ctl)
+NL = chr(10)
+FW = {"active": True, "rules": [("Anywhere on tailscale0", "ALLOW IN", "Anywhere"), ("22/tcp", "ALLOW IN", "Anywhere")]}
+SS = NL.join([
+    'tcp LISTEN 0 4096 127.0.0.1:2375 0.0.0.0:* users:(("docker-proxy",pid=1,fd=4))',
+    'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=3,fd=3))',
+    'tcp LISTEN 0 128 [::]:22 [::]:* users:(("sshd",pid=3,fd=4))',
+    'tcp LISTEN 0 4096 100.64.0.1:8080 0.0.0.0:* users:(("docker-proxy",pid=2,fd=4))',
+    'tcp LISTEN 0 4096 0.0.0.0:8096 0.0.0.0:* users:(("jellyfin",pid=9,fd=4))'])
+
+
+def fake_net_run(args, timeout=20):
+    if args[:2] == ["ss", "-H"]:
+        return SS
+    if args[:2] == ["ip", "-j"]:
+        return json.dumps([{"dst": "192.168.1.20", "dev": "eth0", "lladdr": "b8:27:eb:00:11:22", "state": ["REACHABLE"]},
+                           {"dst": "192.168.1.31", "dev": "eth0", "lladdr": "aa:bb:cc:00:11:33", "state": ["STALE"]}])
+    if args[0] == "ufw" and args[1] == "status":
+        if not FW["active"]:
+            return "Status: inactive" + NL
+        rows = "".join(f"[ {i}] {t:<26}{a:<12}{f}" + NL for i, (t, a, f) in enumerate(FW["rules"], 1))
+        return "Status: active" + NL + NL + "     To                         Action      From" + NL + "     --                         ------      ----" + NL + rows
+    if args[0] == "ufw":
+        if args[-1] == "enable":
+            FW["active"] = True
+        elif args[1] == "disable":
+            FW["active"] = False
+        elif args[1] == "delete":
+            FW["rules"].pop(int(args[-1]) - 1)
+        elif args[1] in ("allow", "deny") and "tailscale0" not in args:
+            FW["rules"].append((args[-1] if "/" in args[-1] else f"{args[-1]}/{args[3]}", f"{args[1].upper()} IN", args[4] if "from" in args else "Anywhere"))
+        return ""
+    return "{}"
+
+
+net.run, net.shutil.which = fake_net_run, lambda n: f"/usr/bin/{n}"
+net.names = lambda ips, budget=3.0: {"192.168.1.20": "raspberrypi.lan"}
+net.speedtest = lambda: {"down": 481.2, "up": 93.4, "ping": 11.8, "server": "Orange (Paris)", "at": int(time.time())}
+net.wake = lambda mac: f"Signal de réveil envoyé à {mac}"
+threading.Thread(target=lambda: [net.main() if (ctl / "net").exists() else time.sleep(.3) for _ in iter(int, 1)], daemon=True).start()
 
 
 settings = Settings.from_env()

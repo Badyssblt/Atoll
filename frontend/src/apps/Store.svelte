@@ -271,7 +271,7 @@
             </section>
           {/if}
 
-          {#if man.id === 'traefik'}<h2>Adresses</h2><section class="box"><TraefikRoutes httpPort={man.installed.map?.['80']} /></section>{/if}
+          {#if man.id === 'traefik'}<h2>Adresses</h2><section class="box"><TraefikRoutes httpPort={man.installed.map?.['80']} httpsPort={man.installed.map?.['443']} /></section>{/if}
 
           <h2>Informations</h2>
           <dl class="box info">

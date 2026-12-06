@@ -65,8 +65,8 @@ def make_router(sessions: ClaudeSessions, broker: PermissionBroker, tmux: Tmux, 
         return await asyncio.to_thread(sessions.history, path, max(1, min(limit, 1000)), max(0, before))
 
     @r.get("/claude/sessions/{sid}/images/{uuid}/{index}")
-    async def image(sid: str, uuid: str, index: int):
-        found = await asyncio.to_thread(sessions.image, need_session(sid), uuid, index)
+    async def image(sid: str, uuid: str, index: int, sub: int | None = None):
+        found = await asyncio.to_thread(sessions.image, need_session(sid), uuid, index, sub)
         if not found:
             raise HTTPException(404, "Image introuvable")
         return Response(found[0], media_type=found[1], headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"})

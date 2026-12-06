@@ -122,6 +122,7 @@ Administrateur, refusé en lecture seule, audit `perf-mode`. Atoll dépose un se
 
 ## Surfaces encore ouvertes (à savoir)
 
+- Réseau (`netctl.py`, `atoll-net.py`) : administrateur seulement, refusé en lecture seule, audit de chaque action. Le service root ne comprend que `scan`, `wake MAC`, `speedtest`, `allow|deny PORT/proto [source]`, `delete N`, `enable`, `disable` (arguments revérifiés, commandes sans shell). Le pare-feu ne se coupe pas l'accès : `enable` autorise Tailscale et SSH d'abord, la règle `tailscale0` ne se retire pas. Les ports publiés par Docker contournent ufw. HTTPS Traefik : autorité locale limitée au domaine, clé de l'autorité jamais écrite dans le volume de Traefik ; le certificat de l'autorité (public) se télécharge, le client doit l'installer lui-même.
 - Tant qu'aucun compte administrateur n'existe, tout reste ouvert (comportement historique). Ensuite, terminal, Claude Code, actions Docker, Centre d'apps et Traefik sont réservés à l'administrateur (`need_admin` dans `main.py` ; exceptions : `GET /api/store` pour le lanceur — sans les variables d'environnement choisies dans « Gérer », lues par `GET /api/store/{id}/config` réservé à l'administrateur —, `POST /api/hook/permission` authentifié par jeton). La liste des services Docker, le Moniteur et le dossier partagé restent visibles des invités.
 - Cookie `Secure` derrière `tailscale serve` : non vérifié.
 - Les logos officiels restent la propriété de leurs projets (voir `LOGOS.md`).

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 
 from fastapi.testclient import TestClient
 
@@ -172,3 +173,27 @@ def test_live_reports_the_model_announced_by_claude():
     live = Live(SID, "/p", model="sonnet")
     live.feed({"type": "system", "subtype": "init", "model": "claude-sonnet-5-5"})
     assert (live.view()["model"], live.view()["model_id"]) == ("sonnet", "claude-sonnet-5-5")
+
+
+async def test_long_turn_notifies_when_done_but_short_turns_and_replays_do_not():
+    sent = []
+
+    async def notify(title, text, sid):
+        sent.append((title, text, sid))
+    result = {"type": "result", "total_cost_usd": 0, "duration_ms": 1, "num_turns": 1}
+    runner = FakeRunner([result])
+    agents = Agents(runner, PermissionBroker(), hook_wait=2)
+    agents.notify = notify
+    await agents.ensure(SID, "/home/u/projet", True)
+    await asyncio.sleep(0.02)
+    assert sent == []  # rejeu d'un ancien résultat : aucun tour lancé ici
+    agents.live[SID].turn_start = time.monotonic() - 5
+    await agents._follow(agents.live[SID])
+    assert sent == []  # tour de 5 s : trop court
+    agents.live[SID].turn_start = time.monotonic() - 60
+    await agents._follow(agents.live[SID])
+    await asyncio.sleep(0.02)
+    assert sent == [("Claude a terminé", "projet", SID)]
+    await agents._follow(agents.live[SID])
+    await asyncio.sleep(0.02)
+    assert len(sent) == 1  # une seule notification par tour

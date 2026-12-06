@@ -146,7 +146,7 @@ export function groupEvents(events) {
       blocks.push({ type: e.kind, id: e.id, text: e.text, ts: e.ts })
     } else if (e.kind === 'image') {
       run = null
-      blocks.push({ type: 'image', id: e.id, uuid: e.uuid, index: e.index })
+      blocks.push({ type: 'image', id: e.id, uuid: e.uuid, index: e.index, sub: e.sub, tool: !!e.tool })
     } else if (e.kind === 'tool' && !e.todos) { // la liste de tâches a son propre panneau
       if (!run) blocks.push((run = { type: 'tools', id: e.id, items: [], failures: [] }))
       run.items.push(e)
