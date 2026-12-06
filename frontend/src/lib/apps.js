@@ -44,3 +44,36 @@ export function stateOf(app) {
 
 /** Adresse d'une page de l'app à partir de son adresse de base et d'un chemin du catalogue (« /merge-pdfs »). */
 export const menuUrl = (base, path) => base.replace(/\/+$/, '') + path
+
+/** Formulaire « Ajouter une app » (texte libre) → modèle envoyé au serveur, ou { error }. Le serveur revérifie tout. */
+export function parseCustomForm(f) {
+  const lines = (t) => (t ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const name = (f.name ?? '').trim(), image = (f.image ?? '').trim()
+  if (!name) return { error: 'Donne un nom à l’app.' }
+  if (!/^[a-z0-9][a-z0-9./_-]*(:[A-Za-z0-9._-]+)?$/.test(image)) return { error: 'Image invalide : en minuscules, comme nginx:1.27 ou ghcr.io/proprio/app:latest.' }
+  const ports = []
+  for (const tok of (f.ports ?? '').split(/[\s,;]+/).filter(Boolean)) {
+    const m = /^(\d{1,5})(\/(tcp|udp))?$/.exec(tok)
+    if (!m || +m[1] < 1 || +m[1] > 65535) return { error: `Port « ${tok} » invalide (exemples : 80, 53/udp).` }
+    ports.push({ container: +m[1], ...(m[3] === 'udp' ? { udp: true } : {}) })
+  }
+  if (!ports.length) return { error: 'Indique au moins un port du conteneur (par exemple 80).' }
+  const web = f.web ? +f.web : null
+  if (web && !ports.some((p) => p.container === web)) return { error: `Le port web ${web} n’est pas dans la liste des ports.` }
+  if (web) ports.find((p) => p.container === web).web = true
+  const volumes = [], used = new Set()
+  for (const path of lines(f.volumes)) {
+    if (!/^\/[A-Za-z0-9._/-]*$/.test(path) || path === '/') return { error: `Dossier « ${path} » invalide : un chemin dans le conteneur, comme /data.` }
+    let sub = path.split('/').filter(Boolean).pop().toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/^-+/, '') || 'data'
+    for (let i = 2; used.has(sub); i++) sub = `${sub.replace(/-\d+$/, '')}-${i}`
+    used.add(sub)
+    volumes.push({ container: path, sub })
+  }
+  const env = {}
+  for (const l of lines(f.env)) {
+    const m = /^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(l)
+    if (!m) return { error: `Variable « ${l.slice(0, 30)} » invalide : écris NOM=valeur, avec un nom en MAJUSCULES.` }
+    env[m[1]] = m[2]
+  }
+  return { payload: { name, image, summary: (f.summary ?? '').trim(), ports, volumes, env } }
+}

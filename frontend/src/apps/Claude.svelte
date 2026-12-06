@@ -22,6 +22,8 @@
   let newOpen = $state(false)
   let newCwd = $state('')
   let newText = $state('')
+  let newMode = $state('default')
+  const MODES = [['default', 'Demander avant d’agir'], ['acceptEdits', 'Accepter les modifications'], ['auto', 'Auto'], ['bypassPermissions', 'Tout autoriser ⚠']]
   let creating = $state(false)
   let otherDir = $state(false)   // dossier saisi à la main plutôt que choisi parmi les récents
   let note = $state('')
@@ -165,6 +167,11 @@
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Le service Claude Code ne répond pas.')
   }
 
+  async function setMode(mode) {
+    note = ''
+    try { await agentPost(`${selected}/mode`, { mode }) } catch (e) { note = e.message }
+  }
+
   const interrupt = () => agentPost(`${selected}/interrupt`).catch((e) => (note = e.message))
 
   // Nouvelle conversation : le service de l'hôte lance claude ; le transcript n'existe qu'après le premier échange, on attend qu'il apparaisse.
@@ -174,7 +181,7 @@
     note = ''
     try {
       const r = await fetch('/api/agent/sessions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: newCwd.trim(), text: newText.trim() }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: newCwd.trim(), text: newText.trim(), mode: newMode }),
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.detail || 'Impossible de démarrer la conversation.')
@@ -360,7 +367,11 @@
             <textarea bind:value={text} onkeydown={(e) => onKey(e)} rows="1" disabled={!canType} aria-label="Message pour Claude"
                       placeholder={canType ? 'Répondre à Claude…' : whyNot}></textarea>
             <div class="bar">
-              {#if !agentOn}
+              {#if agentOn}
+                <select class="chip" value={live?.mode ?? 'default'} onchange={(e) => setMode(e.currentTarget.value)} aria-label="Mode de permission" title="Mode de permission">
+                  {#each MODES.filter(([k]) => k !== 'bypassPermissions' || live?.mode === k) as [k, l]}<option value={k}>{l}</option>{/each}
+                </select>
+              {:else}
                 <button type="button" class="chip" onclick={nextMode} disabled={!sendable} title={sendable ? 'Passe au mode suivant (Maj+Tab dans Claude Code)' : whyNot}>
                   <span class="dot {TONE[modeTone(meta.mode)]}"></span>{meta.mode_label ?? 'Mode inconnu'}
                 </button>
@@ -398,7 +409,7 @@
           <div class="hello">
             <span class="glyph" aria-hidden="true">✻</span>
             <h2>Que veux-tu faire ?</h2>
-            <p>Claude Code travaille sur le serveur, dans le dossier choisi. Il te demandera avant de modifier un fichier ou de lancer une commande.</p>
+            <p>Claude Code travaille sur le serveur, dans le dossier choisi. Selon le mode choisi, il te demandera avant de modifier un fichier ou de lancer une commande.</p>
             <form class="composer big" onsubmit={(ev) => { ev.preventDefault(); createConv() }}>
               <!-- svelte-ignore a11y_autofocus -->
               <textarea bind:value={newText} onkeydown={(e) => onKey(e, createConv)} rows="3" autofocus aria-label="Premier message" placeholder="Décris la tâche…"></textarea>
@@ -414,6 +425,9 @@
                     </select>
                   {/if}
                 </label>
+                <select class="chip" bind:value={newMode} aria-label="Mode de permission" title="Mode de permission">
+                  {#each MODES as [k, l]}<option value={k}>{l}</option>{/each}
+                </select>
                 <span class="spacer">{newCwd}</span>
                 <button class="send" disabled={creating || !newCwd.trim() || !newText.trim()} aria-label="Démarrer la conversation">
                   {#if creating}<span class="spin light"></span>{:else}<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>{/if}

@@ -73,7 +73,7 @@ def test_create_starts_then_sends_and_audits():
         out = c.post("/api/agent/sessions", json={"cwd": "/home/u/projet", "text": " bonjour "}).json()
         assert [x["op"] for x in r.calls if x["op"] != "list"] == ["start", "send"]
         start, send = [x for x in r.calls if x["op"] in ("start", "send")]
-        assert start == {"op": "start", "sid": out["id"], "cwd": "/home/u/projet", "resume": False}
+        assert start == {"op": "start", "sid": out["id"], "cwd": "/home/u/projet", "resume": False, "mode": "default"}
         assert send["text"] == "bonjour"
         assert c.get("/api/audit").json()["entries"][0]["action"] == "agent-start"
         assert c.post("/api/agent/sessions", json={"cwd": "relatif", "text": "x"}).status_code == 400
@@ -110,3 +110,15 @@ async def test_permission_request_goes_through_the_broker_and_answers_claude():
     resp = next(c for c in runner.calls if c["op"] == "respond")
     assert (resp["request_id"], resp["behavior"], resp["input"]["file_path"]) == ("r1", "allow", "/p/a.txt")
     assert json.dumps(agents.view(SID))  # sérialisable pour le flux SSE
+
+
+def test_mode_is_chosen_at_start_and_can_change_afterwards():
+    r = FakeRunner()
+    with TestClient(app_for(r)) as c:
+        assert c.post("/api/agent/sessions", json={"cwd": "/home/u/p", "text": "x", "mode": "nimporte"}).status_code == 400
+        sid = c.post("/api/agent/sessions", json={"cwd": "/home/u/p", "text": "x", "mode": "bypassPermissions"}).json()["id"]
+        assert [x for x in r.calls if x["op"] == "start"][0]["mode"] == "bypassPermissions"
+        assert c.post(f"/api/agent/sessions/{sid}/mode", json={"mode": "bypassPermissions"}).status_code == 400
+        assert c.post(f"/api/agent/sessions/{sid}/mode", json={"mode": "auto"}).status_code == 200
+        assert r.calls[-1] == {"op": "mode", "sid": sid, "mode": "auto"}
+        assert c.get("/api/audit").json()["entries"][0]["action"] == "agent-mode"

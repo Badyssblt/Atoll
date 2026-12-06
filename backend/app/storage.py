@@ -8,13 +8,12 @@ import asyncio
 import json
 import os
 import re
-import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .system import hand_over
+from .system import ask_host
 
 DEVICE = re.compile(r"^[a-z0-9]{2,32}$")
 DATASET = re.compile(r"^[A-Za-z0-9_.:/-]{1,200}$")
@@ -40,19 +39,10 @@ def make_router(ctl_dir: str, guard, audit, read_only: bool = False, wait: float
     lock = asyncio.Lock()
 
     async def order(line: str) -> dict:
-        """Dépose l'ordre et attend la réponse du service (état réécrit après le dépôt)."""
         if not can():
             raise HTTPException(503, "Indisponible : relance la commande d'installation pour activer le service sur le serveur")
         async with lock:
-            start = int(time.time())
-            await hand_over(Path(ctl_dir), "storage", line, "atoll-storage", wait)
-            end = time.monotonic() + settle
-            while time.monotonic() < end:
-                st = read_state(ctl_dir)
-                if st and st.get("at", 0) >= start:
-                    return st
-                await asyncio.sleep(0.3)
-        raise HTTPException(504, "Le service atoll-storage n'a pas répondu à temps")
+            return await ask_host(Path(ctl_dir), "storage", line, "atoll-storage", wait, settle)
 
     @r.get("")
     async def view(request: Request):

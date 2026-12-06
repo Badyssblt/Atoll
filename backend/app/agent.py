@@ -76,11 +76,14 @@ def blocks_of(ev: dict) -> list[dict]:
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
+MODES = ("default", "acceptEdits", "auto", "bypassPermissions")
+
+
 class Live:
     """Ce qui se passe en ce moment dans une session : texte en cours d'écriture, sous-agents, état."""
 
-    def __init__(self, sid: str, cwd: str):
-        self.sid, self.cwd = sid, cwd
+    def __init__(self, sid: str, cwd: str, mode: str = "default"):
+        self.sid, self.cwd, self.mode = sid, cwd, mode
         self.blocks: dict[int, dict] = {}
         self.agents: dict[str, dict] = {}
         self.running = False
@@ -138,7 +141,7 @@ class Live:
         blocks = [{"type": b["type"], "name": b["name"], "text": b["text"][-TEXT_MAX:], "target": clip(b["json"], 200) if b["type"] == "tool_use" else ""}
                   for _, b in sorted(self.blocks.items())]
         status = "stopped" if self.stopped else "waiting" if self.waiting else "running" if self.running else "idle"
-        return {"id": self.sid, "status": status, "blocks": blocks, "agents": list(self.agents.values()), "error": self.error, "result": self.result}
+        return {"id": self.sid, "status": status, "blocks": blocks, "agents": list(self.agents.values()), "error": self.error, "result": self.result, "mode": self.mode}
 
 
 class Agents:
@@ -150,7 +153,7 @@ class Agents:
 
     def view(self, sid: str) -> dict:
         live = self.live.get(sid)
-        return live.view() if live else {"id": sid, "status": "idle", "blocks": [], "agents": [], "error": "", "result": None}
+        return live.view() if live else {"id": sid, "status": "idle", "blocks": [], "agents": [], "error": "", "result": None, "mode": "default"}
 
     def _publish(self, sid: str) -> None:
         snap = self.view(sid)
@@ -159,12 +162,12 @@ class Agents:
                 q.get_nowait()  # le plus récent l'emporte : un client lent ne retarde jamais Claude
             q.put_nowait(snap)
 
-    async def ensure(self, sid: str, cwd: str, resume: bool) -> None:
+    async def ensure(self, sid: str, cwd: str, resume: bool, mode: str = "default") -> None:
         """Démarre (ou retrouve) la session côté hôte et se met à la suivre."""
-        await self.runner.call({"op": "start", "sid": sid, "cwd": cwd, "resume": resume})
+        await self.runner.call({"op": "start", "sid": sid, "cwd": cwd, "resume": resume, "mode": mode})
         task = self._tasks.get(sid)
         if not task or task.done():
-            self.live[sid] = Live(sid, cwd)  # le service rejoue tout depuis le début : l'état se reconstruit
+            self.live[sid] = Live(sid, cwd, mode)  # le service rejoue tout depuis le début : l'état se reconstruit
             self._tasks[sid] = asyncio.ensure_future(self._follow(self.live[sid]))
 
     async def _follow(self, live: Live) -> None:
@@ -186,7 +189,7 @@ class Agents:
         self._publish(live.sid)
         try:
             d = await self.broker.request({"tool_name": req.get("tool_name", ""), "tool_input": req.get("input"), "session_id": live.sid,
-                                           "cwd": live.cwd, "permission_mode": "default"}, self.hook_wait)
+                                           "cwd": live.cwd, "permission_mode": live.mode}, self.hook_wait)
         finally:
             live.waiting -= 1
         behavior = d.get("behavior") if d.get("behavior") in ("allow", "deny") else "deny"
@@ -214,6 +217,11 @@ class Agents:
 class NewBody(BaseModel):
     cwd: str
     text: str
+    mode: str = "default"
+
+
+class ModeBody(BaseModel):
+    mode: str
 
 
 class MessageBody(BaseModel):
@@ -258,12 +266,14 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
         who, text = writable(request), body.text.strip()
         if not text or not body.cwd.startswith("/"):
             raise HTTPException(400, "Choisis un dossier (chemin absolu) et écris un premier message")
+        if body.mode not in MODES:
+            raise HTTPException(400, "Mode inconnu")
         sid = str(uuid.uuid4())
 
         async def go():
-            await agents.ensure(sid, body.cwd, False)
+            await agents.ensure(sid, body.cwd, False, body.mode)
             await agents.runner.call({"op": "send", "sid": sid, "text": text})
-        await run(who, "agent-start", sid, go(), f"{body.cwd[:120]} · {len(text)} caractères")
+        await run(who, "agent-start", sid, go(), f"{body.cwd[:120]} · {body.mode} · {len(text)} caractères")
         return {"id": sid}
 
     @r.post("/sessions/{sid}/send")
@@ -277,10 +287,21 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
             raise HTTPException(404, "Session inconnue")
 
         async def go():
-            await agents.ensure(sid, cwd, bool(path))
+            await agents.ensure(sid, cwd, bool(path), live.mode if live else "default")
             await agents.runner.call({"op": "send", "sid": sid, "text": text})
         await run(who, "agent-send", sid, go(), f"{len(text)} caractères")
         return {"sent": True}
+
+    @r.post("/sessions/{sid}/mode")
+    async def set_mode(sid: str, body: ModeBody, request: Request):
+        who = writable(request)
+        if body.mode not in MODES or body.mode == "bypassPermissions":
+            raise HTTPException(400, "Mode invalide (« tout autoriser » se choisit au démarrage)")
+        await run(who, "agent-mode", need_id(sid), agents.runner.call({"op": "mode", "sid": sid, "mode": body.mode}), body.mode)
+        if live := agents.live.get(sid):
+            live.mode = body.mode
+            agents._publish(sid)
+        return {"ok": True}
 
     @r.post("/sessions/{sid}/interrupt")
     async def interrupt(sid: str, request: Request):

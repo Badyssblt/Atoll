@@ -17,6 +17,7 @@ export const ICONS = {
   restart: 'M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3',
   logs: 'M3.5 2.5h9v11h-9zM6 6h4M6 8.5h4M6 11h2.5',
   close: 'M4.5 4.5l7 7M11.5 4.5l-7 7',
+  plus: 'M8 3v10M3 8h10',
   pulse: 'M1.5 8h3l2-5 3 10 2-5h3',
   download: 'M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10',
   upload: 'M8 11V3M4.5 6.5 8 3l3.5 3.5M3 13.5h10',

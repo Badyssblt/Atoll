@@ -166,3 +166,24 @@ def test_audit_filters_and_events_route():
     with c:
         assert c.get("/api/events").json() == {"events": []}
         assert c.get("/api/audit?q=zzz&outcome=ok").json() == {"entries": []}
+
+
+def test_ups_reads_only_names_listed_by_upsc(monkeypatch):
+    asked = []
+
+    async def fake_run(*cmd, timeout=15):
+        asked.append(cmd)
+        if cmd[:2] == ("upsc", "-l"):
+            return 0, "ups1\n../etc/passwd\nbad name;x\nups2\n"
+        return (0, f"ups.status: OL\n# {cmd[1]}") if cmd[1] != "ups2@localhost" else (1, "Error: Data stale")
+    monkeypatch.setattr(hostops, "run", fake_run)
+    out = asyncio.run(hostops.ups())
+    assert [u["name"] for u in out["ups"]] == ["ups1"]
+    assert ("upsc", "ups1@localhost") in asked and not any("passwd" in " ".join(c) or ";" in " ".join(c) for c in asked)  # noms relus, validés
+
+
+def test_ups_without_nut_is_empty(monkeypatch):
+    async def missing(*cmd, timeout=15):
+        raise FileNotFoundError("upsc")
+    monkeypatch.setattr(hostops, "run", missing)
+    assert asyncio.run(hostops.ups()) == {"ups": []}

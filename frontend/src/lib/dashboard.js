@@ -10,6 +10,12 @@ export function attention({ totals, system, backups } = {}) {
   const out = []
   const add = (tone, text, app) => out.push({ tone, text, app })
 
+  for (const u of system?.power ?? []) {
+    const name = u.model || (u.kind === 'ups' ? 'Onduleur' : 'Batterie')
+    if (u.on_battery) add('bad', `Coupure de courant : ${name} sur batterie (${u.percent ?? '?'} %${u.minutes ? `, ~${u.minutes} min` : ''})`, 'moniteur')
+    else if (u.low || (u.percent != null && u.percent <= 15 && u.state === 'décharge')) add('warn', `${name} : batterie faible (${u.percent} %)`, 'moniteur')
+  }
+
   if (totals?.stopped) add('bad', `${totals.stopped} service${totals.stopped > 1 ? 's' : ''} arrêté${totals.stopped > 1 ? 's' : ''}`, 'services')
   if (totals?.watch?.length) add('warn', `À surveiller : ${totals.watch.join(', ')}`, 'services')
 

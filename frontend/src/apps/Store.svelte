@@ -2,6 +2,7 @@
   import { useMenus } from '../lib/appmenu.svelte.js'
   import Icon from '../components/Icon.svelte'
   import CatalogIcon from '../components/CatalogIcon.svelte'
+  import CustomAppDialog from '../components/CustomAppDialog.svelte'
   import { traefik } from '../lib/traefik.svelte.js'
   import { slug } from '../lib/traefik.js'
   import { appStore as s, openApp } from '../lib/apps.svelte.js'
@@ -19,6 +20,8 @@
   let formError = $state('')
   let viaTraefik = $state(false)
   let confirmUpdate = $state(false)
+  let customDlg = $state()
+  let confirmRemove = $state(false)
 
   $effect(() => { s.refresh(); traefik.refresh() })
   const hasTraefik = $derived(!!s.apps.find((a) => a.id === 'traefik')?.installed)
@@ -27,6 +30,7 @@
   useMenus(() => [
     { label: 'Catégories', items: cats.map((c) => ({ label: c, checked: category === c, run: () => (category = c) })) },
     { label: 'Catalogue', items: [
+      { label: 'Ajouter une app…', run: () => customDlg?.open(), disabled: !s.enabled },
       { label: 'Rechercher les mises à jour', run: checkUpdates },
       { label: 'Actualiser le catalogue', run: () => s.refresh() },
     ] },
@@ -45,10 +49,22 @@
     formError = ''
     viaTraefik = false
     confirmUpdate = false
+    confirmRemove = false
   }
 
   async function checkUpdates() {
     try { await s.checkUpdates(); store.toast('Recherche des mises à jour lancée') } catch (e) { store.toast(e.message, 'err') }
+  }
+  async function addCustom(payload) {
+    const id = await s.addCustom(payload)
+    category = CATEGORY_ALL
+    const a = s.apps.find((x) => x.id === id)
+    if (a) pick(a)
+    store.toast(`${payload.name} ajoutée : elle est prête à installer`)
+  }
+  async function removeCustom() {
+    confirmRemove = false
+    try { const name = sel.name; await s.removeCustom(sel.id); selId = null; store.toast(`${name} retirée de la liste`) } catch (e) { formError = e.message }
   }
   async function update() {
     confirmUpdate = false
@@ -89,6 +105,7 @@
         <button class="tool" disabled={s.check.state === 'running'} onclick={checkUpdates} title={checked ? `Dernière recherche : ${checked}` : 'Télécharge les nouvelles versions des apps installées'}>
           <Icon name="download" size={14} />{s.check.state === 'running' ? s.check.step ?? 'Recherche…' : 'Rechercher les mises à jour'}</button>
       {/if}
+      <button class="tool" disabled={!s.enabled} onclick={() => customDlg.open()}><Icon name="plus" size={14} />Ajouter une app…</button>
       <span class="grow"></span>
       <input class="field" type="search" bind:value={query} placeholder="Rechercher une app…" aria-label="Rechercher une app">
     </div>
@@ -157,6 +174,9 @@
           <p class="progress" role="status"><span class="spin" aria-hidden="true"></span>{sel.job.step}</p>
         {:else}
           {#if sel.job?.state === 'error'}<p class="err" role="alert">L'installation a échoué : {sel.job.error}</p>{/if}
+          {#if sel.custom}
+            <p class="note">App personnalisée : image <span class="mono">{sel.image}</span>, ajoutée par un administrateur. Elle n'est pas relue par Atoll.</p>
+          {/if}
           <form onsubmit={(e) => { e.preventDefault(); install() }}>
             <div class="actions"><button class="btn primary" disabled={!s.enabled || busy}>Installer {sel.name}</button></div>
             {#if formError}<p class="err" role="alert">{formError}</p>{/if}
@@ -192,6 +212,13 @@
             <p class="muted small">Image <span class="mono">{sel.image}</span>. Ports publiés uniquement sur l'adresse Tailscale du serveur.</p>
             </details>
           </form>
+          {#if sel.custom}
+            {#if confirmRemove}
+              <div class="actions"><button class="btn" onclick={() => (confirmRemove = false)}>Annuler</button><button class="btn primary" onclick={removeCustom}>Retirer {sel.name} de la liste</button></div>
+            {:else}
+              <div class="actions"><button class="btn" disabled={!s.enabled} onclick={() => (confirmRemove = true)}>Supprimer ce modèle…</button></div>
+            {/if}
+          {/if}
         {/if}
       {/if}
     </section>
@@ -199,6 +226,8 @@
     </div>
   </div>
 </div>
+
+<CustomAppDialog bind:this={customDlg} onadd={addCustom} />
 
 <style>
   .grow { flex: 1; }

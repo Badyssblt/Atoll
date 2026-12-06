@@ -484,3 +484,74 @@ def test_image_inspect_is_whitelisted_but_not_path_tricks():
             DockerClient._check("GET", bad)
     with pytest.raises(ForbiddenRequest):
         DockerClient._check("DELETE", "/images/louislam/uptime-kuma:1")
+
+
+# ---------- apps personnalisées ----------
+
+NGINX = {"name": "Mon Site", "image": "nginx:1.27", "ports": [{"container": 80, "default": 8081, "web": True}],
+         "volumes": [{"container": "/usr/share/nginx/html", "sub": "html"}], "env": {"TZ": "Europe/Paris", "MOT_DE_PASSE": "s3cret"}}
+
+
+@pytest.mark.parametrize("patch", [
+    {"image": "Nginx; rm -rf /"}, {"image": "-v/:/host alpine"}, {"image": "nginx@sha256:abc"}, {"name": ""},
+    {"ports": []}, {"ports": [{"container": 0}]}, {"ports": [{"container": 80}, {"container": 80}]},
+    {"volumes": [{"container": "/data", "sub": "../etc"}]}, {"volumes": [{"container": "/data", "sub": "/etc"}]},
+    {"volumes": [{"container": "/data:/host", "sub": "d"}]}, {"env": {"minuscule": "x"}}, {"env": {"A;B": "x"}},
+])
+def test_custom_model_refuses_dangerous_input(patch):
+    from app.store import StoreError, build_custom
+    with pytest.raises(StoreError) as e:
+        build_custom({**NGINX, **patch})
+    assert e.value.status == 400
+
+
+def test_custom_model_is_unprivileged_and_confined_to_the_data_folder():
+    from app.store import build_custom
+    app = build_custom(NGINX)
+    assert app["id"] == "perso-mon-site" and app["custom"] and app["category"] == "Perso"
+    body = container_body(app, {80: 8081}, "perso-mon-site", "/srv/apps", "100.64.0.1")
+    hc = body["HostConfig"]
+    assert hc["Privileged"] is False and hc["SecurityOpt"] == ["no-new-privileges:true"] and "NetworkMode" not in hc and "CapAdd" not in hc
+    assert hc["Binds"] == ["/srv/apps/perso-mon-site/html:/usr/share/nginx/html"]
+    assert hc["PortBindings"]["80/tcp"] == [{"HostIp": "100.64.0.1", "HostPort": "8081"}]
+    assert "Cmd" not in body
+
+
+async def test_custom_app_lifecycle_and_secrets_stay_private(mock_docker, tmp_path):
+    mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[]))
+    mock_docker.post("/images/create").mock(return_value=httpx.Response(200, content=b'{"status":"ok"}\n'))
+    create = mock_docker.post("/containers/create").mock(return_value=httpx.Response(201, json={"Id": "a" * 64}))
+    mock_docker.post(url__regex=r".*/containers/\w+/start").mock(return_value=httpx.Response(204))
+    db = str(tmp_path / "d.sqlite")
+    app = app_for(db_path=db)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            assert (await c.post("/api/store/custom", json={**NGINX, "image": "nginx; evil"})).status_code == 400
+            assert (await c.post("/api/store/custom", json={**NGINX, "name": "Jellyfin"})).status_code == 201  # perso-jellyfin ≠ jellyfin
+            r = await c.post("/api/store/custom", json=NGINX)
+            assert r.status_code == 201 and r.json() == {"id": "perso-mon-site"}
+            listed = (await c.get("/api/store")).json()
+            mine = next(a for a in listed["apps"] if a["id"] == "perso-mon-site")
+            assert mine["custom"] and "s3cret" not in json.dumps(listed)
+            assert (await c.post("/api/store/perso-mon-site/install", json={"ports": {"80": 8081}})).status_code == 202
+            await wait_done(app)
+            assert "MOT_DE_PASSE=s3cret" in json.loads(create.calls[0].request.content)["Env"]
+            e = [x for x in (await c.get("/api/audit")).json()["entries"] if x["action"] == "app-custom-add"]
+            assert e and "s3cret" not in json.dumps(e)
+            assert (await c.request("DELETE", "/api/store/custom/perso-mon-site", json={})).status_code == 409  # confirmation
+            assert (await c.request("DELETE", "/api/store/custom/uptime-kuma", json={"confirm": True})).status_code == 404  # catalogue
+    app2 = app_for(db_path=db)  # redémarrage : le modèle est relu depuis la base
+    assert "perso-mon-site" in app2.state.store.catalog
+
+
+async def test_custom_app_removal_and_read_only(mock_docker, tmp_path):
+    mock_docker.get("/containers/json").mock(return_value=httpx.Response(200, json=[]))
+    app = app_for(db_path=str(tmp_path / "d.sqlite"))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            await c.post("/api/store/custom", json=NGINX)
+            assert (await c.request("DELETE", "/api/store/custom/perso-mon-site", json={"confirm": True})).status_code == 200
+            assert "perso-mon-site" not in app.state.store.catalog
+    ro = app_for(read_only=True)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=ro), base_url="http://t") as c:
+        assert (await c.post("/api/store/custom", json=NGINX)).status_code == 403

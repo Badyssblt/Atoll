@@ -160,6 +160,11 @@ class FakeHost(HostServices):
                     ("sshd", "root", 0.1, 0.1, 9_000_000, 200000), ("minecraft", "badyss", 9.8, 6.0, 1_900_000_000, 40000), ("openbox", "badyss", 0.0, 0.1, 14_000_000, 5400)]
             return {"me": "badyss", "procs": [{"pid": 1000 + i * 37, "user": u, "cpu": round(c + random.random(), 1), "mem": m, "rss": r, "age": a, "state": "S", "name": n, "cmd": n,
                                               "mine": u == "badyss", "killable": u == "badyss", "token": "1"} for i, (n, u, c, m, r, a) in enumerate(rows)]}
+        if req["op"] == "ups":  # créer le fichier dev/ctl/blackout simule une coupure de courant
+            cut = (ctl / "blackout").exists()
+            text = "\n".join([f"battery.charge: {72 if cut else 100}", f"battery.runtime: {1380 if cut else 3600}", "ups.load: 31",
+                              "ups.model: APC Back-UPS ES 700", f"ups.status: {'OB DISCHRG' if cut else 'OL'}"])
+            return {"ups": [{"name": "ups", "text": text}]}
         if req["op"] in ("tasks", "journal"):
             return {"enabled": False, "tasks": []} if req["op"] == "tasks" else {"entries": []}
         info = {"unity-editor": ("Unity Editor", False), "novnc": ("noVNC : voir l'écran :1 dans un navigateur", True)}
@@ -233,6 +238,33 @@ def fake_act(line, data):
 
 storage.survey, storage._act, storage.act = fake_survey, storage.act, fake_act
 threading.Thread(target=lambda: [storage.main() if (ctl / "storage").exists() else time.sleep(.3) for _ in iter(int, 1)], daemon=True).start()
+
+# Faux service d'exposition sur Internet : une app déjà publiée sur 10000, on / off changent l'état en mémoire.
+_spec = importlib.util.spec_from_file_location("atoll_expose", Path(__file__).parents[1] / "scripts" / "atoll-expose.py")
+expose = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(expose)
+expose.BOX = str(ctl)
+PUB = {10000: 3001}
+
+
+def fake_expose_survey():
+    return {"host": "serveur.tail1234.ts.net", "ip": "100.64.0.1", "tailscale": True, "ports": [8443, 10000],
+            "funnel": [{"port": p, "url": f"https://serveur.tail1234.ts.net:{p}", "target": t} for p, t in sorted(PUB.items())]}
+
+
+def fake_expose_act(line, data):
+    w = line.split()
+    if w[0] == "on":
+        PUB[int(w[1])] = int(w[2])
+        return f"Publiée sur https://serveur.tail1234.ts.net:{w[1]}"
+    if w[0] == "off":
+        PUB.pop(int(w[1]), None)
+        return f"Le port public {w[1]} n'est plus publié."
+    return "État relevé."
+
+
+expose.survey, expose.act = fake_expose_survey, fake_expose_act
+threading.Thread(target=lambda: [expose.main() if (ctl / "expose").exists() else time.sleep(.3) for _ in iter(int, 1)], daemon=True).start()
 
 
 settings = Settings.from_env()

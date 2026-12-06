@@ -25,6 +25,7 @@ from .netshare import NetShares, make_router as netshare_router
 from .hostsvc import HostServices, make_router as hostsvc_router
 from .aptup import make_router as apt_router
 from .perf import TempLog, make_router as perf_router
+from .power import PowerReader, parse_upsc
 from .trash import Trash, make_router as trash_router
 from .shares import Shares, make_router as shares_router
 from .backup import Backups, make_router as backups_router
@@ -36,11 +37,12 @@ from .claude import ClaudeSessions
 from .claude_api import make_router as claude_router
 from .permissions import PermissionBroker
 from .prefs import Prefs, make_router as settings_router, set_timezone
-from .store import AppStore, Secrets, load_catalog, make_router as store_router
+from .store import AppStore, CustomApps, Secrets, load_catalog, make_router as store_router
 from .tailnet import Access, make_router as tailnet_router
 from .traefik import Routes, make_router as traefik_router
 from .usage import make_router as usage_router
 from .storage import make_router as storage_router
+from .expose import make_router as expose_router
 
 DESTRUCTIVE = ("stop", "restart")
 OPEN = {("POST", "/api/hook/permission"), ("GET", "/api/store")}  # exceptions à la garde administrateur
@@ -213,7 +215,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     broker = broker or PermissionBroker()
     frames = str(Path(settings.db_path).parent / "frames.json") if settings.frame_offset and settings.db_path != ":memory:" else None
     apps = AppStore(docker, load_catalog(settings.store_catalog), settings.store_data_root, settings.store_bind_ip,
-                    settings.frame_offset, frames, settings.store_network, Secrets(settings.db_path))
+                    settings.frame_offset, frames, settings.store_network, Secrets(settings.db_path), CustomApps(settings.db_path))
     app.state.store = apps
     app.include_router(settings_router(prefs, current_prefs, apply_pref, settings_info, scope, auth, audit, settings.read_only))
     routes = Routes(settings.db_path, str(Path(settings.traefik_dir) / "atoll.yml") if settings.traefik_dir else "", settings.store_bind_ip)
@@ -221,9 +223,21 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.state.routes = routes
     app.include_router(store_router(apps, audit, actor_of, settings.read_only, collector.refresh, routes), dependencies=admin_only)
     app.include_router(traefik_router(routes, docker, audit, actor_of, settings.read_only), dependencies=admin_only)
+
+    async def web_apps() -> list[dict]:
+        return [{"id": v["id"], "name": v["name"], "web_port": v["web_port"]} for v in await apps.view() if v["installed"] and v["web_port"]]
+    app.include_router(expose_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit, web_apps, settings.read_only))
     netshares = NetShares(settings.db_path, docker, admin_files if admin_files.host else None, settings.store_bind_ip)
     app.include_router(netshare_router(netshares, audit, actor_of, settings.read_only, guard=lambda request: admin_scope(request)[1]))
     hostsvc = hostsvc or HostServices(str(Path(settings.ctl_dir) / "services.sock") if settings.ctl_dir else "")
+
+    async def nut_read() -> list[dict]:
+        if not hostsvc.configured:
+            return []
+        reply = await hostsvc.call({"op": "ups"}, 8)
+        return [u for x in reply.get("ups", []) if (u := parse_upsc(x["name"], x["text"]))]
+    if getattr(monitor, "power", None) is None:
+        monitor.power = PowerReader(settings.host_sys, nut_read)
     app.include_router(hostsvc_router(hostsvc, audit, actor_of, settings.read_only, guard=lambda request: admin_scope(request)[1]))
     app.include_router(tailnet_router(Access(settings.db_path), routes, audit, actor_of, settings.read_only,
                                       guard=lambda request: admin_scope(request)[1], login_enabled=lambda: auth.enabled,

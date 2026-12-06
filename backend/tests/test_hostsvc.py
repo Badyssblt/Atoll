@@ -97,3 +97,88 @@ async def test_helper_refuses_unlisted_services_and_unknown_actions(tmp_path, mo
     assert ran == []  # rien n'a été lancé
     assert await script.handle({"op": "do", "name": "unity-editor", "action": "stop"}) == {"ok": True}
     assert ran == [("stop", "unity-editor.service")]
+
+
+# --- Unity : arrêt après inactivité et build (scripts/hostunity.py, et routes /api/hostsvc/unity-build) ---
+import asyncio  # noqa: E402
+import os  # noqa: E402
+import sys  # noqa: E402
+
+import hostunity  # noqa: E402  (scripts/ est déjà dans sys.path : host-services.py l'y ajoute)
+
+TCP = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000:17C0 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1
+   1: 6440000A:17C0 6440000B:D431 01 00000000:00000000 00:00000000 00000000  1000        0 2
+   2: 6440000A:D431 6440000B:17C0 01 00000000:00000000 00:00000000 00000000  1000        0 3
+"""
+
+
+def test_unity_viewers_and_idle_rule(monkeypatch):
+    assert hostunity.count_established(TCP, 6080) == 1  # 0x17C0 = 6080 : l'écoute (0A) et le port distant ne comptent pas
+    assert hostunity.count_established(TCP, 5900) == 0
+    monkeypatch.setitem(hostunity.IDLE, "since", None)
+    step = hostunity.idle_step
+    assert step(0, running=True, watched=False, building=False, minutes=20) is False
+    assert step(1199, True, False, False, 20) is False
+    assert step(1200, True, False, False, 20) is True
+    assert step(1300, True, True, False, 20) is False and hostunity.IDLE["since"] is None  # un écran ouvert remet à zéro
+    for args in ((0, True, False, True, 20), (0, True, False, False, 0), (0, False, False, False, 20)):  # build, désactivé, arrêté
+        assert step(*args) is False and step(args[0] + 99999, *args[1:]) is False
+
+
+def test_unity_config_and_checks(tmp_path, monkeypatch):
+    monkeypatch.setattr(hostunity, "CONF", str(tmp_path))
+    assert hostunity.config()["idle_minutes"] == 20 and not hostunity.check(hostunity.config())[0]
+    proj = tmp_path / "jeu"
+    (proj / "Assets").mkdir(parents=True)
+    (tmp_path / "unity").write_text(f"# réglages\nunity={sys.executable}\nproject={proj}\nidle_minutes=abc\ntarget=PS5\n", encoding="utf-8")
+    c = hostunity.config()
+    assert c["idle_minutes"] == 20 and hostunity.check(c) == (False, "target doit valoir Linux64 ou Win64")
+    c["target"] = "Win64"
+    assert hostunity.check(c) == (True, "")
+    cmd = hostunity.command(c, "/out", "/out/build.log")
+    assert cmd[1:3] == ["-batchmode", "-quit"] and cmd[-4:] == ["-buildWindows64Player", os.path.join("/out", "jeu.exe"), "-logFile", "/out/build.log"]
+
+
+async def test_unity_build_runs_zips_and_refuses_twice(tmp_path, monkeypatch):
+    monkeypatch.setattr(hostunity, "CONF", str(tmp_path))
+    proj = tmp_path / "jeu"
+    (proj / "Assets").mkdir(parents=True)
+    (tmp_path / "unity").write_text(f"unity={sys.executable}\nproject={proj}\noutput={tmp_path / 'out'}\n", encoding="utf-8")
+    monkeypatch.setattr(hostunity, "command", lambda c, out, log: [sys.executable, "-c", f"open({log!r}, 'w').write('Build succeeded')"])
+
+    async def no_stop():
+        return False
+    assert (await hostunity.start(True, no_stop))["error"].startswith("Impossible d'arrêter")  # éditeur ouvert qui ne se ferme pas
+    assert hostunity.BUILD == {}
+    r = await hostunity.start(False, no_stop)
+    assert r["ok"] and (await hostunity.start(False, no_stop))["error"] == "Un build est déjà en cours"
+    for _ in range(200):
+        if not hostunity.BUILD:
+            break
+        await asyncio.sleep(0.05)
+    last = hostunity.status()["last"]
+    assert last["ok"] and last["log"] == "Build succeeded" and last["zip"].endswith(".zip") and Path(last["zip"]).exists()
+    assert hostunity.cancel() == {"error": "Aucun build en cours"}
+
+
+class BuildHost(FakeHost):
+    async def call(self, req, timeout=100):
+        self.calls.append(req)
+        return {"ok": True} if req["op"] != "unity_status" else {"configured": True, "running": None, "last": None}
+
+
+def test_unity_build_routes_confirm_and_audit():
+    host = BuildHost()
+    with client(host) as c:
+        assert c.get("/api/hostsvc/unity-build").json()["configured"] is True
+        assert c.post("/api/hostsvc/unity-build").status_code == 200  # éditeur fermé : pas de confirmation
+        assert c.post("/api/hostsvc/unity-build", json={"stop_editor": True}).status_code == 409  # fermer l'éditeur : confirmation
+        assert c.post("/api/hostsvc/unity-build", json={"stop_editor": True, "confirm": True}).status_code == 200
+        assert c.post("/api/hostsvc/unity-build/cancel").status_code == 409
+        assert c.post("/api/hostsvc/unity-build/cancel", json={"confirm": True}).status_code == 200
+        assert [x.get("stop_editor") for x in host.calls if x["op"] == "unity_build"] == [False, True]
+        actions = [e["action"] for e in c.get("/api/audit").json()["entries"]]
+        assert actions.count("unity-build") == 2 and "unity-build-cancel" in actions
+    with client(BuildHost(), read_only=True) as c:
+        assert c.post("/api/hostsvc/unity-build").status_code == 403

@@ -53,7 +53,7 @@ Le socle est commun ; Atoll s'adapte à ce que l'on veut faire (stockage, média
 - [x] Centre de journaux unifié ; centre de notifications.
 - [ ] Utilisateurs et droits par dossier (fait : 2FA, sessions actives).
 - [x] Mode silencieux (turbo / fréquence du processeur) et courbe de température.
-- [ ] Unity qui s'arrête après inactivité.
+- [x] Unity qui s'arrête après inactivité ; build en un clic.
 
 **Stockage / NAS**
 - [x] Partages réseau SMB, sauvegardes zip, corbeille.
@@ -73,7 +73,7 @@ Le socle est commun ; Atoll s'adapte à ce que l'on veut faire (stockage, média
 - [ ] Transcodage GPU (après correction du pilote Nvidia).
 
 **Domotique et caméras**
-- [ ] Widgets Home Assistant (états, scènes), MQTT, caméras (Frigate), consommation d'énergie, onduleur (NUT).
+- [ ] Widgets Home Assistant (états, scènes), MQTT, caméras (Frigate), consommation d'énergie. (Onduleur NUT, apps Docker perso, exposition Funnel : faits.)
 
 **Jeux**
 - [x] Unity dans une fenêtre.

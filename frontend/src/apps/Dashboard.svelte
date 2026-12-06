@@ -7,6 +7,7 @@
   import { wm } from '../lib/wm.svelte.js'
   import { APPS } from '../lib/wm.js'
   import { attention } from '../lib/dashboard.js'
+  import { kindLabel, minutesText, powerText, powerTone } from '../lib/power.js'
   import { statusOf, whenText } from '../lib/backups.js'
   import { formatBytes, formatPercent, formatDuration, formatTemp, diskTone } from '../lib/format.js'
 
@@ -98,6 +99,25 @@
         </div>
       {/each}
     </section>
+
+    {#if d?.power?.length}
+      <section class="card" style:--c="#f1c40f">
+        <h3>Alimentation <button class="link" onclick={() => wm.open('moniteur')}>Ouvrir</button></h3>
+        {#each d.power as u (u.name)}
+          <div class="row">
+            <span>{kindLabel(u)}</span>
+            {#if u.percent != null}
+              <span class="meter" role="progressbar" aria-label="Charge : {u.percent} %" aria-valuenow={u.percent} aria-valuemin="0" aria-valuemax="100">
+                <span class={powerTone(u) === 'bad' ? 'hot' : powerTone(u)} style:width="{u.percent}%"></span>
+              </span>
+              <span class="muted num">{u.percent} %</span>
+            {/if}
+          </div>
+          {#if u.model}<small class="muted">{u.model}</small>{/if}
+          <p class="state {powerTone(u)}">{powerText(u)}{u.load != null ? ` · charge ${u.load} %` : ''}{!u.on_battery && minutesText(u.minutes) ? ` · ${minutesText(u.minutes)}` : ''}</p>
+        {/each}
+      </section>
+    {/if}
 
     <section class="card" style:--c="#e67e22">
       <h3>Sauvegardes <button class="link" onclick={() => wm.open('sauvegardes')}>Ouvrir</button></h3>

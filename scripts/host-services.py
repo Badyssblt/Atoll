@@ -8,7 +8,9 @@ Atoll n'a aucun droit sur l'hôte. Ce petit service est la seule porte vers `sys
   {"op":"do","name":"unity-editor","action":"start"}    start | stop | restart, pour un service autorisé
   {"op":"ps"} {"op":"kill","pid":N,"token":"…","sig":"TERM"|"KILL"}   processus (arrêt : seulement ceux de cet utilisateur) — hostops.py
   {"op":"journal",…}                                     journalctl avec des filtres validés — hostops.py
+  {"op":"ups"}                                           onduleurs NUT (upsc, lecture seule) — hostops.py
   {"op":"tasks"} {"op":"task_save"|"task_delete"|"task_run"|"task_history",…}   planificateur (désactivé sans ~/.config/atoll/allow-tasks) — hosttasks.py
+  {"op":"unity_status"} {"op":"unity_build","stop_editor":bool} {"op":"unity_cancel"}   build Unity (réglages ~/.config/atoll/unity) — hostunity.py
 
 La liste blanche est un fichier que SEUL l'utilisateur écrit (`~/.config/atoll/host-services`, une unité par ligne, `#` pour
 commenter) : Atoll ne peut ni la lire pour s'en servir ailleurs, ni l'allonger. Relue à chaque ordre, sans redémarrage.
@@ -23,6 +25,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hostops  # noqa: E402  processus et journal du système
 import hosttasks  # noqa: E402  planificateur de tâches
+import hostunity  # noqa: E402  Unity : arrêt après inactivité, build
 
 SOCK = os.environ.get("ATOLL_SERVICES_SOCK", "/run/atoll/services.sock")
 ALLOW = os.environ.get("ATOLL_SERVICES_FILE", os.path.join(os.path.expanduser("~"), ".config", "atoll", "host-services"))
@@ -107,6 +110,8 @@ async def handle(req: dict) -> dict:
         return hostops.kill(req.get("pid"), req.get("token"), req.get("sig"), os.getuid(), me_pids=(os.getpid(), os.getppid()))
     if op == "journal":
         return await hostops.read_journal(req)
+    if op == "ups":
+        return await hostops.ups()
     if op == "tasks":
         return hosttasks.view()
     if op == "task_save":
@@ -117,7 +122,28 @@ async def handle(req: dict) -> dict:
         return hosttasks.run_now(req.get("id"))
     if op == "task_history":
         return hosttasks.history(req.get("id"))
+    if op == "unity_status":
+        return hostunity.status()
+    if op == "unity_build":
+        active = await unity_active()
+        if active and req.get("stop_editor") is not True:
+            return {"error": "editor_running"}
+        return await hostunity.start(active, stop_unity)
+    if op == "unity_cancel":
+        return hostunity.cancel()
     return {"error": "ordre inconnu"}
+
+
+async def unity_active() -> bool:
+    if hostunity.UNITY not in allowed():
+        return False
+    _, out = await systemctl("is-active", f"{hostunity.UNITY}.service")
+    return out.strip() in ("active", "activating")
+
+
+async def stop_unity() -> bool:
+    code, _ = await systemctl("stop", f"{hostunity.UNITY}.service")
+    return code == 0
 
 
 async def client(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
@@ -140,6 +166,7 @@ async def main() -> None:
     server = await asyncio.start_unix_server(client, path=SOCK)
     os.umask(old)
     asyncio.ensure_future(hosttasks.scheduler())
+    asyncio.ensure_future(hostunity.idle_watch(unity_active, stop_unity))
     print(f"host-services : à l'écoute sur {SOCK}", flush=True)
     async with server:
         await server.serve_forever()

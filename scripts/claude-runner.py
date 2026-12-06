@@ -25,6 +25,7 @@ import time
 
 SOCK = os.environ.get("ATOLL_CLAUDE_SOCK", "/run/atoll/claude.sock")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+MODES = ("default", "acceptEdits", "auto", "bypassPermissions")
 MAX_SESSIONS = int(os.environ.get("ATOLL_CLAUDE_MAX", "5"))
 IDLE_SECONDS = int(os.environ.get("ATOLL_CLAUDE_IDLE", "1800"))
 KEEP = 3000          # évènements gardés par session pour rejouer à un client qui se reconnecte
@@ -45,6 +46,7 @@ class Session:
         self.first = 0                   # numéro du premier évènement gardé
         self.waiters: set[asyncio.Event] = set()
         self.last = time.monotonic()
+        self.mode = "default"
         self.running = False             # un tour est en cours (entre un message et son « result »)
         self.answered: set[str] = set()  # permissions déjà tranchées : on ne les rejoue pas à un client qui se reconnecte
 
@@ -105,7 +107,9 @@ async def pump(s: Session) -> None:
     s.emit({"type": "exit", "code": code})
 
 
-async def start(sid: str, cwd: str, resume: bool) -> dict:
+async def start(sid: str, cwd: str, resume: bool, mode: str = "default") -> dict:
+    if mode not in MODES:
+        return {"error": "mode inconnu"}
     if not UUID_RE.match(sid or ""):
         return {"error": "identifiant invalide"}
     if (s := sessions.get(sid)) and s.alive:
@@ -118,9 +122,10 @@ async def start(sid: str, cwd: str, resume: bool) -> dict:
     if not claude:
         return {"error": "claude est introuvable sur le serveur"}
     cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-           "--include-partial-messages", "--permission-mode", "default", "--permission-prompt-tool", "stdio",
+           "--include-partial-messages", "--permission-mode", mode, "--permission-prompt-tool", "stdio",
            "--resume" if resume else "--session-id", sid]
     s = sessions[sid] = Session(sid, cwd)
+    s.mode = mode
     try:
         s.proc = await asyncio.create_subprocess_exec(*cmd, cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                                                       stderr=asyncio.subprocess.PIPE, limit=LINE_LIMIT)
@@ -134,9 +139,9 @@ async def start(sid: str, cwd: str, resume: bool) -> dict:
 async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
     op, sid = req.get("op"), req.get("sid")
     if op == "list":
-        return {"sessions": [{"sid": x.sid, "cwd": x.cwd, "alive": x.alive, "running": x.running, "seq": x.seq} for x in sessions.values()]}
+        return {"sessions": [{"sid": x.sid, "cwd": x.cwd, "alive": x.alive, "running": x.running, "seq": x.seq, "mode": x.mode} for x in sessions.values()]}
     if op == "start":
-        return await start(sid, req.get("cwd"), bool(req.get("resume")))
+        return await start(sid, req.get("cwd"), bool(req.get("resume")), req.get("mode") or "default")
     s = sessions.get(sid) if isinstance(sid, str) else None
     if not s:
         return {"error": "session inconnue"}
@@ -178,6 +183,13 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
                {"behavior": "deny", "message": str(req.get("message") or "Refusé depuis Atoll")[:300]}
         s.answered.add(rid)
         return {"ok": await s.write({"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": body}})}
+    if op == "mode":
+        mode = req.get("mode")
+        if mode not in MODES or mode == "bypassPermissions":  # « tout autoriser » ne se choisit qu'au démarrage
+            return {"error": "mode invalide"}
+        s.mode = mode
+        return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}",
+                                     "request": {"subtype": "set_permission_mode", "mode": mode}})}
     if op == "interrupt":
         return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}", "request": {"subtype": "interrupt"}})}
     if op == "stop":

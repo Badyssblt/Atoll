@@ -107,11 +107,18 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 
 ## App Unity : points non vérifiés
 
+- Arrêt après inactivité et build (`hostunity.py`) : jamais lancés sur le vrai serveur. À vérifier : que websockify garde bien une connexion établie sur 6080 tant qu'un onglet regarde (et aucune sinon), le chemin réel de l'exécutable Unity (Hub), qu'un build `-batchmode` sans écran passe (sinon ajouter `DISPLAY=:1` ou `-nographics`), la durée et la place disque d'un vrai build, l'annulation (SIGTERM au groupe de Unity), l'arrêt automatique n'est pas inscrit au journal d'audit d'Atoll (seulement au journal du service).
+
 - noVNC encadré dans une fenêtre d'Atoll sur le vrai serveur : mot de passe VNC demandé dans le cadre, clavier et souris (focus, raccourcis du navigateur), presse-papiers, ajustement à la taille de la fenêtre (écran 1920×1080), reconnexion après arrêt / démarrage d'Unity, ouverture depuis une page https (contenu mixte), unités `openbox`, `x11vnc`, `novnc` dans la liste blanche.
 
 ## Sécurité et Stockage : points non vérifiés
 - Garde administrateur : refus de la WebSocket du terminal dans un vrai navigateur (code 4403 affiché « refusé »), apps installées toujours visibles des invités.
 - `atoll-storage` jamais lancé : sortie réelle de `lsblk -J -b` (clés `rm`/`hotplug` booléennes ou chaînes selon la version), montage exFAT/NTFS (`ntfs3` ou `ntfs-3g`), `rslave` sur `/` (le montage apparaît-il dans Atoll sans redémarrage ?), `zpool`/`zfs` absents, durée d'analyse d'un vrai disque (1 To, des millions de fichiers) et mémoire du conteneur pendant l'analyse. `atoll update` ne crée pas l'unité : relancer l'installation.
+
+## Apps perso, Internet, batterie : points non vérifiés
+- Funnel : syntaxe de `tailscale funnel` avec cible `http://<ip-tailscale>:port`, forme de `tailscale serve status --json`, ports 8443/10000 seulement (443 pris par Atoll), prérequis (HTTPS activé, attribut Funnel dans les ACL). `atoll-expose` jamais lancé : relancer l'installation pour créer l'unité.
+- Batterie : sysfs et NUT (`upsc`) jamais lus sur du vrai matériel.
+- Apps perso : image réelle, droits des dossiers de données créés par Docker en root.
 
 ## Partages réseau : points non vérifiés
 

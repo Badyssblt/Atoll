@@ -177,11 +177,12 @@ async def run_command(cmd: tuple[str, ...], timeout: float = 3.0) -> str | None:
 class SystemMonitor:
     def __init__(self, proc: str = "/proc", sys: str = "/sys",
                  disks: list[tuple[str, str]] | None = None, runner=run_command, interval: float = 3.0,
-                 nvidia_smi: str = "nvidia-smi", smart_dir: str = ""):
+                 nvidia_smi: str = "nvidia-smi", smart_dir: str = "", power=None):
         self.nvidia_cmd = (*shlex.split(nvidia_smi), *NVIDIA_ARGS)
         self.proc, self.sys = Path(proc), Path(sys)
         self.disks = disks or [("/", "Système")]
         self.smart_dir = smart_dir
+        self.power = power  # PowerReader (batterie / onduleur) ; None : pas de relevé
         self.runner = runner
         self.interval = interval
         self.snapshot: dict | None = None
@@ -223,6 +224,7 @@ class SystemMonitor:
         snap = await asyncio.to_thread(self._sample_files)
         out = await self.runner(self.nvidia_cmd)
         snap["gpus"] = parse_nvidia(out) if out else []
+        snap["power"] = await self.power.read() if self.power else []
         now = datetime.now(timezone.utc)
         snap["updated_at"] = now.isoformat(timespec="seconds")
         gpu = snap["gpus"][0] if snap["gpus"] else {}

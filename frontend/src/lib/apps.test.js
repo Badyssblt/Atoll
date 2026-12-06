@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import { appUrl, menuUrl, categories, embeddable, filterApps, stateOf, validateInstall } from './apps.js'
+import { describe, expect, it } from 'vitest'
+import { appUrl, menuUrl, categories, embeddable, filterApps, stateOf, validateInstall, parseCustomForm } from './apps.js'
 
 const kuma = { id: 'k', name: 'Uptime Kuma', category: 'Surveillance', summary: 'Surveille tes sites', installed: { state: 'running' }, web_port: 3001,
                ports: [{ container: 3001 }] }
@@ -46,4 +46,19 @@ it('mise à jour disponible ou en cours', () => {
 it('adresse d’une page du menu d’une app', () => {
   expect(menuUrl('http://h:8080/', '/merge-pdfs')).toBe('http://h:8080/merge-pdfs')
   expect(menuUrl('http://h:8080', '/a/b')).toBe('http://h:8080/a/b')
+})
+
+describe('app personnalisée', () => {
+  const ok = { name: 'Mon Site', image: 'nginx:1.27', ports: '80, 53/udp', web: '80', volumes: '/usr/share/nginx/html\n/data\n/other/data', env: 'TZ=Europe/Paris\nA=b=c' }
+  it('convertit le formulaire', () => {
+    const { payload } = parseCustomForm(ok)
+    expect(payload.ports).toEqual([{ container: 80, web: true }, { container: 53, udp: true }])
+    expect(payload.volumes.map((v) => v.sub)).toEqual(['html', 'data', 'data-2'])
+    expect(payload.env).toEqual({ TZ: 'Europe/Paris', A: 'b=c' })
+  })
+  it('refuse le dangereux avant même le serveur', () => {
+    for (const patch of [{ image: 'Nginx; rm' }, { name: ' ' }, { ports: '' }, { ports: '99999' }, { web: '81' }, { volumes: '../etc' }, { volumes: '/' }, { env: 'minuscule=1' }, { env: 'pas de egal' }]) {
+      expect(parseCustomForm({ ...ok, ...patch }).error).toBeTruthy()
+    }
+  })
 })

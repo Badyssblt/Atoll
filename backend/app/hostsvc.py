@@ -51,6 +51,11 @@ class ActionBody(BaseModel):
     confirm: bool = False
 
 
+class BuildBody(BaseModel):
+    stop_editor: bool = False
+    confirm: bool = False
+
+
 class KillBody(BaseModel):
     token: str | None = None
     sig: str = "TERM"
@@ -81,6 +86,24 @@ def make_router(hs: HostServices, audit, actor_of, read_only: bool, guard) -> AP
         except HostError:
             return {"available": False, "read_only": read_only, "services": []}
         return {"available": True, "read_only": read_only, "services": reply.get("services", [])}
+
+    # --- Build Unity (déclaré avant /{name}/{action}, qui capterait /unity-build/cancel) ---
+    @r.get("/unity-build")
+    async def unity_status(request: Request):
+        return await read(request, {"op": "unity_status"})
+
+    @r.post("/unity-build")
+    async def unity_build(request: Request, body: BuildBody | None = None):
+        body = body or BuildBody()
+        # Arrêter l'éditeur ouvert perd ce qui n'est pas enregistré : confirmation obligatoire dans ce cas.
+        who = writable(request, "unity-build", "unity", not body.stop_editor or body.confirm)
+        return await host_call(who, "unity-build", "unity", {"op": "unity_build", "stop_editor": body.stop_editor},
+                               "éditeur arrêté" if body.stop_editor else "", timeout=150)
+
+    @r.post("/unity-build/cancel")
+    async def unity_cancel(request: Request, body: ActionBody | None = None):
+        who = writable(request, "unity-build-cancel", "unity", bool(body and body.confirm))
+        return await host_call(who, "unity-build-cancel", "unity", {"op": "unity_cancel"})
 
     @r.post("/{name}/{action}")
     async def act(name: str, action: str, request: Request, body: ActionBody | None = None):

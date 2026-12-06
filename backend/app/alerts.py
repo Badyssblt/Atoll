@@ -36,6 +36,13 @@ class Alerts:
         cpu = (snap.get("cpu") or {}).get("temperature")
         if cpu is not None and cpu >= self.temp_celsius:
             found["temp:cpu"] = f"Processeur à {cpu} °C"
+        for u in snap.get("power", []):  # batterie ou onduleur : coupure de courant, charge basse
+            name, pct = u["model"] or u["name"], u["percent"]
+            left = f", ~{u['minutes']} min restantes" if u.get("minutes") else ""
+            if u["on_battery"]:
+                found[f"power:{u['name']}"] = f"Coupure de courant : {name} sur batterie ({pct if pct is not None else '?'} %{left})"
+            elif u.get("low") or (pct is not None and pct <= 15 and u["state"] == "décharge"):
+                found[f"powerlow:{u['name']}"] = f"{name} : batterie faible ({pct} %)"
         for d in snap.get("drives", []):
             name, key = d["model"] or d["device"], d["device"]
             if d["passed"] is False:

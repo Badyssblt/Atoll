@@ -1,6 +1,7 @@
 <script>
   import Icon from '../components/Icon.svelte'
   import TailnetAccess from '../components/TailnetAccess.svelte'
+  import ExposePanel from '../components/ExposePanel.svelte'
   import { session } from '../lib/auth.svelte.js'
   import { store } from '../lib/store.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
@@ -221,7 +222,10 @@
         <div class="acts"><button class="btn" onclick={() => { prefs.reset(); theme.set('auto'); store.toast('Apparence réinitialisée') }}>Rétablir l’apparence par défaut</button></div>
 
       {:else if pane === 'network'}
+        <h2>Tailnet</h2>
         <div class="embed grp pad"><TailnetAccess /></div>
+        <h2>Exposer sur Internet</h2>
+        <div class="embed grp pad"><ExposePanel /></div>
 
       {:else if pane === 'security'}
         {#if session.enabled}

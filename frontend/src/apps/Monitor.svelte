@@ -3,6 +3,7 @@
   import { system } from '../lib/system.svelte.js'
   import { useMenus } from '../lib/appmenu.svelte.js'
   import { session } from '../lib/auth.svelte.js'
+  import { powerText } from '../lib/power.js'
   import { sparkPath, formatBytes, formatPercent, formatDuration, formatTemp, tempTone, diskTone } from '../lib/format.js'
 
   const d = $derived(system.data)
@@ -30,6 +31,7 @@
     gpu: G('<rect x="1.5" y="3.5" width="13" height="8" rx="1.5"/><circle cx="8" cy="7.5" r="2.2"/><path d="M4 13.5h8"/>'),
     temp: G('<path d="M6.5 9.3V3.5a1.5 1.5 0 0 1 3 0v5.8a3 3 0 1 1-3 0z"/><path d="M8 6v4.5"/>'),
     disk: G('<ellipse cx="8" cy="4" rx="5.5" ry="2"/><path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/>'),
+    bolt: G('<path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/>'),
     up: G('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.3 1.4"/>'),
   }
   const worst = $derived(Math.max(0, ...(d?.disks ?? []).filter((k) => !k.error).map((k) => k.percent)))
@@ -39,6 +41,8 @@
     { id: 'gpu', label: 'GPU', color: '#8e44ad', icon: ICON.gpu, key: 'gpu', value: gpu ? formatPercent(last('gpu')) : '—', sub: gpu?.name?.replace(/^NVIDIA (GeForce )?/, '') ?? 'Aucun GPU détecté' },
     { id: 'temp', label: 'Température', color: '#e67e22', icon: ICON.temp, key: 'temp', value: formatTemp(last('temp')), sub: 'Capteur le plus chaud' },
     { id: 'disk', label: 'Disques', color: '#16a085', icon: ICON.disk, value: d?.disks?.length ? formatPercent(worst) : '—', sub: `${d?.disks?.length ?? 0} volume(s) · le plus plein`, bar: worst },
+    ...(d?.power?.length ? [{ id: null, label: d.power[0].kind === 'ups' ? 'Onduleur' : 'Batterie', color: d.power[0].on_battery ? '#c0392b' : '#f1c40f', icon: ICON.bolt,
+      value: d.power[0].percent != null ? `${d.power[0].percent} %` : '—', sub: powerText(d.power[0]) }] : []),
     { id: null, label: 'Allumé depuis', color: '#6f7885', icon: ICON.up, value: formatDuration(d?.uptime), sub: span ? `Historique : ${span} min` : 'Historique en cours' },
   ])
   const area = (key) => { const l = sparkPath(col(key), 100, 40); return l ? { l, a: `${l}L100 40L0 40Z` } : null }

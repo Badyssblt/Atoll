@@ -79,44 +79,116 @@ def check_volumes(app_id: str, volumes: list[dict]) -> None:
         assert SUB_RE.match(v["sub"]) if "sub" in v else (SUB_RE.match(v.get("volume", "")) and v.get("ro") is True), app_id
 
 
+def check_app(a: dict) -> None:
+    """Vérifie un modèle d'app (catalogue ou app personnalisée) ; lève AssertionError s'il est mal formé."""
+    assert ID_RE.match(a["id"]), f"identifiant invalide : {a.get('id')}"
+    assert IMAGE_RE.match(a["image"]), f"image invalide : {a['image']}"
+    assert a["ports"], f"{a['id']} : aucun port"
+    for p in a["ports"]:
+        # Seul un port « imposé » (fixed) peut être sous 1024 (DNS, par exemple) : l'utilisateur ne le choisit jamais.
+        assert 1 <= int(p["container"]) <= 65535 and (PORT_MIN if not p.get("fixed") else 1) <= int(p["default"]) <= PORT_MAX, a["id"]
+    check_volumes(a["id"], a.get("volumes", []))
+    assert all(SECRET_RE.match(s) for s in a.get("secrets", [])), f"{a['id']} : secrets"
+    for sc in a.get("sidecars", []):
+        assert SUB_RE.match(sc["name"]) and IMAGE_RE.match(sc["image"]), f"{a['id']} : conteneur d'accompagnement {sc.get('name')}"
+        assert all(isinstance(c, str) for c in sc.get("cmd", [])) and isinstance(sc.get("inherit", False), bool), f"{a['id']} : {sc['name']}"
+        assert "ports" not in sc, f"{a['id']} : seul le conteneur principal publie des ports"
+        check_volumes(a["id"], sc.get("volumes", []))
+        for k in sc.get("env", {}):
+            assert re.match(r"^[A-Z_][A-Z0-9_]*$", k), f"{a['id']} : variable {k}"
+    texts = [*a.get("env", {}).values(), *a.get("cmd", [])]
+    for sc in a.get("sidecars", []):
+        texts += [*sc.get("env", {}).values(), *sc.get("cmd", [])]
+    assert all(n in a.get("secrets", []) for t in texts for n in TOKEN_RE.findall(t)), f"{a['id']} : secret non déclaré"
+    for p in a["ports"]:
+        assert isinstance(p.get("udp", False), bool) and isinstance(p.get("fixed", False), bool), a["id"]
+    assert all(isinstance(c, str) for c in a.get("cmd", [])), f"{a['id']} : cmd"
+    assert isinstance(a.get("note", ""), str)
+    # Menus de l'app dans la barre de menus : chemins relatifs à l'adresse de l'app (jamais d'adresse complète).
+    for m in a.get("menus", []):
+        assert isinstance(m["label"], str) and m["items"], f"{a['id']} : menu"
+        for it in m["items"]:
+            assert isinstance(it["label"], str) and re.match(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/#?-]*$", it["path"]) and not it["path"].startswith("//"), f"{a['id']} : chemin de menu {it.get('path')}"
+    assert isinstance(a.get("network", False), bool) and isinstance(a.get("needs_domain", False), bool), f"{a['id']} : network"
+    for k in a.get("env", {}):
+        assert re.match(r"^[A-Z_][A-Z0-9_]*$", k), f"{a['id']} : variable {k}"
+
+
 def load_catalog(path: str | Path) -> dict[str, dict]:
     """Lit et vérifie le catalogue. Un modèle mal formé arrête le démarrage plutôt que d'être deviné."""
     items = json.loads(Path(path).read_text(encoding="utf-8"))
     out = {}
     for a in items:
-        assert ID_RE.match(a["id"]) and a["id"] not in out, f"identifiant invalide : {a.get('id')}"
-        assert IMAGE_RE.match(a["image"]), f"image invalide : {a['image']}"
-        assert a["ports"], f"{a['id']} : aucun port"
-        for p in a["ports"]:
-            # Seul un port « imposé » (fixed) peut être sous 1024 (DNS, par exemple) : l'utilisateur ne le choisit jamais.
-            assert 1 <= int(p["container"]) <= 65535 and (PORT_MIN if not p.get("fixed") else 1) <= int(p["default"]) <= PORT_MAX, a["id"]
-        check_volumes(a["id"], a.get("volumes", []))
-        assert all(SECRET_RE.match(s) for s in a.get("secrets", [])), f"{a['id']} : secrets"
-        for sc in a.get("sidecars", []):
-            assert SUB_RE.match(sc["name"]) and IMAGE_RE.match(sc["image"]), f"{a['id']} : conteneur d'accompagnement {sc.get('name')}"
-            assert all(isinstance(c, str) for c in sc.get("cmd", [])) and isinstance(sc.get("inherit", False), bool), f"{a['id']} : {sc['name']}"
-            assert "ports" not in sc, f"{a['id']} : seul le conteneur principal publie des ports"
-            check_volumes(a["id"], sc.get("volumes", []))
-            for k in sc.get("env", {}):
-                assert re.match(r"^[A-Z_][A-Z0-9_]*$", k), f"{a['id']} : variable {k}"
-        texts = [*a.get("env", {}).values(), *a.get("cmd", [])]
-        for sc in a.get("sidecars", []):
-            texts += [*sc.get("env", {}).values(), *sc.get("cmd", [])]
-        assert all(n in a.get("secrets", []) for t in texts for n in TOKEN_RE.findall(t)), f"{a['id']} : secret non déclaré"
-        for p in a["ports"]:
-            assert isinstance(p.get("udp", False), bool) and isinstance(p.get("fixed", False), bool), a["id"]
-        assert all(isinstance(c, str) for c in a.get("cmd", [])), f"{a['id']} : cmd"
-        assert isinstance(a.get("note", ""), str)
-        # Menus de l'app dans la barre de menus : chemins relatifs à l'adresse de l'app (jamais d'adresse complète).
-        for m in a.get("menus", []):
-            assert isinstance(m["label"], str) and m["items"], f"{a['id']} : menu"
-            for it in m["items"]:
-                assert isinstance(it["label"], str) and re.match(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/#?-]*$", it["path"]) and not it["path"].startswith("//"), f"{a['id']} : chemin de menu {it.get('path')}"
-        assert isinstance(a.get("network", False), bool) and isinstance(a.get("needs_domain", False), bool), f"{a['id']} : network"
-        for k in a.get("env", {}):
-            assert re.match(r"^[A-Z_][A-Z0-9_]*$", k), f"{a['id']} : variable {k}"
+        assert a["id"] not in out, f"identifiant en double : {a['id']}"
+        check_app(a)
         out[a["id"]] = a
     return out
+
+
+CUSTOM_PREFIX = "perso-"
+ENV_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+MAX_CUSTOM = 30
+
+
+def build_custom(raw: dict) -> dict:
+    """Modèle d'app depuis un formulaire : image, ports, dossiers de données, variables. Jamais de commande, de pile, de secret,
+    de réseau ni de dossier de l'hôte : seuls des sous-dossiers de STORE_DATA_ROOT peuvent être montés. Lève StoreError (400)."""
+    try:
+        name = str(raw["name"]).strip()
+        assert 1 <= len(name) <= 40, "nom"
+        image = str(raw["image"]).strip()
+        assert IMAGE_RE.match(image), "image (ex. nginx:1.27 ou ghcr.io/proprio/app:latest)"
+        ports = []
+        for i, p in enumerate(raw.get("ports") or []):
+            c = int(p["container"])
+            assert 1 <= c <= 65535, f"port {c}"
+            default = int(p.get("default") or (c if c >= PORT_MIN else c + 8000))
+            ports.append({"container": c, "default": default, "label": str(p.get("label") or f"Port {c}")[:40],
+                          **({"udp": True} if p.get("udp") else {}), **({"web": True} if p.get("web") else {})})
+        assert 1 <= len(ports) <= 10, "1 à 10 ports"
+        assert len({p["container"] for p in ports}) == len(ports), "port en double"
+        if not any(p.get("web") for p in ports):
+            ports[0]["web"] = True
+        vols = [{"container": str(v["container"]).strip(), "sub": str(v["sub"]).strip(), "label": str(v.get("label") or v["sub"])[:60]}
+                for v in raw.get("volumes") or []]
+        assert len(vols) <= 10 and len({v["sub"] for v in vols}) == len(vols), "dossiers de données"
+        env = {str(k).strip(): str(v)[:500] for k, v in (raw.get("env") or {}).items()}
+        assert len(env) <= 30 and all(ENV_RE.match(k) for k in env), "variables d'environnement (MAJUSCULES_ET_CHIFFRES)"
+        app = {"id": (CUSTOM_PREFIX + slug(name))[:41].rstrip("-"), "name": name, "category": "Perso", "icon": "box", "tint": "#5d656d",
+               "summary": str(raw.get("summary") or "App personnalisée")[:120], "image": image, "ports": ports, "volumes": vols,
+               "env": env, "custom": True}
+        check_app(app)
+    except (KeyError, TypeError, ValueError, AssertionError) as e:
+        raise StoreError(400, f"Modèle refusé : {e}") from e
+    return app
+
+
+class CustomApps:
+    """Apps ajoutées par l'administrateur (modèles gardés dans la base d'Atoll, revalidés à chaque lecture)."""
+
+    def __init__(self, db_path: str):
+        self._db = sqlite3.connect(db_path, check_same_thread=False)
+        self._db.execute("CREATE TABLE IF NOT EXISTS custom_apps (id TEXT PRIMARY KEY, model TEXT NOT NULL)")
+        self._db.commit()
+
+    def load(self) -> dict[str, dict]:
+        out = {}
+        for sid, model in self._db.execute("SELECT id, model FROM custom_apps ORDER BY id"):
+            try:
+                a = json.loads(model)
+                check_app(a)
+                out[sid] = {**a, "custom": True}
+            except (ValueError, KeyError, TypeError, AssertionError):
+                continue  # un modèle abîmé est ignoré plutôt que d'empêcher le démarrage
+        return out
+
+    def save(self, app: dict) -> None:
+        self._db.execute("INSERT OR REPLACE INTO custom_apps (id, model) VALUES (?, ?)", (app["id"], json.dumps(app, ensure_ascii=False)))
+        self._db.commit()
+
+    def delete(self, sid: str) -> None:
+        self._db.execute("DELETE FROM custom_apps WHERE id = ?", (sid,))
+        self._db.commit()
 
 
 def used_ports(containers: list[dict]) -> set[int]:
@@ -192,8 +264,10 @@ def container_body(app: dict, ports: dict[int, int], folder: str, data_root: str
 
 class AppStore:
     def __init__(self, docker: DockerClient, catalog: dict[str, dict], data_root: str, bind_ip: str,
-                 frame_offset: int = 0, frames_file: str | None = None, network: str = "", secrets: Secrets | None = None):
-        self.docker, self.catalog = docker, catalog
+                 frame_offset: int = 0, frames_file: str | None = None, network: str = "", secrets: Secrets | None = None,
+                 custom: "CustomApps | None" = None):
+        self.custom = custom
+        self.docker, self.catalog = docker, {**catalog, **(custom.load() if custom else {})}
         self.secrets = secrets or Secrets(":memory:")
         self.data_root, self.bind_ip, self.network = data_root, bind_ip, network
         # Relais d'encadrement (frame_proxy.py) : il lit frames.json et écoute sur port web + frame_offset.
@@ -237,7 +311,7 @@ class AppStore:
             frame = web_port + self.frame_offset if web_port and self.frame_offset and web_port + self.frame_offset <= 65535 else None
             out.append({
                 "id": a["id"], "name": a["name"], "category": a["category"], "summary": a["summary"],
-                "icon": a.get("icon", "box"), "tint": a.get("tint", "#5d656d"), "image": a["image"], "note": a.get("note", ""),
+                "icon": a.get("icon", "box"), "tint": a.get("tint", "#5d656d"), "image": a["image"], "note": a.get("note", ""), "custom": bool(a.get("custom")),
                 "ports": ports, "volumes": [v for v in a.get("volumes", []) if "sub" in v], "installed": inst,
                 "stack": [sc["name"] for sc in a.get("sidecars", [])], "menus": a.get("menus", []),
                 "web_port": web_port, "frame_port": frame,
@@ -248,6 +322,31 @@ class AppStore:
             Path(self.frames_file).write_text(json.dumps(webs), encoding="utf-8")
             self._frames = webs
         return out
+
+    async def add_custom(self, raw: dict) -> dict:
+        if not (self.custom and self.enabled):
+            raise StoreError(403, "Centre d'apps désactivé (STORE_DATA_ROOT et STORE_BIND_IP)")
+        app = build_custom(raw)
+        if app["id"] in self.catalog and not self.catalog[app["id"]].get("custom"):
+            raise StoreError(409, "Ce nom est déjà pris par une app du catalogue")
+        mine, _ = await self.installed()
+        if app["id"] in mine:
+            raise StoreError(409, "Cette app est installée : désinstalle-la avant de modifier son modèle")
+        if sum(1 for a in self.catalog.values() if a.get("custom")) >= MAX_CUSTOM and app["id"] not in self.catalog:
+            raise StoreError(409, f"{MAX_CUSTOM} apps personnalisées au plus")
+        self.custom.save(app)
+        self.catalog[app["id"]] = app
+        return app
+
+    async def remove_custom(self, sid: str) -> None:
+        app = self.catalog.get(sid)
+        if not (app and app.get("custom")):
+            raise StoreError(404, "App personnalisée inconnue")
+        mine, _ = await self.installed()
+        if sid in mine:
+            raise StoreError(409, "Désinstalle l'app avant de supprimer son modèle")
+        self.custom.delete(sid)
+        del self.catalog[sid]
 
     async def check_install(self, sid: str, ports: dict, folder: str) -> tuple[dict, dict[int, int]]:
         app = self.catalog.get(sid)
@@ -465,6 +564,29 @@ class ConfirmBody(BaseModel):
     confirm: bool = False
 
 
+class PortSpec(BaseModel):
+    container: int
+    default: int | None = None
+    udp: bool = False
+    web: bool = False
+    label: str = ""
+
+
+class VolumeSpec(BaseModel):
+    container: str
+    sub: str
+    label: str = ""
+
+
+class CustomBody(BaseModel):
+    name: str
+    image: str
+    summary: str = ""
+    ports: list[PortSpec] = []
+    volumes: list[VolumeSpec] = []
+    env: dict[str, str] = {}
+
+
 def make_router(store: AppStore, audit, actor_of, read_only: bool, refresh, routes=None) -> APIRouter:
     r = APIRouter(prefix="/api/store")
 
@@ -475,6 +597,40 @@ def make_router(store: AppStore, audit, actor_of, read_only: bool, refresh, rout
         except DockerUnavailable:
             raise HTTPException(503, "Docker est injoignable")
         return {"enabled": store.enabled and not read_only, "read_only": read_only, "data_root": store.data_root, "apps": apps, "check": store.check}
+
+    @r.post("/custom", status_code=201)
+    async def add_custom(body: CustomBody, request: Request):
+        who = actor_of(request)
+        if read_only:
+            await audit.record(who, "app-custom-add", body.name[:40], "refused", "mode lecture seule")
+            raise HTTPException(403, "Mode lecture seule")
+        try:
+            app = await store.add_custom(body.model_dump())
+        except StoreError as e:
+            await audit.record(who, "app-custom-add", body.name[:40], "refused", e.detail[:200])
+            raise HTTPException(e.status, e.detail)
+        except DockerUnavailable:
+            raise HTTPException(503, "Docker est injoignable")
+        await audit.record(who, "app-custom-add", app["id"], "ok", app["image"])
+        await refresh()
+        return {"id": app["id"]}
+
+    @r.delete("/custom/{sid}")
+    async def remove_custom(sid: str, request: Request, body: ConfirmBody | None = None):
+        who = actor_of(request)
+        if read_only:
+            raise HTTPException(403, "Mode lecture seule")
+        if not (body and body.confirm):
+            raise HTTPException(409, "confirmation_required")
+        try:
+            await store.remove_custom(sid)
+        except StoreError as e:
+            raise HTTPException(e.status, e.detail)
+        except DockerUnavailable:
+            raise HTTPException(503, "Docker est injoignable")
+        await audit.record(who, "app-custom-delete", sid, "ok")
+        await refresh()
+        return {"removed": True}
 
     @r.post("/{sid}/install", status_code=202)
     async def install(sid: str, body: InstallBody, request: Request):

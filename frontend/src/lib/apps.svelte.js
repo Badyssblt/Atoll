@@ -48,6 +48,22 @@ class StoreState {
     return j
   }
 
+  /** Ajoute une app personnalisée (modèle validé par le serveur) ; renvoie son identifiant. */
+  async addCustom(payload) {
+    const r = await fetch('/api/store/custom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Modèle refusé par le serveur.')
+    await this.refresh()
+    return j.id
+  }
+
+  async removeCustom(id) {
+    const r = await fetch(`/api/store/custom/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) })
+    const j = await r.json().catch(() => ({}))
+    await this.refresh()
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Requête refusée par le serveur.')
+  }
+
   /** Lance la recherche de mises à jour : le serveur télécharge les images des apps installées et compare. */
   async checkUpdates() {
     const r = await fetch('/api/store/check-updates', { method: 'POST' })

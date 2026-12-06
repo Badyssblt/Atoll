@@ -157,6 +157,22 @@ async def hand_over(box: Path, name: str, content: str, service: str, wait: floa
         await asyncio.sleep(0.1)
 
 
+async def ask_host(box: Path, name: str, line: str, service: str, wait: float, settle: float) -> dict:
+    """Dépose `line` dans la boîte `name`, puis attend que le service de l'hôte réécrive `name.json` (état daté d'après le dépôt)."""
+    start = int(time.time())
+    await hand_over(box, name, line, service, wait)
+    end = time.monotonic() + settle
+    while time.monotonic() < end:
+        try:
+            st = json.loads((box / f"{name}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            st = None
+        if isinstance(st, dict) and st.get("at", 0) >= start:
+            return st
+        await asyncio.sleep(0.3)
+    raise HTTPException(504, f"Le service {service} n'a pas répondu à temps")
+
+
 def make_router(host_root: str, fetch=fetch_tags, ctl_dir: str = "", guard=None, audit=None,
                 read_only: bool = False, wait: float = 5.0, watch: UpdateWatch | None = None) -> APIRouter:
     """`ctl_dir` : boîte aux lettres vers l'hôte (voir install.sh, atoll-power) ; `guard(request)` : refuse si pas administrateur."""

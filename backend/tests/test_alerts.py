@@ -125,3 +125,21 @@ def test_events_are_pruned():
     ev.add("alerte", "vieux", now=1)
     ev.add("alerte", "récent")  # l'élagage se fait à chaque ajout
     assert all(e["text"] != "vieux" for e in ev.recent(1000))
+
+
+def test_power_cut_alert_fires_once_and_rearms():
+    from app.alerts import Alerts
+    sent = []
+
+    async def send(text):
+        sent.append(text)
+        return True
+    ups = {"name": "ups1", "model": "APC Back-UPS", "percent": 80, "on_battery": False, "low": False, "state": "sur secteur", "minutes": None}
+    monitor = SimpleNamespace(snapshot={"disks": [], "power": [ups]})
+    alerts = Alerts("", 90, monitor, SimpleNamespace(snapshot=None), SimpleNamespace(failed_runs=lambda since: []), send=send)
+    asyncio.run(alerts.tick())
+    assert sent == []
+    monitor.snapshot["power"] = [{**ups, "on_battery": True, "state": "décharge", "minutes": 25, "percent": 79}]
+    asyncio.run(alerts.tick())
+    asyncio.run(alerts.tick())
+    assert sent == ["Coupure de courant : APC Back-UPS sur batterie (79 %, ~25 min restantes)"]

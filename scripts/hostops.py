@@ -3,6 +3,7 @@
   ps                          liste des processus (lecture seule, tous les utilisateurs)
   kill {pid, token, sig}      TERM ou KILL, uniquement sur un processus de CET utilisateur
   journal {…}                 lecture de journalctl avec des filtres validés (aucune commande libre)
+  ups                         onduleurs gérés par NUT : `upsc -l` puis `upsc NOM@localhost` (lecture seule ; noms relus de `upsc -l`)
 """
 import asyncio
 import json
@@ -47,6 +48,24 @@ def start_token(pid: int, proc: str = "/proc") -> str | None:
         return None
     rest = raw[raw.rfind(")") + 2:].split()  # après « (nom) » : le nom peut contenir des espaces et des parenthèses
     return rest[19] if len(rest) > 19 else None
+
+
+UPS_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
+
+
+async def ups() -> dict:
+    """Onduleurs NUT du serveur : {"ups": [{"name", "text"}]} ; vide si NUT n'est pas installé ou ne tourne pas."""
+    try:
+        code, out = await run("upsc", "-l", timeout=5)
+    except OSError:
+        return {"ups": []}
+    names = [n for n in map(str.strip, out.splitlines()) if UPS_RE.match(n)][:3] if code == 0 else []
+    found = []
+    for n in names:
+        code, text = await run("upsc", f"{n}@localhost", timeout=5)
+        if code == 0:
+            found.append({"name": n, "text": text})
+    return {"ups": found}
 
 
 async def run(*cmd: str, timeout: float = 15) -> tuple[int, str]:

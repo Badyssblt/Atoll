@@ -326,6 +326,30 @@ ExecStart=$(command -v python3) $DIR/atoll-storage.py
 UNIT
       systemctl daemon-reload && systemctl enable --now atoll-storage.path >/dev/null 2>&1         || warn "Le service atoll-storage n'a pas démarré : l'app Stockage ne pourra pas monter de disque USB."
     fi
+    # Exposer une app sur Internet : Atoll dépose seulement « scan », « on PORT CIBLE » ou « off PORT » dans /run/atoll/expose ; ce service (root)
+    # lance $DIR/atoll-expose.py, qui n'accepte que les ports publics 8443 et 10000, vérifie que CIBLE est un port d'app du Centre d'apps
+    # (docker ps) puis appelle « tailscale funnel ». État dans /run/atoll/expose.json.
+    if [ -f "$DIR/atoll-expose.py" ] && command -v python3 >/dev/null && command -v tailscale >/dev/null; then
+      cat > /etc/systemd/system/atoll-expose.path <<'UNIT'
+[Unit]
+Description=Demande de publication sur Internet venant d'Atoll
+
+[Path]
+PathExists=/run/atoll/expose
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      cat > /etc/systemd/system/atoll-expose.service <<UNIT
+[Unit]
+Description=Publier une app sur Internet (Tailscale Funnel) à la demande d'Atoll
+
+[Service]
+Type=oneshot
+ExecStart=$(command -v python3) $DIR/atoll-expose.py
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-expose.path >/dev/null 2>&1         || warn "Le service atoll-expose n'a pas démarré : « Exposer sur Internet » restera indisponible."
+    fi
     # Conversations Claude Code depuis l'app : Atoll ne lance rien lui-même. Ce service (sous TON utilisateur, jamais root) écoute sur
     # /run/atoll/claude.sock (visible d'Atoll en /ctl, lisible par toi seul) et ne comprend que quelques ordres JSON fixes : lancer ou
     # reprendre « claude -p » dans un dossier existant (permissions toujours demandées), lui envoyer un message, l'interrompre.

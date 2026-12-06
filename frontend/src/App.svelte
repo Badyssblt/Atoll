@@ -33,7 +33,7 @@
   import Logs from './apps/Logs.svelte'
   import Preview from './apps/Preview.svelte'
   import WebApp from './apps/WebApp.svelte'
-  import Store from './apps/Store.svelte'
+  const loadStore = () => import('./apps/Store.svelte')
   import Backups from './apps/Backups.svelte'
   const loadSettings = () => import('./apps/Settings.svelte')
   import SetupWizard from './components/SetupWizard.svelte'
@@ -84,7 +84,7 @@
   {:else if win.app === 'stockage'}{#await loadStockage() then m}<m.default />{/await}
   {:else if win.app === 'journaux'}{#await loadJournaux() then m}<m.default />{/await}
   {:else if win.app === 'logs'}<Logs name={win.props.name} />
-  {:else if win.app === 'store'}<Store />
+  {:else if win.app === 'store'}{#await loadStore() then m}<m.default />{/await}
   {:else if win.app === 'sauvegardes'}<Backups />
   {:else if win.app === 'reglages'}{#await loadSettings() then m}<m.default pane={win.props?.pane} />{/await}
   {:else if win.app === 'webapp'}<WebApp url={win.props.url} href={win.props.href} />
