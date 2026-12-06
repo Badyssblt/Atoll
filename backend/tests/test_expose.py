@@ -47,6 +47,12 @@ def test_act_refuses_everything_outside_the_allowlist(monkeypatch):
         script.act("on 8443 3001", {**data, "tailscale": False})
 
 
+def test_funnel_errors_say_what_to_do():
+    assert "certificats HTTPS" in script.explain("Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve?node=x (HTTPS certificates)")
+    assert "attribut" in script.explain("Funnel is not enabled on your tailnet: add the funnel nodeAttr in the ACL")
+    assert script.explain("autre chose") == "autre chose"
+
+
 class FakeAudit:
     def __init__(self):
         self.entries = []

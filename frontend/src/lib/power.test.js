@@ -22,3 +22,11 @@ describe('alimentation', () => {
     expect(attention({ system: { power: [ups] } })).toEqual([])
   })
 })
+
+describe('limite de charge', () => {
+  it('seuils proposés : de 60 % à aucune limite', async () => {
+    const { LIMITS } = await import('./power.js')
+    expect(LIMITS[0]).toBe(60)
+    expect(LIMITS.at(-1)).toBe(100)
+  })
+})

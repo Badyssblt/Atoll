@@ -45,6 +45,13 @@ restart_changed() {
     done
   done
 }
+# Nouveaux services de l'hôte (ex. atoll-expose ajouté par une version) : on rejoue seulement la partie « unités » de l'installation,
+# pour l'utilisateur qui possède le dossier .claude (celui de l'installation). Un échec ne bloque pas la mise à jour.
+host_units() {
+  local u; u="$(stat -c %U "$(get CLAUDE_DIR)" 2>/dev/null)"
+  [ -n "$u" ] && [ "$u" != root ] && [ -x "$DIR/install.sh" ] || return 0
+  "$DIR/install.sh" --units-only --user "$u" --dir "$DIR" --share "$(get SHARE_DIR)" || echo "  (les services de l'hôte n'ont pas pu être mis à jour : relance la commande d'installation)"
+}
 sudo_if_needed() { if [ "$(id -u)" -ne 0 ]; then exec sudo -E "$0" "$@"; fi; }
 base_url() { printf 'http://%s:%s' "$(get BIND_IP)" "$(get ATOLL_PORT)"; }
 
@@ -104,6 +111,7 @@ case "$cmd" in
       before="$(hostsvc_sums)"
       docker run --rm --entrypoint tar "$image" -C /dist -cf - . | tar -C "$DIR" -xf -
       sed "s|^DIR=.*|DIR=\"\${ATOLL_DIR:-$DIR}\"|" "$DIR/atoll" > /usr/local/bin/atoll.new && chmod 755 /usr/local/bin/atoll.new && mv /usr/local/bin/atoll.new /usr/local/bin/atoll
+      host_units
       compose up -d
       restart_changed "$before"
     fi

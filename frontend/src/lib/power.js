@@ -1,5 +1,8 @@
 // Batterie et onduleur : textes et tons pour Accueil et Moniteur (données : snapshot.power du serveur, voir power.py).
 
+/** Seuils proposés pour limiter la charge d'une batterie (100 = sans limite). */
+export const LIMITS = [60, 70, 80, 90, 100]
+
 export const kindLabel = (u) => (u.kind === 'ups' ? 'Onduleur' : 'Batterie')
 
 /** « 25 min », « 1 h 05 », ou '' si l'autonomie n'est pas connue. */

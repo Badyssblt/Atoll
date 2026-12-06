@@ -21,6 +21,7 @@ DISK_WRITE=0
 TS_SERVE=1
 GPU="auto"
 DRY=0
+UNITS_ONLY=0   # --units-only : (re)crée seulement les services de l'hôte (appelé par « atoll update »)
 RUN_USER="${SUDO_USER:-}"
 
 say()  { printf '\033[1;34m▸\033[0m %s\n' "$*"; }
@@ -37,6 +38,7 @@ Installation d'Atoll.
   --disk-write         monter le disque de l'hôte en lecture-écriture (Atoll garde un interrupteur dans Réglages, éteint par défaut)
   --no-tailscale-serve ne pas essayer le HTTPS de Tailscale : écouter directement sur l'IP Tailscale (http)
   --gpu | --no-gpu     forcer ou refuser la réservation du GPU Nvidia (défaut : détection)
+  --units-only         ne (re)crée que les services de l'hôte (atoll-claude, atoll-expose…), sans toucher à Atoll ni au .env
   --dry-run            ne rien installer ni démarrer : affiche seulement la configuration qui serait écrite
 USAGE
 }
@@ -51,6 +53,7 @@ while [ $# -gt 0 ]; do
     --no-tailscale-serve) TS_SERVE=0 ;;
     --gpu) GPU=yes ;;
     --no-gpu) GPU=no ;;
+    --units-only) UNITS_ONLY=1 ;;
     --dry-run) DRY=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage; die "option inconnue : $1" ;;
@@ -125,6 +128,8 @@ fi
 # ---------- fichiers d'installation ----------
 if [ "$BUILD" = 1 ]; then
   say "Sources détectées dans $DIR : l'image sera construite sur place."
+elif [ "$UNITS_ONLY" = 1 ]; then
+  :   # les fichiers d'installation viennent d'être extraits par « atoll update »
 else
   say "Téléchargement de l'image $IMAGE"
   if [ "$DRY" = 0 ]; then
@@ -350,6 +355,32 @@ ExecStart=$(command -v python3) $DIR/atoll-expose.py
 UNIT
       systemctl daemon-reload && systemctl enable --now atoll-expose.path >/dev/null 2>&1         || warn "Le service atoll-expose n'a pas démarré : « Exposer sur Internet » restera indisponible."
     fi
+    # Limiter la charge de la batterie : Atoll dépose seulement « limit NOM POURCENT » dans /run/atoll/battery ; ce service (root) lance
+    # $DIR/atoll-battery.py, qui revérifie le nom et borne le pourcentage (50-100) avant d'écrire le seuil du noyau. Il le réapplique aussi au démarrage.
+    if [ -f "$DIR/atoll-battery.py" ] && command -v python3 >/dev/null; then
+      cat > /etc/systemd/system/atoll-battery.path <<'UNIT'
+[Unit]
+Description=Demande de limite de charge de la batterie venant d'Atoll
+
+[Path]
+PathExists=/run/atoll/battery
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      cat > /etc/systemd/system/atoll-battery.service <<UNIT
+[Unit]
+Description=Limite de charge de la batterie à la demande d'Atoll
+
+[Service]
+Type=oneshot
+ExecStart=$(command -v python3) $DIR/atoll-battery.py
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-battery.path >/dev/null 2>&1 && systemctl enable atoll-battery.service >/dev/null 2>&1         || warn "Le service atoll-battery n'a pas démarré : la limite de charge de la batterie restera indisponible."
+    fi
     # Conversations Claude Code depuis l'app : Atoll ne lance rien lui-même. Ce service (sous TON utilisateur, jamais root) écoute sur
     # /run/atoll/claude.sock (visible d'Atoll en /ctl, lisible par toi seul) et ne comprend que quelques ordres JSON fixes : lancer ou
     # reprendre « claude -p » dans un dossier existant (permissions toujours demandées), lui envoyer un message, l'interrompre.
@@ -440,6 +471,7 @@ UNIT
 fi
 CLAUDE_DIR="$RUN_HOME/.claude"
 run mkdir -p "$CLAUDE_DIR"; run chown "$RUN_USER" "$CLAUDE_DIR"
+[ "$UNITS_ONLY" = 1 ] && { say "Services de l'hôte à jour."; exit 0; }
 
 # ---------- GPU ----------
 # Installe nvidia-container-toolkit (dépôt apt Nvidia) et l'active dans Docker, pour que les conteneurs voient le GPU.

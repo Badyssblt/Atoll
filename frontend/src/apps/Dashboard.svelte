@@ -7,10 +7,28 @@
   import { wm } from '../lib/wm.svelte.js'
   import { APPS } from '../lib/wm.js'
   import { attention } from '../lib/dashboard.js'
-  import { kindLabel, minutesText, powerText, powerTone } from '../lib/power.js'
+  import { LIMITS, kindLabel, minutesText, powerText, powerTone } from '../lib/power.js'
+  import { session } from '../lib/auth.svelte.js'
   import { statusOf, whenText } from '../lib/backups.js'
   import { formatBytes, formatPercent, formatDuration, formatTemp, diskTone } from '../lib/format.js'
 
+  const admin = $derived(!session.enabled || session.admin)
+  let limits = $state({}) // seuils choisis ici (le relevé du serveur n'est rafraîchi que toutes les 15 s)
+  let limitBusy = $state(false)
+  let limitMsg = $state('')
+  async function setLimit(name, percent) {
+    limitBusy = true
+    limitMsg = ''
+    try {
+      const r = await fetch('/api/battery/limit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, percent }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Le service ne répond pas.')
+      if (!j.ok) throw new Error(j.message || 'Refusé par le serveur.')
+      limits[name] = percent
+      limitMsg = j.message
+    } catch (e) { limitMsg = e.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : e.message }
+    limitBusy = false
+  }
   let backups = $state(null) // null : pas encore lu ou réservé à l'administrateur
 
   useMenus(() => [
@@ -114,6 +132,15 @@
             {/if}
           </div>
           {#if u.model}<small class="muted">{u.model}</small>{/if}
+          {#if u.can_limit && admin}
+            <div class="limit" role="group" aria-label="Limiter la charge">
+              <small class="muted">Arrêter de charger à</small>
+              {#each LIMITS as v}
+                <button class:on={(limits[u.name] ?? u.limit ?? 100) === v} disabled={limitBusy} onclick={() => setLimit(u.name, v)}>{v === 100 ? 'Aucune' : `${v} %`}</button>
+              {/each}
+            </div>
+          {/if}
+          {#if limitMsg}<small class="muted" role="status">{limitMsg}</small>{/if}
           <p class="state {powerTone(u)}">{powerText(u)}{u.load != null ? ` · charge ${u.load} %` : ''}{!u.on_battery && minutesText(u.minutes) ? ` · ${minutesText(u.minutes)}` : ''}</p>
         {/each}
       </section>
@@ -167,6 +194,10 @@
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
   dt { color: var(--muted); } dd { margin: 0; }
+  .limit { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0; }
+  .limit button { padding: 2px 8px; border: 1px solid var(--frame); border-radius: 999px; background: var(--view); font: inherit; font-size: 12px; cursor: var(--cur-hand); }
+  .limit button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .limit button:disabled { opacity: .6; }
   .row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; min-height: 28px; }
   .meter { display: inline-block; width: 90px; height: 8px; border: 1px solid var(--frame); border-radius: 2px; background: var(--view); overflow: hidden; }
   .meter span { display: block; height: 100%; background: var(--accent); }

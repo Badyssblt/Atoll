@@ -40,7 +40,8 @@ def read_supplies(sys_root: str | Path) -> list[dict]:
             tte = _int(_read(d / "time_to_empty_now"))
             now, rate = _int(_read(d / "energy_now") or _read(d / "charge_now")), _int(_read(d / "power_now") or _read(d / "current_now"))
             minutes = tte // 60 if tte and tte > 0 else round(now * 60 / rate) if now and rate and rate > 0 else None
-        out.append({"name": d.name, "kind": "ups" if kind == "ups" else "battery", "model": _read(d / "model_name") or "",
+        limit = _int(_read(d / "charge_control_end_threshold"))
+        out.append({"name": d.name, "can_limit": limit is not None, "limit": limit, "kind": "ups" if kind == "ups" else "battery", "model": _read(d / "model_name") or "",
                     "percent": percent, "state": STATUS.get(status, "inconnu"), "on_battery": status == "discharging",
                     "low": False, "minutes": minutes, "load": None, "source": "noyau"})
     return out

@@ -10,12 +10,14 @@
   import { permissions } from '../lib/permissions.svelte.js'
   import { session } from '../lib/auth.svelte.js'
   import { formatTemp } from '../lib/format.js'
+  import { powerTone } from '../lib/power.js'
   import { appMenus, tidy } from '../lib/appmenu.svelte.js'
 
   let open = $state(null) // menu ouvert : 'home' | 'app' | 'win' | 'go'
   const top = $derived(wm.focused)
   const appName = $derived(top ? APPS[top.app].title : 'Bureau')
   const temp = $derived(system.data?.history?.at(-1)?.temp ?? null)
+  const bat = $derived(system.data?.power?.find((u) => u.percent != null))
   const menus = $derived(top ? (appMenus[top.id] ?? []) : [])
   const asks = $derived(permissions.pending.length)
   let now = $state(new Date())
@@ -48,7 +50,7 @@
 <header class="bar" role="menubar" aria-label="Barre de menus">
   <div class="m">
     <button class="t logo" class:on={open === 'home'} onclick={() => toggle('home')} onpointerenter={() => slide('home')} aria-haspopup="menu" aria-expanded={open === 'home'} aria-label="Menu homelab">
-      <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7.2 8 2l6 5.2V14H2z" fill="currentColor"/><rect x="6.3" y="9" width="3.4" height="5" fill="#fff" opacity=".9"/></svg>
+      <svg width="15" height="15" viewBox="4 2 92 92" aria-hidden="true" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="6"><path d="M50 10 L90 86 H77 L50 32 L23 86 H10 Z" fill="currentColor"/><path d="M30 66 q10 -10 20 0 t20 0" fill="none" stroke-width="7"/></svg>
     </button>
     {#if open === 'home'}
       <div class="menu" role="menu" out:leave>
@@ -171,6 +173,17 @@
       <Icon name={session.admin ? 'shield' : 'home'} size={13} />{session.admin ? session.user : 'Invité'}
     </button>
   {/if}
+  {#if bat}
+    <button class="t bat {powerTone(bat)}" onclick={() => { open = null; wm.open('moniteur') }}
+            title="{bat.kind === 'ups' ? 'Onduleur' : 'Batterie'} : {bat.percent} %, {bat.state}{bat.limit && bat.limit < 100 ? ` (limitée à ${bat.limit} %)` : ''}">
+      <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true">
+        <rect x=".5" y=".5" width="18" height="11" rx="3" fill="none" stroke="currentColor" opacity=".6"/>
+        <rect x="2" y="2" width={Math.max(1, bat.percent * 0.15)} height="8" rx="1.5" fill="currentColor"/>
+        <path d="M20 4v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".6"/>
+      </svg>
+      {#if bat.state === 'charge'}<svg width="9" height="12" viewBox="3 1 10 14" fill="currentColor" aria-hidden="true"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>{/if}{bat.percent} %
+    </button>
+  {/if}
   <button class="t" onclick={() => { open = null; shell.spotlight = !shell.spotlight }} aria-label="Rechercher (Ctrl+Espace)" title="Rechercher (Ctrl+Espace)">
     <Icon name="search" size={14} />
   </button>
@@ -238,7 +251,8 @@
   .pip { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.6); }
   .pip.full { background: rgba(255,255,255,.35); }
   .pip.on { background: #fff; box-shadow: none; }
-  .clock { font-variant-numeric: tabular-nums; }
+  .clock, .bat { font-variant-numeric: tabular-nums; }
+  .bat.bad { color: #ffb3a8; } .bat.warn { color: #ffd28a; }
 
   .catch { position: fixed; inset: 0; z-index: 890; }
   .menu { position: absolute; z-index: 910; top: 26px; left: 0; min-width: 240px; padding: 6px; display: flex; flex-direction: column;

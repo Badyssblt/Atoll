@@ -109,9 +109,21 @@ def act(line: str, data: dict) -> str:
             raise ValueError("Ce port n'est pas celui d'une app du Centre d'apps.")
         r = run(["tailscale", "funnel", "--bg", f"--https={port}", f"http://{data['ip']}:{target}"], 90)
         if r.returncode:
-            raise ValueError((r.stderr or r.stdout or "Funnel a refusé.").strip()[:400])
+            raise ValueError(explain((r.stderr or r.stdout or "Funnel a refusé.").strip())[:600])
         return f"Publiée sur https://{data['host']}:{port}"
     raise ValueError("Ordre inconnu.")
+
+
+def explain(text: str) -> str:
+    """Ce que Tailscale répond quand Funnel n'est pas prêt, traduit en « quoi faire » (le message d'origine, avec son lien, est gardé)."""
+    low = text.lower()
+    if "https" in low and ("cert" in low or "not enabled" in low or "serve" in low):
+        todo = "Active les certificats HTTPS dans l'admin Tailscale (DNS › HTTPS Certificates) puis réessaie."
+    elif "funnel" in low and any(w in low for w in ("not enabled", "not available", "disabled", "nodeattrs", "acl", "permission")):
+        todo = "Autorise Funnel pour ce serveur dans l'admin Tailscale (Access controls : attribut « funnel » du nœud) puis réessaie."
+    else:
+        return text
+    return f"{todo} Tailscale répond : {text}"
 
 
 def main() -> int:
