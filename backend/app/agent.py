@@ -183,6 +183,12 @@ class Agents:
         live.running = False
         self._publish(live.sid)
 
+    def cancel(self, sid: str) -> None:
+        """Interruption ou arrêt : les demandes d'autorisation encore en attente pour cette session n'ont plus lieu d'être."""
+        for rid, req in list(self.broker.pending.items()):
+            if req.get("session_id") == sid[:40]:
+                self.broker.decide(rid, "deny", "atoll", "Interrompu")
+
     async def _ask(self, live: Live, ev: dict) -> None:
         req = ev["request"]
         live.waiting += 1
@@ -297,22 +303,31 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
         who = writable(request)
         if body.mode not in MODES or body.mode == "bypassPermissions":
             raise HTTPException(400, "Mode invalide (« tout autoriser » se choisit au démarrage)")
-        await run(who, "agent-mode", need_id(sid), agents.runner.call({"op": "mode", "sid": sid, "mode": body.mode}), body.mode)
-        if live := agents.live.get(sid):
-            live.mode = body.mode
+        live, path = agents.live.get(need_id(sid)), sessions.find(sid)
+        cwd = live.cwd if live else (sessions.meta(path).get("cwd") if path else None)
+        if not cwd:
+            raise HTTPException(404, "Session inconnue")
+
+        async def go():
+            await agents.ensure(sid, cwd, bool(path), body.mode)  # la session s'arrête au repos : on la relance déjà dans ce mode
+            await agents.runner.call({"op": "mode", "sid": sid, "mode": body.mode})
+            agents.live[sid].mode = body.mode
             agents._publish(sid)
+        await run(who, "agent-mode", sid, go(), body.mode)
         return {"ok": True}
 
     @r.post("/sessions/{sid}/interrupt")
     async def interrupt(sid: str, request: Request):
         who = writable(request)
-        await run(who, "agent-interrupt", need_id(sid), agents.runner.call({"op": "interrupt", "sid": sid}))
+        agents.cancel(need_id(sid))
+        await run(who, "agent-interrupt", sid, agents.runner.call({"op": "interrupt", "sid": sid}))
         return {"ok": True}
 
     @r.post("/sessions/{sid}/stop")
     async def stop(sid: str, request: Request):
         who = writable(request)
-        await run(who, "agent-stop", need_id(sid), agents.runner.call({"op": "stop", "sid": sid}))
+        agents.cancel(need_id(sid))
+        await run(who, "agent-stop", sid, agents.runner.call({"op": "stop", "sid": sid}))
         return {"ok": True}
 
     @r.get("/sessions/{sid}/live")

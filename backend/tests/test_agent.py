@@ -120,5 +120,24 @@ def test_mode_is_chosen_at_start_and_can_change_afterwards():
         assert [x for x in r.calls if x["op"] == "start"][0]["mode"] == "bypassPermissions"
         assert c.post(f"/api/agent/sessions/{sid}/mode", json={"mode": "bypassPermissions"}).status_code == 400
         assert c.post(f"/api/agent/sessions/{sid}/mode", json={"mode": "auto"}).status_code == 200
+        assert [x["mode"] for x in r.calls if x["op"] == "start"][-1] == "auto"
         assert r.calls[-1] == {"op": "mode", "sid": sid, "mode": "auto"}
         assert c.get("/api/audit").json()["entries"][0]["action"] == "agent-mode"
+
+
+async def test_interrupt_refuses_pending_permissions_of_that_session():
+    broker = PermissionBroker()
+    runner = FakeRunner([{"type": "control_request", "request_id": "r1",
+                          "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "ls"}}}])
+    agents = Agents(runner, broker, hook_wait=2)
+    await agents.ensure(SID, "/p", False)
+    for _ in range(50):
+        if broker.pending:
+            break
+        await asyncio.sleep(0.01)
+    agents.cancel(SID)
+    for _ in range(50):
+        if any(c["op"] == "respond" for c in runner.calls):
+            break
+        await asyncio.sleep(0.01)
+    assert next(c for c in runner.calls if c["op"] == "respond")["behavior"] == "deny" and not broker.pending

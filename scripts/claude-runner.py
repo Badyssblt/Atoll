@@ -47,6 +47,7 @@ class Session:
         self.waiters: set[asyncio.Event] = set()
         self.last = time.monotonic()
         self.mode = "default"
+        self.turn = 0                    # numéro du dernier message envoyé (pour savoir si un arrêt vise toujours le même tour)
         self.running = False             # un tour est en cours (entre un message et son « result »)
         self.answered: set[str] = set()  # permissions déjà tranchées : on ne les rejoue pas à un client qui se reconnecte
 
@@ -136,6 +137,25 @@ async def start(sid: str, cwd: str, resume: bool, mode: str = "default") -> dict
     return {"ok": True, "seq": 0, "running": False}
 
 
+async def kill(s: Session) -> None:
+    """Arrête le processus : TERM, puis KILL s'il n'a pas obéi (un outil en cours peut l'ignorer)."""
+    if not s.alive:
+        return
+    s.proc.terminate()
+    try:
+        await asyncio.wait_for(s.proc.wait(), 3)
+    except asyncio.TimeoutError:
+        s.proc.kill()
+
+
+async def hard_stop(s: Session, turn: int) -> None:
+    """Si l'interruption douce n'a pas fini le tour au bout de 5 s, on arrête le processus : la conversation reprend au prochain message."""
+    await asyncio.sleep(5)
+    if s.alive and s.running and s.turn == turn:
+        s.emit({"type": "stderr", "text": "interruption sans effet : arrêt de Claude (la conversation reprendra au prochain message)"})
+        await kill(s)
+
+
 async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
     op, sid = req.get("op"), req.get("sid")
     if op == "list":
@@ -174,6 +194,7 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
         if not isinstance(text, str) or not text.strip():
             return {"error": "message vide"}
         s.running = True
+        s.turn += 1
         return {"ok": await s.write({"type": "user", "message": {"role": "user", "content": text[:100_000]}})}
     if op == "respond":
         rid, behavior = req.get("request_id"), req.get("behavior")
@@ -191,9 +212,10 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
         return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}",
                                      "request": {"subtype": "set_permission_mode", "mode": mode}})}
     if op == "interrupt":
+        asyncio.ensure_future(hard_stop(s, s.turn))
         return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}", "request": {"subtype": "interrupt"}})}
     if op == "stop":
-        s.proc.terminate()
+        await kill(s)
         return {"ok": True}
     return {"error": "ordre inconnu"}
 
