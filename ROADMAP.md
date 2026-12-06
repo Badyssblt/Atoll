@@ -76,6 +76,7 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 
 ## Fichiers de l'administrateur et nouvelles apps : points non vérifiés
 
+- Images collées : jamais envoyées au vrai `claude -p`. À vérifier : que le flux JSON d'entrée accepte des blocs `image` base64 dans `message.content`, et que le socket de `atoll-claude` tient une ligne de plusieurs Mo.
 - Comptes Claude multiples : jamais essayés avec le vrai `claude`. À vérifier : que `CLAUDE_CONFIG_DIR=~/.claude/accounts/<nom>` fait bien écrire les transcripts dans `<nom>/projects` et que `.credentials.json` y est créé par `/login` sous Linux ; que la version installée n'ignore pas cette variable ; que le dossier de compte reste lisible par le conteneur (montage de `~/.claude`). **Connexion depuis Atoll** : le lien est bien affiché par `claude auth login` sans terminal (vérifié sur Windows, v2.1.238), mais l'envoi du code sur l'entrée standard n'est vérifié qu'avec un faux `claude` : à confirmer avec un vrai code. Si le CLI exige un terminal pour lire le code, il faudra lui donner un pty.
 - App Claude (version « Desktop ») : jamais essayé avec le vrai `claude -p`. À vérifier : que `set_model` (requête de contrôle en flux JSON) change bien le modèle en cours de route, que `/compact` envoyé comme message en mode `-p` compacte réellement, que les alias `opusplan` / `sonnet[1m]` sont acceptés par la version installée, et que le mode `plan` se choisit au démarrage et en cours de route.
 

@@ -6,6 +6,7 @@ dans le transcript (claude.py) ; ce module n'ajoute que ce qui se passe *mainten
 `PermissionBroker` que le hook : mêmes notifications, mêmes boutons Autoriser / Refuser, même journal d'audit.
 """
 import asyncio
+import base64
 import json
 import time
 import uuid
@@ -16,7 +17,7 @@ from pydantic import BaseModel
 
 import re
 
-from .claude import ACCOUNT_RE, SESSION_RE, ClaudeSessions, clip, tool_summary
+from .claude import ACCOUNT_RE, IMAGE_TYPES, SESSION_RE, ClaudeSessions, clip, tool_summary
 from .permissions import PermissionBroker
 
 TEXT_MAX = 20_000
@@ -205,8 +206,8 @@ class Agents:
         except Exception:  # une notification ratée ne doit jamais gêner la conversation
             pass
 
-    async def send(self, sid: str, text: str) -> None:
-        await self.runner.call({"op": "send", "sid": sid, "text": text})
+    async def send(self, sid: str, text: str, images: list[dict] | None = None) -> None:
+        await self.runner.call({"op": "send", "sid": sid, "text": text, **({"images": images} if images else {})}, 30)
         if sid in self.live:
             self.live[sid].turn_start = time.monotonic()
 
@@ -247,9 +248,15 @@ class Agents:
             self._subs[sid].discard(q)
 
 
+class ImageIn(BaseModel):
+    media_type: str
+    data: str  # base64
+
+
 class NewBody(BaseModel):
     cwd: str
-    text: str
+    text: str = ""
+    images: list[ImageIn] = []
     mode: str = "default"
     model: str = "default"
     account: str = ""
@@ -268,7 +275,29 @@ class ModelBody(BaseModel):
 
 
 class MessageBody(BaseModel):
-    text: str
+    text: str = ""
+    images: list[ImageIn] = []
+
+
+MAX_IMAGES, MAX_IMAGE_BYTES = 6, 8 * 1024 * 1024  # images collées dans un message
+
+
+def check_images(images: list[ImageIn]) -> list[dict]:
+    """Images d'un message : types raster seulement (pas de SVG), base64 valide, taille bornée."""
+    if len(images) > MAX_IMAGES:
+        raise HTTPException(400, f"{MAX_IMAGES} images au plus par message")
+    out = []
+    for im in images:
+        try:
+            raw = base64.b64decode(im.data, validate=True)
+        except ValueError:
+            raise HTTPException(400, "Image illisible")
+        if im.media_type not in IMAGE_TYPES or not raw:
+            raise HTTPException(400, "Format d'image non pris en charge (PNG, JPEG, GIF, WebP)")
+        if len(raw) > MAX_IMAGE_BYTES:
+            raise HTTPException(413, "Image trop lourde (8 Mo au plus)")
+        out.append({"media_type": im.media_type, "data": im.data})
+    return out
 
 
 def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_only: bool) -> APIRouter:
@@ -328,8 +357,8 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
 
     @r.post("/sessions")
     async def create(body: NewBody, request: Request):
-        who, text = writable(request), body.text.strip()
-        if not text or not body.cwd.startswith("/"):
+        who, text, images = writable(request), body.text.strip(), check_images(body.images)
+        if not (text or images) or not body.cwd.startswith("/"):
             raise HTTPException(400, "Choisis un dossier (chemin absolu) et écris un premier message")
         if body.mode not in MODES:
             raise HTTPException(400, "Mode inconnu")
@@ -341,14 +370,14 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
 
         async def go():
             await agents.ensure(sid, body.cwd, False, body.mode, body.model, body.account)
-            await agents.send(sid, text)
+            await agents.send(sid, text, images)
         await run(who, "agent-start", sid, go(), f"{body.cwd[:120]} · {body.mode} · {body.model} · {body.account or 'compte par défaut'} · {len(text)} caractères")
         return {"id": sid}
 
     @r.post("/sessions/{sid}/send")
     async def send(sid: str, body: MessageBody, request: Request):
-        who, text = writable(request), body.text.strip()
-        if not text:
+        who, text, images = writable(request), body.text.strip(), check_images(body.images)
+        if not (text or images):
             raise HTTPException(400, "Message vide")
         live, path = agents.live.get(need_id(sid)), sessions.find(sid)
         cwd = live.cwd if live else (sessions.meta(path).get("cwd") if path else None)
@@ -357,8 +386,8 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
 
         async def go():
             await agents.ensure(sid, cwd, bool(path), live.mode if live else "default", live.model if live else "default", account_for(path, live))
-            await agents.send(sid, text)
-        await run(who, "agent-send", sid, go(), f"{len(text)} caractères")
+            await agents.send(sid, text, images)
+        await run(who, "agent-send", sid, go(), f"{len(text)} caractères" + (f" · {len(images)} image(s)" if images else ""))
         return {"sent": True}
 
     @r.post("/sessions/{sid}/mode")

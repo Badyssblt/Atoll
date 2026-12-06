@@ -33,6 +33,28 @@ MAX_SESSIONS = int(os.environ.get("ATOLL_CLAUDE_MAX", "5"))
 IDLE_SECONDS = int(os.environ.get("ATOLL_CLAUDE_IDLE", "1800"))
 KEEP = 3000          # évènements gardés par session pour rejouer à un client qui se reconnecte
 LINE_LIMIT = 16 * 1024 * 1024  # une ligne de claude peut contenir une image
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")  # pas de SVG
+MAX_IMAGES, MAX_IMAGES_CHARS = 6, 12 * 1024 * 1024  # base64 : au plus 6 images, 12 Mo en tout
+B64_RE = re.compile(r"^[A-Za-z0-9+/]+=*$")
+
+
+def user_message(text, images) -> dict | None:
+    """Message utilisateur pour claude : du texte, ou des blocs image puis le texte. None si invalide."""
+    text = text.strip() if isinstance(text, str) else ""
+    images = images if isinstance(images, list) else []
+    if len(images) > MAX_IMAGES or not (text or images):
+        return None
+    blocks = []
+    for im in images:
+        data = im.get("data") if isinstance(im, dict) else None
+        if im.get("media_type") not in IMAGE_TYPES or not isinstance(data, str) or not B64_RE.match(data):
+            return None
+        blocks.append({"type": "image", "source": {"type": "base64", "media_type": im["media_type"], "data": data}})
+    if sum(len(b["source"]["data"]) for b in blocks) > MAX_IMAGES_CHARS:
+        return None
+    if text:
+        blocks.append({"type": "text", "text": text[:100_000]})
+    return {"type": "user", "message": {"role": "user", "content": blocks if images else text[:100_000]}}
 
 
 def find_claude() -> str | None:
@@ -264,12 +286,12 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
     if not s.alive:
         return {"error": "session arrêtée"}
     if op == "send":
-        text = req.get("text")
-        if not isinstance(text, str) or not text.strip():
-            return {"error": "message vide"}
+        msg = user_message(req.get("text"), req.get("images"))
+        if not msg:
+            return {"error": "message vide ou images refusées"}
         s.running = True
         s.turn += 1
-        return {"ok": await s.write({"type": "user", "message": {"role": "user", "content": text[:100_000]}})}
+        return {"ok": await s.write(msg)}
     if op == "respond":
         rid, behavior = req.get("request_id"), req.get("behavior")
         if not isinstance(rid, str) or behavior not in ("allow", "deny"):
@@ -330,7 +352,7 @@ async def main() -> None:
     if os.path.exists(SOCK):
         os.unlink(SOCK)
     old = os.umask(0o077)  # le socket n'est lisible que par l'utilisateur de ce service
-    server = await asyncio.start_unix_server(client, path=SOCK)
+    server = await asyncio.start_unix_server(client, path=SOCK, limit=LINE_LIMIT)  # un ordre « send » peut porter des images
     os.umask(old)
     asyncio.ensure_future(reaper())
     print(f"claude-runner : à l'écoute sur {SOCK}", flush=True)

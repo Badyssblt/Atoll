@@ -3,6 +3,7 @@
   import Icon from '../components/Icon.svelte'
   import { permissions } from '../lib/permissions.svelte.js'
   import { ago, baseName, groupEvents, groupSessions, mergeEvents, prependEvents, modeTone, renderMarkdown, summarize, toolsSummary, TOOL_LABELS, modelName, fmtTokens, contextLimit, latestTodos } from '../lib/claude.js'
+  import { toShot, MAX_SHOTS } from '../lib/images.js'
   const TONE = { ok: 'ok', info: '', off: '', warn: 'warn', danger: 'bad' }
 
   let info = $state(null)
@@ -30,6 +31,26 @@
   let usage = $state(null)         // tokens cumulés de la conversation ouverte
   let copied = $state('')
   let cwdOf = $state({})
+  let shots = $state([])          // images collées, pas encore envoyées : { url, media_type, data }
+  let pendingShots = $state([])   // images du message qu'on vient d'envoyer, affichées en attendant le transcript
+  let pendingBase = 0
+  async function paste(e) {
+    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+    if (!files.length || !(agentOn || newOpen)) return  // pas d'agent : le message part par tmux, en texte seulement
+    e.preventDefault()
+    note = ''
+    for (const f of files.slice(0, MAX_SHOTS - shots.length)) {
+      try { const sh = await toShot(f); if (sh) shots.push(sh); else note = "Format d'image non pris en charge (PNG, JPEG, GIF, WebP)." } catch { note = 'Image illisible.' }
+    }
+  }
+  function dropShot(i) { URL.revokeObjectURL(shots[i].url); shots.splice(i, 1) }
+  const wire = () => shots.map(({ media_type, data }) => ({ media_type, data }))
+  // Message envoyé : ses images restent affichées jusqu'à ce que le transcript les contienne.
+  function sentShots() {
+    pendingBase = blocks.filter((b) => b.type === 'image' && !b.tool).length
+    pendingShots = shots.map((x) => x.url)
+    shots = []
+  }
   let accounts = $state([])       // comptes Claude en plus du compte par défaut : { name, logged }
   let newAccount = $state(localStorage.getItem('homelab.claude.account') || '')
   let addName = $state('')        // nom du compte qu'on est en train d'ajouter
@@ -188,14 +209,15 @@
 
   const send = () => sendText(text.trim(), true)
   async function sendText(msg, fromBox = false) {
-    if (!msg || sending) return
+    const images = fromBox && agentOn ? wire() : []
+    if ((!msg && !images.length) || sending) return
     sending = true
     note = ''
     try {
-      if (agentOn) await agentPost(`${selected}/send`, { text: msg })
+      if (agentOn) await agentPost(`${selected}/send`, { text: msg, images })
       else await post('send', { text: msg })
       if (fromBox) text = ''
-      if (agentOn) pending = msg
+      if (agentOn) { pending = msg; if (images.length) sentShots() }
     } catch (e) { note = e.message } finally { sending = false }
   }
 
@@ -237,6 +259,7 @@
     ls?.close()
     live = null
     pending = ''
+    pendingShots = []
     ls = new EventSource(`/api/agent/sessions/${id}/live`)
     ls.onmessage = (e) => { live = JSON.parse(e.data); scroll() }
   }
@@ -257,12 +280,12 @@
 
   // Nouvelle conversation : le service de l'hôte lance claude ; le transcript n'existe qu'après le premier échange, on attend qu'il apparaisse.
   async function createConv() {
-    if (creating || !newCwd.trim() || !newText.trim()) return
+    if (creating || !newCwd.trim() || !(newText.trim() || shots.length)) return
     creating = true
     note = ''
     try {
       const r = await fetch('/api/agent/sessions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: newCwd.trim(), text: newText.trim(), mode: newMode, model: newModel, account: newAccount }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: newCwd.trim(), text: newText.trim(), mode: newMode, model: newModel, account: newAccount, images: wire() }),
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.detail || 'Impossible de démarrer la conversation.')
@@ -270,6 +293,7 @@
       localStorage.setItem('homelab.claude.account', newAccount)
       loadRunning()
       const sent = newText.trim()
+      if (shots.length) sentShots()
       const first = { id: d.id, title: sent.slice(0, 60), cwd: newCwd.trim() }
       drafts[d.id] = first.title
       newOpen = false
@@ -333,7 +357,12 @@
   const blocks = $derived(groupEvents(events))
   // Message envoyé, affiché tout de suite : le transcript ne le contient qu'une fois écrit par Claude.
   let pending = $state('')
-  $effect(() => { if (pending && blocks.findLast((b) => b.type === 'user')?.text?.trim() === pending) pending = '' })
+  $effect(() => {
+    if (!pending && !pendingShots.length) return
+    const textSeen = pending && blocks.findLast((b) => b.type === 'user')?.text?.trim() === pending
+    const imageSeen = !pending && blocks.filter((b) => b.type === 'image' && !b.tool).length > pendingBase
+    if (textSeen || imageSeen) { pending = ''; pendingShots = [] }
+  })
   const sum = $derived(summarize(events))
   const sendable = $derived(panes?.sendable ?? false)
   const agentOn = $derived(!!agent?.available && !info?.read_only)
@@ -350,6 +379,16 @@
       : panes.panes.length > 1 ? 'Plusieurs terminaux tmux correspondent : envoi désactivé pour éviter de se tromper.' : '',
   )
 </script>
+
+{#snippet shotsRow()}
+  {#if shots.length}
+    <div class="shots">
+      {#each shots as sh, i (sh.url)}
+        <span class="th"><img src={sh.url} alt="Image jointe"><button type="button" onclick={() => dropShot(i)} aria-label="Retirer l'image">×</button></span>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="app" onkeydown={(e) => { if (e.key === 'Escape' && busy && agentOn) { e.preventDefault(); interrupt() } }}>
@@ -441,7 +480,9 @@
               {:else}
                 {#if !live?.blocks.length && !pending}<p class="hint">Aucun message pour l'instant.</p>{/if}
               {/each}
-              {#if pending}<div class="msg user"><p>{pending}</p></div>{/if}
+              {#if pending || pendingShots.length}
+                <div class="msg user">{#each pendingShots as u}<img class="thumb" src={u} alt="Image envoyée">{/each}{#if pending}<p>{pending}</p>{/if}</div>
+              {/if}
 
               {#if live}
                 {#each live.blocks as b, i (i)}
@@ -488,7 +529,8 @@
             </details>
           {/if}
           <form class="composer" onsubmit={(ev) => { ev.preventDefault(); send() }}>
-            <textarea bind:value={text} onkeydown={(e) => onKey(e)} rows="1" disabled={!canType} aria-label="Message pour Claude"
+            {@render shotsRow()}
+            <textarea bind:value={text} onkeydown={(e) => onKey(e)} onpaste={paste} rows="1" disabled={!canType} aria-label="Message pour Claude"
                       placeholder={canType ? 'Répondre à Claude…' : whyNot}></textarea>
             <div class="bar">
               {#if agentOn}
@@ -518,7 +560,7 @@
               {#if busy}
                 <button type="button" class="send stop" onclick={interrupt} aria-label="Interrompre" title="Interrompre"><i></i></button>
               {:else}
-                <button class="send" disabled={!canType || sending || !text.trim()} aria-label="Envoyer">
+                <button class="send" disabled={!canType || sending || !(text.trim() || shots.length)} aria-label="Envoyer">
                   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
               {/if}
@@ -553,7 +595,8 @@
             <p>Claude Code travaille sur le serveur, dans le dossier choisi. Selon le mode choisi, il te demandera avant de modifier un fichier ou de lancer une commande.</p>
             <form class="composer big" onsubmit={(ev) => { ev.preventDefault(); createConv() }}>
               <!-- svelte-ignore a11y_autofocus -->
-              <textarea bind:value={newText} onkeydown={(e) => onKey(e, createConv)} rows="3" autofocus aria-label="Premier message" placeholder="Décris la tâche…"></textarea>
+              {@render shotsRow()}
+              <textarea bind:value={newText} onkeydown={(e) => onKey(e, createConv)} onpaste={paste} rows="3" autofocus aria-label="Premier message" placeholder="Décris la tâche…"></textarea>
               <div class="bar">
                 <label class="folder" title="Dossier du projet sur le serveur">
                   <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.6 1.6h5.8a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H2.5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
@@ -580,7 +623,7 @@
                   </select>
                 {/if}
                 <span class="spacer">{newCwd}</span>
-                <button class="send" disabled={creating || !newCwd.trim() || !newText.trim()} aria-label="Démarrer la conversation">
+                <button class="send" disabled={creating || !newCwd.trim() || !(newText.trim() || shots.length)} aria-label="Démarrer la conversation">
                   {#if creating}<span class="spin light"></span>{:else}<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>{/if}
                 </button>
               </div>
@@ -669,6 +712,12 @@
   .msg.user { align-self: flex-end; max-width: 80%; background: var(--soft); border-radius: 20px; padding: 9px 15px; }
   .msg.user p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
   .shot { align-self: flex-end; max-width: min(360px, 100%); border-radius: 14px; overflow: hidden; line-height: 0; box-shadow: 0 0 0 .5px rgba(0,0,0,.12); }
+  .shots { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 8px; }
+  .th { position: relative; line-height: 0; }
+  .th img { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; box-shadow: 0 0 0 .5px rgba(0,0,0,.18); }
+  .th button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: var(--text); color: var(--win);
+               font-size: 13px; line-height: 18px; text-align: center; }
+  .msg.user .thumb { display: block; max-width: 100%; max-height: 160px; margin-bottom: 6px; border-radius: 12px; }
   .shot.seen { align-self: flex-start; max-width: min(560px, 100%); }
   .shot img { display: block; max-width: 100%; max-height: 300px; object-fit: contain; background: rgba(0,0,0,.04); }
   .md { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -720,9 +769,9 @@
   .composer:focus-within { box-shadow: 0 0 0 1px rgba(47,125,225,.5), 0 4px 16px rgba(0,0,0,.08); }
   .composer textarea { display: block; width: 100%; min-height: 22px; max-height: 200px; padding: 2px 0; resize: none; field-sizing: content;
                        border: 0; background: transparent; outline: none; font: inherit; font-size: 14px; line-height: 1.5; color: var(--text); }
-  .bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }  /* sur écran étroit, le bouton d'envoi / d'arrêt ne sort jamais */
   .spacer { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: rgba(0,0,0,.055); font-size: 12px; }
+  .chip { max-width: 100%; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border: 0; border-radius: 999px; background: rgba(0,0,0,.055); font-size: 12px; }
   .chip:hover:not(:disabled) { background: rgba(0,0,0,.09); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
   .dot.ok { background: #2fa84f; } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
@@ -730,7 +779,7 @@
   .send:disabled { background: rgba(0,0,0,.12); color: rgba(255,255,255,.9); }
   .send.stop { background: var(--text); } .send.stop i { width: 10px; height: 10px; border-radius: 2px; background: var(--win); }
   .note { width: calc(100% - 48px); max-width: 720px; margin: 0 auto 8px; color: var(--muted); font-size: 12.5px; } .note.bad { color: #d1343b; }
-  .statusbar { margin: 0; }
+  .statusbar { margin: 0; flex-wrap: wrap; row-gap: 2px; }
 
   .home { background: var(--win); }
   .hello { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 24px 60px; text-align: center; }
@@ -766,6 +815,8 @@
     .conv, .pick { display: none; }
     .split.detail .list { display: none; } .split.detail .conv { display: flex; }
     .back { display: inline-flex; } .where small { display: none; }
+    .send { margin-left: auto; } .bar .spacer { display: none; }
+    .conv .toolbar .status { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .feed { padding: 14px 12px 8px; } .composer { width: calc(100% - 20px); }
   }
   .app > .hint { padding-top: 60px; } /* sous les feux de la fenêtre unifiée */

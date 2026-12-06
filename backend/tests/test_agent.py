@@ -237,3 +237,36 @@ def test_account_login_returns_an_anthropic_link_then_takes_the_code_without_log
         assert c.post("/api/agent/accounts/travail/login").status_code == 502  # jamais un lien hors Anthropic
     with TestClient(app_for(LoginRunner(), read_only=True)) as c:
         assert c.post("/api/agent/accounts/travail/login").status_code == 403
+
+
+PNG_B64 = "iVBORw0KGgo="  # début de PNG : suffisant, Atoll ne décode pas l'image
+
+
+def test_images_are_checked_then_passed_to_the_service():
+    r = FakeRunner()
+    with TestClient(app_for(r)) as c:
+        sid = c.post("/api/agent/sessions", json={"cwd": "/home/u/p", "text": "", "images": [{"media_type": "image/png", "data": PNG_B64}]}).json()["id"]
+        assert [x for x in r.calls if x["op"] == "send"][0]["images"] == [{"media_type": "image/png", "data": PNG_B64}]
+        send = lambda **kw: c.post(f"/api/agent/sessions/{sid}/send", json=kw).status_code
+        assert send(text="regarde", images=[{"media_type": "image/png", "data": PNG_B64}]) == 200
+        assert send(text="") == 400  # ni texte ni image
+        assert send(text="x", images=[{"media_type": "image/svg+xml", "data": PNG_B64}]) == 400  # le SVG peut contenir du script
+        assert send(text="x", images=[{"media_type": "image/png", "data": "pas du base64 !"}]) == 400
+        assert send(text="x", images=[{"media_type": "image/png", "data": PNG_B64}] * 7) == 400
+        assert send(text="x", images=[{"media_type": "image/png", "data": "A" * (12 * 1024 * 1024)}]) == 413
+
+
+def test_runner_builds_the_message_with_images_before_the_text():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("claude_runner", Path(__file__).parents[2] / "scripts" / "claude-runner.py")
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    img = {"media_type": "image/png", "data": PNG_B64}
+    assert runner.user_message(" salut ", None)["message"]["content"] == "salut"
+    content = runner.user_message("regarde", [img])["message"]["content"]
+    assert [b["type"] for b in content] == ["image", "text"] and content[0]["source"] == {"type": "base64", **img}
+    assert runner.user_message("", [img]) is not None and runner.user_message("", []) is None
+    assert runner.user_message("x", [{**img, "media_type": "image/svg+xml"}]) is None
+    assert runner.user_message("x", [{**img, "data": "a b; rm"}]) is None
+    assert runner.user_message("x", [img] * 7) is None

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blocker, keyBytes } from './push.js'
+import { blocker, keyBytes, pushError } from './push.js'
 
 describe('push', () => {
   it('décode une clé base64url sans remplissage', () => {
@@ -12,5 +12,10 @@ describe('push', () => {
     expect(blocker({ isSecureContext: false, navigator: nav('') })).toMatch(/https/)
     expect(blocker({ isSecureContext: true, navigator: nav('iPhone') })).toMatch(/écran d’accueil/)
     expect(blocker({ isSecureContext: true, navigator: nav('Chrome', true), PushManager: {} })).toBe('')
+  })
+
+  it("traduit « push service error » de Chrome", () => {
+    expect(pushError({ name: 'AbortError', message: 'Registration failed - push service error' })).toMatch(/services Google/)
+    expect(pushError(new Error('autre'))).toBe('autre')
   })
 })

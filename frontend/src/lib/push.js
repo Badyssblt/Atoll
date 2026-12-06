@@ -31,11 +31,17 @@ export async function status() {
   return r.json()
 }
 
+/** Message lisible pour l'échec de `pushManager.subscribe` (Chrome : « push service error », un AbortError). */
+export function pushError(e) {
+  if (e?.name === 'AbortError') return "Le navigateur n'a pas joint le service de notifications de Google : services Google du téléphone à jour et sans restriction de batterie, VPN ou filtre DNS coupé."
+  return e?.message || "Abonnement impossible."
+}
+
 export async function enable() {
   if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications refusées dans le navigateur.')
   const { reg, sub: old } = await current()
   const { key } = await (await fetch('/api/push')).json()
-  const sub = old ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) })
+  const sub = old ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }).catch((e) => { throw new Error(pushError(e)) })
   const r = await post('/api/push/subscribe', sub.toJSON())
   if (!r.ok) throw new Error('Abonnement refusé par le serveur.')
 }
