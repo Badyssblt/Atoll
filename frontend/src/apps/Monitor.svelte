@@ -191,10 +191,10 @@
   /* Mosaïque : Processeur et Mémoire occupent deux colonnes, le reste une. Aplats teintés, sans bordure ni ombre ; la taille dit l'importance. */
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); grid-auto-flow: dense; gap: 10px; margin-top: 10px; }
   .tile { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 150px; padding: 16px 18px 0; text-align: left;
-          border: 0; border-radius: 22px; background: color-mix(in srgb, var(--c) 12%, var(--card)); color: var(--text); font: inherit; cursor: default;
+          border: 0; border-radius: 22px; background: color-mix(in srgb, var(--c) 12%, var(--card)); color: var(--text); font: inherit; cursor: var(--cur-arrow);
           transition: background .15s; }
   .tile.wide { grid-column: span 2; min-height: 190px; }
-  .tile.go { cursor: pointer; }
+  .tile.go { cursor: var(--cur-hand); }
   .tile.go:hover { background: color-mix(in srgb, var(--c) 19%, var(--card)); }
   .tile.go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .top { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }

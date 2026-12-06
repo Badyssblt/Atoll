@@ -244,9 +244,9 @@
   .side { width: 220px; flex: none; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); padding: 48px 8px 10px; overflow: auto; }
   .head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; }
   .head h3, h3 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  .tool { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; }
+  .tool { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; font-size: 18px; line-height: 1; cursor: var(--cur-hand); }
   .tool:hover { background: rgba(0,0,0,.07); }
-  .job { display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 7px; cursor: pointer; }
+  .job { display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 7px; cursor: var(--cur-hand); }
   .job.on { background: var(--accent); color: #fff; }
   .jn { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .jn em { font-weight: 400; opacity: .7; }
   .js { grid-column: 2; font-size: 11.5px; opacity: .7; }
@@ -280,7 +280,7 @@
   label.chk { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
   .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
   .chips li { background: var(--accent-soft); border-radius: 12px; padding: 2px 4px 2px 10px; font-size: 12px; color: var(--text); }
-  .chips button { border: 0; background: none; cursor: pointer; font-size: 14px; line-height: 1; }
+  .chips button { border: 0; background: none; cursor: var(--cur-hand); font-size: 14px; line-height: 1; }
   .inl { display: flex; gap: 8px; align-items: center; } .inl code { flex: 1; overflow-wrap: anywhere; color: var(--text); }
   .err { margin: 0; color: #d1343b; font-size: 12px; text-align: center; }
   .row { display: flex; gap: 8px; } .row .btn { flex: 1; height: 28px; }

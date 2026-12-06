@@ -115,6 +115,9 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 - Garde administrateur : refus de la WebSocket du terminal dans un vrai navigateur (code 4403 affiché « refusé »), apps installées toujours visibles des invités.
 - `atoll-storage` jamais lancé : sortie réelle de `lsblk -J -b` (clés `rm`/`hotplug` booléennes ou chaînes selon la version), montage exFAT/NTFS (`ntfs3` ou `ntfs-3g`), `rslave` sur `/` (le montage apparaît-il dans Atoll sans redémarrage ?), `zpool`/`zfs` absents, durée d'analyse d'un vrai disque (1 To, des millions de fichiers) et mémoire du conteneur pendant l'analyse. `atoll update` ne crée pas l'unité : relancer l'installation.
 
+## Catalogue (lot 1) : points non vérifiés
+- Les 8 nouvelles apps (Immich, Paperless-ngx, Grafana, Gitea, n8n, Bazarr, Wiki.js, Mosquitto) : images vérifiées sur les registres, jamais lancées. À surveiller : mémoire d'Immich, noms d'hôte des conteneurs d'accompagnement (`immich-db`…), `PAPERLESS_SOCIALACCOUNT_PROVIDERS` (OIDC), Wiki.js et n8n en root, Mosquitto (`sh -c` + fichier de configuration dans `/tmp`), compte `admin` / `admin` de Paperless.
+
 ## Connexion unique Authentik : points non vérifiés
 - API v3 d'Authentik jamais appelée pour de vrai : slugs des flux (`default-provider-authorization-implicit-consent`, `default-provider-invalidation-flow`), portées `goauthentik.io/providers/oauth2/scope-*`, `redirect_uris` en `regex`, clé de signature, démarrage d'Authentik (l'API peut ne pas répondre tout de suite après l'installation). Variables `SECURITY_*` de Stirling déduites de son `settings.yml` (3.5), redirection directe (`SECURITY_SSOAUTOLOGIN`). Jeton `AUTHENTIK_BOOTSTRAP_TOKEN` seul (sans mot de passe d'amorçage) : sa création au premier démarrage n'est pas vérifiée.
 - D'autres apps à raccorder : Grafana, Open WebUI, Paperless, etc. (clé `sso` du catalogue) ; les apps sans connexion propre demanderaient un proxy d'authentification (Traefik + Authentik).

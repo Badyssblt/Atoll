@@ -3,12 +3,15 @@
   import { APPS } from '../lib/wm.js'
   import { wm } from '../lib/wm.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
+  import { flip } from 'svelte/animate'
+  import { untrack } from 'svelte'
   import { permissions } from '../lib/permissions.svelte.js'
 
   import { prefs } from '../lib/prefs.svelte.js'
-  const REACH = 100
   const BASE = $derived(prefs.dock)
-  const MAX = $derived(prefs.magnify ? 1.4 : 1)
+  const REACH = $derived(BASE * 2.3)               // portée de la loupe : environ deux icônes de chaque côté
+  const MAX = $derived(prefs.magnify ? 1.75 : 1)   // comme macOS : la bosse est lisse et l'étagère s'élargit
+  let resting = $state(true)
   let dock = $state()
   let menu = $state(null) // { id, app, x }
   let dragged = $state(null)
@@ -21,17 +24,40 @@
   const asks = $derived(permissions.pending.length)
   const titleOf = (t) => wm.get(t.id)?.props?.title ?? APPS[t.app].title
 
-  // Effet de loupe : chaque icône grossit selon sa distance horizontale au pointeur.
+  // Effet de loupe façon macOS : bosse en cosinus (lisse, sans angle), les voisins s'écartent (la largeur suit l'échelle) et
+  // les icônes grandissent vers le haut. Pendant le survol on suit le pointeur presque sans délai ; au départ tout revient en douceur.
   function magnify(e) {
-    if (e.pointerType === 'touch') return
+    if (e.pointerType === 'touch' || MAX === 1) return
+    resting = false
     for (const el of dock.querySelectorAll('[data-i]')) {
       const r = el.getBoundingClientRect()
-      const d = Math.abs(e.clientX - (r.left + r.width / 2))
-      const s = 1 + (MAX - 1) * Math.max(0, 1 - d / REACH) ** 1.6
-      el.style.setProperty('--s', s.toFixed(3))
+      const d = Math.min(Math.abs(e.clientX - (r.left + r.width / 2)) / REACH, 1)
+      el.style.setProperty('--s', (1 + (MAX - 1) * (0.5 + 0.5 * Math.cos(Math.PI * d))).toFixed(3))
     }
   }
-  const rest = () => dock.querySelectorAll('[data-i]').forEach((el) => el.style.setProperty('--s', 1))
+  function rest() {
+    resting = true
+    dock.querySelectorAll('[data-i]').forEach((el) => el.style.setProperty('--s', 1))
+  }
+
+  // Rebond au lancement : une app dont la fenêtre vient de s'ouvrir saute deux fois dans le Dock, comme sur macOS.
+  let known = new Set(untrack(() => wm.windows.map((w) => w.id)))
+  let bouncing = $state({})
+  $effect(() => {
+    const ids = wm.windows.map((w) => w.id)
+    for (const id of ids) {
+      if (known.has(id)) continue
+      const key = wm.get(id)?.app ?? id
+      bouncing[key] = true
+      setTimeout(() => delete bouncing[key], 1500)
+    }
+    known = new Set(ids)
+  })
+  // Une icône qui apparaît ou disparaît se déploie ou se referme au lieu de surgir.
+  const grow = (node, { duration = 260 } = {}) => ({
+    duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : duration,
+    css: (t) => { const e = 1 - (1 - t) ** 3; return `width: calc(var(--b) * ${e}); opacity: ${Math.min(1, t * 1.5)}; transform: scale(${0.6 + 0.4 * e})` },
+  })
 
   function click(t) {
     menu = null
@@ -50,26 +76,26 @@
   }
 </script>
 
-<nav class="dock" bind:this={dock} aria-label="Dock" onpointermove={magnify} onpointerleave={rest}>
+<nav class="dock" class:resting bind:this={dock} aria-label="Dock" onpointermove={magnify} onpointerleave={rest}>
   <div class="shelf" role="toolbar" aria-label="Applications">
     <button class="it" data-i style:--s="1" onclick={() => { menu = null; shell.spotlight = false; shell.launchpad = !shell.launchpad }}
             aria-label="Launchpad" onpointerenter={() => (tip = 'Launchpad')} onpointerleave={() => (tip = null)}>
-      <span class="lp" aria-hidden="true">
+      <span class="ic"><span class="lp" aria-hidden="true">
         {#each Array(9) as _, i}<i></i>{/each}
-      </span>
+      </span></span>
       {#if tip === 'Launchpad'}<span class="tip">Launchpad</span>{/if}
     </button>
     <span class="sep"></span>
 
     {#each [...pinned, ...extra] as t (t.id)}
       {@const w = wm.get(t.id)}
-      <button class="it" data-win={t.id} class:drop={dragged && t.pinned && dragged !== t.app} data-i style:--s="1"
+      <button class="it" class:bounce={bouncing[t.app]} animate:flip={{ duration: 260 }} in:grow out:grow data-win={t.id} class:drop={dragged && t.pinned && dragged !== t.app} data-i style:--s="1"
               draggable={t.pinned} ondragstart={() => (dragged = t.pinned ? t.app : null)} ondragover={(e) => t.pinned && e.preventDefault()}
               ondrop={(e) => drop(e, t)} ondragend={() => (dragged = null)}
               onclick={() => click(t)} oncontextmenu={(e) => ctx(e, t)} onauxclick={(e) => e.button === 1 && w && wm.close(t.id)}
               onpointerenter={() => (tip = t.id)} onpointerleave={() => (tip = null)}
               aria-label="{titleOf(t)}{w ? (w.min ? ', dans le Dock' : ', ouverte') : ''}" aria-haspopup="menu">
-        <AppIcon app={t.app} size={BASE} />
+        <span class="ic"><AppIcon app={t.app} size={BASE} /></span>
         {#if w && !w.min}<span class="run" class:front={wm.focused?.id === t.id}></span>{/if}
         {#if t.app === 'claude' && asks}<b class="badge">{asks}</b>{/if}
         {#if tip === t.id}<span class="tip">{titleOf(t)}</span>{/if}
@@ -79,9 +105,9 @@
     {#if parked.length}
       <span class="sep"></span>
       {#each parked as t (t.id)}
-        <button class="it mini" data-win={t.id} data-i style:--s="1" onclick={() => click(t)} oncontextmenu={(e) => ctx(e, t)}
+        <button class="it mini" animate:flip={{ duration: 260 }} in:grow out:grow data-win={t.id} data-i style:--s="1" onclick={() => click(t)} oncontextmenu={(e) => ctx(e, t)}
                 onpointerenter={() => (tip = 'p' + t.id)} onpointerleave={() => (tip = null)} aria-label="{titleOf(t)}, dans le Dock">
-          <AppIcon app={t.app} size={BASE - 6} />
+          <span class="ic"><AppIcon app={t.app} size={BASE - 6} /></span>
           {#if tip === 'p' + t.id}<span class="tip">{titleOf(t)}</span>{/if}
         </button>
       {/each}
@@ -123,11 +149,27 @@
   @supports (backdrop-filter: blur(1px)) { .shelf { background: rgba(255,255,255,.3); backdrop-filter: blur(20px) saturate(1.8); } }
   :global(:root[data-theme='dark']) .shelf { background: rgba(40,40,46,.88); box-shadow: inset 0 1px 1px rgba(255,255,255,.1), 0 0 0 .5px rgba(255,255,255,.14), 0 10px 28px -6px rgba(0,0,0,.6); }
   @supports (backdrop-filter: blur(1px)) { :global(:root[data-theme='dark']) .shelf { background: rgba(34,34,40,.55); } }
-  .it { position: relative; flex: none; width: var(--dock-icon, 48px); height: var(--dock-icon, 48px); padding: 0; border: 0; background: transparent; cursor: default;
-        transform: scale(var(--s)); transform-origin: 50% 100%; transition: transform .09s ease-out; }
-  .it.mini { width: calc(var(--dock-icon, 48px) - 6px); height: calc(var(--dock-icon, 48px) - 6px); }
+  /* La largeur de la case suit l'échelle (les voisins s'écartent) ; l'icône, elle, grandit depuis le bas dans sa case. */
+  .it { --b: var(--dock-icon, 48px); position: relative; flex: none; width: calc(var(--b) * var(--s, 1)); height: var(--b); padding: 0; border: 0; background: transparent; cursor: var(--cur-arrow);
+        transition: width .06s linear; }
+  .it.mini { --b: calc(var(--dock-icon, 48px) - 6px); }
+  .ic { position: absolute; left: 50%; bottom: 0; display: block; translate: -50% 0; transform: scale(var(--s, 1)); transform-origin: 50% 100%; transition: transform .06s linear; }
+  .resting .it { transition: width .3s var(--ease-out); }
+  .resting .ic { transition: transform .3s var(--ease-out); }
+  /* Rebond : deux sauts, chaque montée ralentit (gravité) et chaque retombée accélère, avec un petit tassement à l'arrivée. */
+  .it.bounce .ic { animation: hop 1.2s infinite; animation-iteration-count: 1; }
+  @keyframes hop {
+    0%, 100% { translate: -50% 0; animation-timing-function: cubic-bezier(.2, .7, .4, 1); }
+    18% { translate: -50% calc(var(--b) * -0.75); animation-timing-function: cubic-bezier(.6, 0, .9, .4); }
+    36% { translate: -50% 0; }
+    46% { translate: -50% calc(var(--b) * -0.18); animation-timing-function: cubic-bezier(.6, 0, .9, .4); }
+    54% { translate: -50% 0; }
+    62% { translate: -50% calc(var(--b) * -0.5); animation-timing-function: cubic-bezier(.6, 0, .9, .4); }
+    80% { translate: -50% 0; }
+    88% { translate: -50% calc(var(--b) * -0.08); }
+  }
   .it.drop { box-shadow: -3px 0 0 var(--accent); }
-  .it:active :global(.ai) { filter: brightness(.8); }
+  .it:active :global(.ai) { filter: brightness(.78); }
   .it:focus-visible { outline-offset: 2px; }
   .sep { align-self: stretch; width: 1px; margin: 4px 2px 0; background: rgba(0,0,0,.16); }
   :global(:root[data-theme='dark']) .sep { background: rgba(255,255,255,.2); }
@@ -138,7 +180,7 @@
   :global(:root[data-theme='dark']) .run.front { background: var(--accent); }
   .badge { position: absolute; top: -5px; right: -6px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 6px; background: #e5484d; color: #fff;
            font-family: var(--display); font-size: 12px; font-weight: 800; line-height: 20px; text-align: center; box-shadow: 0 0 0 2px var(--win); }
-  .tip { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%) scale(calc(1 / var(--s))); transform-origin: 50% 100%;
+  .tip { position: absolute; left: 50%; bottom: calc(var(--b) * var(--s, 1) + 14px); transform: translateX(-50%); transform-origin: 50% 100%; animation: tip-in .12s var(--ease-out);
          padding: 4px 11px; border-radius: 8px; background: rgba(246,246,248,.95); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none;
          box-shadow: var(--glass-rim), 0 4px 14px rgba(0,0,0,.18); }
   @supports (backdrop-filter: blur(1px)) { .tip { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
@@ -153,9 +195,10 @@
            background: var(--glass-solid); border-radius: var(--radius-pop); box-shadow: var(--glass-rim), var(--glass-lift); }
   @supports (backdrop-filter: blur(1px)) { .cmenu { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   .cmenu p { margin: 0; padding: 3px 10px 4px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cmenu button { height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-item); background: transparent; text-align: left; cursor: default; }
+  .cmenu button { height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-item); background: transparent; text-align: left; cursor: var(--cur-arrow); }
   .cmenu button:hover:not(:disabled), .cmenu button:focus-visible { background: var(--accent); color: #fff; outline: 0; }
   .cmenu button:disabled { color: #b0b0b5; }
+  @keyframes tip-in { from { opacity: 0; transform: translateX(-50%) translateY(3px); } }
   hr { border: 0; border-top: .5px solid rgba(0,0,0,.12); margin: 5px 10px; }
-  @media (prefers-reduced-motion: reduce) { .it, .run { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .it, .ic, .run, .resting .it, .resting .ic { transition: none; } .it.bounce .ic { animation: none; } }
 </style>

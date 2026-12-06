@@ -87,13 +87,15 @@
 <style>
   .catch { position: fixed; inset: 0; z-index: 940; }
   /* Tahoe : Spotlight en capsule de verre ; les résultats s'ouvrent dans le même bloc. */
-  .spot { position: fixed; z-index: 941; top: 18vh; left: 50%; transform: translateX(-50%); width: min(660px, calc(100vw - 24px)); border-radius: 28px; overflow: hidden;
+  .spot { position: fixed; z-index: 941; top: 18vh; left: 50%; transform: translateX(-50%); animation: spot-in .22s var(--ease-out); width: min(660px, calc(100vw - 24px)); border-radius: 28px; overflow: hidden;
           background: var(--glass-solid); box-shadow: var(--glass-rim), 0 30px 80px rgba(0,0,0,.35); }
   @supports (backdrop-filter: blur(1px)) { .spot { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
+  @keyframes spot-in { from { opacity: 0; transform: translateX(-50%) scale(.96) translateY(-6px); } }
+  @media (prefers-reduced-motion: reduce) { .spot { animation: none; } }
   .q { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 20px; }
   input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 22px; font-weight: 300; }
   ul { list-style: none; margin: 0; padding: 8px; border-top: .5px solid rgba(0,0,0,.08); max-height: 50vh; overflow-y: auto; }
-  button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border: 0; border-radius: 14px; background: transparent; text-align: left; cursor: default; }
+  button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border: 0; border-radius: 14px; background: transparent; text-align: left; cursor: var(--cur-arrow); }
   button.sel { background: var(--accent); color: #fff; }
   button.sel small { color: rgba(255,255,255,.8); }
   .t { display: flex; flex-direction: column; min-width: 0; }

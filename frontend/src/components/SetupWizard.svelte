@@ -140,6 +140,6 @@
   .meter { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 4px; align-items: center; margin-top: -4px; font-size: 11.5px; color: var(--muted); }
   .meter i { height: 4px; border-radius: 2px; background: #dcdee2; }
   .meter.s1 i:nth-child(-n+1) { background: var(--warn); } .meter.s2 i:nth-child(-n+2), .meter.s3 i { background: var(--ok); }
-  details { background: var(--view); border-radius: 10px; padding: 8px 12px; box-shadow: inset 0 0 0 .5px var(--frame); font-size: 12.5px; } summary { cursor: pointer; }
+  details { background: var(--view); border-radius: 10px; padding: 8px 12px; box-shadow: inset 0 0 0 .5px var(--frame); font-size: 12.5px; } summary { cursor: var(--cur-hand); }
   pre { background: var(--soft); padding: 8px; border-radius: 6px; overflow: auto; margin: 4px 0; max-height: 120px; }
 </style>

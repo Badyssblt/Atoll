@@ -260,7 +260,7 @@
   .map { position: relative; flex: none; height: clamp(220px, 46vh, 420px); border-radius: var(--radius-card, 14px); overflow: hidden; background: var(--soft); transition: opacity .2s; }
   .map.dim { opacity: .55; }
   .tile { position: absolute; border: 0; padding: 4px 6px; margin: 0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.55); color: #fff; text-align: left;
-          display: flex; flex-direction: column; justify-content: flex-start; overflow: hidden; font-size: 11.5px; line-height: 1.25; cursor: pointer; }
+          display: flex; flex-direction: column; justify-content: flex-start; overflow: hidden; font-size: 11.5px; line-height: 1.25; cursor: var(--cur-hand); }
   .tile:hover { filter: brightness(1.12); }
   .tile b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
   .tile small { opacity: .85; text-shadow: 0 1px 2px rgba(0,0,0,.35); }

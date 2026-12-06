@@ -21,7 +21,16 @@
   let now = $state(new Date())
   $effect(() => { const t = setInterval(() => (now = new Date()), 15000); return () => clearInterval(t) })
 
-  const act = (fn) => () => { open = null; fn() }
+  // Comme macOS : la ligne choisie clignote une fois, puis le menu s'efface vite et l'action part.
+  // Départ du menu : fondu rapide, mais instantané quand un autre menu prend sa place (glissement d'un titre à l'autre).
+  const leave = () => ({ duration: calm || open ? 0 : 170, css: (t) => `opacity: ${t}` })
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const act = (fn) => (e) => {
+    const b = e?.currentTarget
+    if (calm || !b?.classList) { open = null; fn(); return }
+    b.classList.add('blink')
+    setTimeout(() => { open = null; fn() }, 150)
+  }
   const toggle = (k) => { open = open === k ? null : k; shell.center = false }
   // Survol d'un autre titre de menu pendant qu'un menu est ouvert : on bascule, comme sur macOS.
   const slide = (k) => { if (open && open !== k) open = k }
@@ -42,7 +51,7 @@
       <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7.2 8 2l6 5.2V14H2z" fill="currentColor"/><rect x="6.3" y="9" width="3.4" height="5" fill="#fff" opacity=".9"/></svg>
     </button>
     {#if open === 'home'}
-      <div class="menu" role="menu">
+      <div class="menu" role="menu" out:leave>
         <p class="info"><b>Atoll</b><br>{store.readOnly ? 'Lecture seule : aucune action possible' : 'Actions autorisées, inscrites au journal'}</p>
         <hr>
         {#if session.enabled}
@@ -70,7 +79,7 @@
   <div class="m">
     <button class="t name" class:on={open === 'app'} onclick={() => toggle('app')} onpointerenter={() => slide('app')} aria-haspopup="menu" aria-expanded={open === 'app'}>{appName}</button>
     {#if open === 'app'}
-      <div class="menu" role="menu">
+      <div class="menu" role="menu" out:leave>
         {#if top}
           <p class="info">{APPS[top.app].about ?? APPS[top.app].title}</p>
           <hr>
@@ -88,7 +97,7 @@
     <div class="m">
       <button class="t" class:on={open === `a${i}`} onclick={() => toggle(`a${i}`)} onpointerenter={() => slide(`a${i}`)} aria-haspopup="menu" aria-expanded={open === `a${i}`}>{m.label}</button>
       {#if open === `a${i}`}
-        <div class="menu" role="menu">
+        <div class="menu" role="menu" out:leave>
           {#each tidy(m.items) as it, j (j)}
             {#if it === '-'}<hr>
             {:else}
@@ -105,7 +114,7 @@
   <div class="m">
     <button class="t" class:on={open === 'win'} onclick={() => toggle('win')} onpointerenter={() => slide('win')} aria-haspopup="menu" aria-expanded={open === 'win'}>Fenêtre</button>
     {#if open === 'win'}
-      <div class="menu" role="menu">
+      <div class="menu" role="menu" out:leave>
         <button role="menuitem" disabled={!top} onclick={act(() => wm.minimize(top.id))}>Placer dans le Dock</button>
         <button role="menuitem" disabled={!top} onclick={act(() => wm.toggleMax(top.id))}>{top?.max ? 'Restaurer la taille' : 'Agrandir'}</button>
         <button role="menuitem" disabled={!top} onclick={act(() => wm.close(top.id))}>Fermer la fenêtre</button>
@@ -129,7 +138,7 @@
   <div class="m">
     <button class="t" class:on={open === 'go'} onclick={() => toggle('go')} onpointerenter={() => slide('go')} aria-haspopup="menu" aria-expanded={open === 'go'}>Apps</button>
     {#if open === 'go'}
-      <div class="menu" role="menu">
+      <div class="menu" role="menu" out:leave>
         {#each LAUNCHABLE as k (k)}
           <button role="menuitem" onclick={act(() => wm.activate(k))}>{APPS[k].title}</button>
         {/each}
@@ -214,7 +223,7 @@
   @supports (backdrop-filter: blur(1px)) { .bar { background: rgba(255,255,255,.14); backdrop-filter: blur(30px) saturate(1.8); } }
   .m { position: relative; }
   .t { height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent;
-       white-space: nowrap; cursor: default; transition: background .12s; }
+       white-space: nowrap; cursor: var(--cur-arrow); transition: background .12s; }
   button.t:hover, .t.on { background: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 .5px rgba(255,255,255,.25); }
   .logo { padding: 0 11px; }
   .name { font-weight: 700; }
@@ -237,9 +246,11 @@
           box-shadow: var(--glass-rim), var(--glass-lift); }
   @supports (backdrop-filter: blur(1px)) { .menu { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   .menu button { display: flex; align-items: center; height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-item); background: transparent;
-                 text-align: left; white-space: nowrap; cursor: default; }
+                 text-align: left; white-space: nowrap; cursor: var(--cur-arrow); }
   .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--accent); color: #fff; outline: 0; }
   .menu button:disabled { color: #b0b0b5; }
+  .menu button:global(.blink) { animation: blink .15s steps(1, end); }
+  @keyframes blink { 0% { background: transparent; color: var(--text); } 50% { background: var(--accent); color: #fff; } }
   .menu kbd { margin-left: auto; padding-left: 24px; font: inherit; color: var(--faint); }
   .menu button:hover kbd { color: rgba(255,255,255,.8); }
   .check { width: 16px; flex: none; }

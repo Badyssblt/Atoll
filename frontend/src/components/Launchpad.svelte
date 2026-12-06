@@ -28,8 +28,8 @@
     <input bind:this={input} bind:value={query} placeholder="Rechercher" aria-label="Rechercher une application">
   </label>
   <ul class="grid">
-    {#each list as k (k)}
-      <li><button onclick={() => launch(k)}><AppIcon app={k} size={84} /><span>{APPS[k].short ?? APPS[k].title}</span></button></li>
+    {#each list as k, i (k)}
+      <li style:--i={Math.min(i, 24)}><button onclick={() => launch(k)}><AppIcon app={k} size={84} /><span>{APPS[k].short ?? APPS[k].title}</span></button></li>
     {/each}
     {#each web as a (a.id)}
       <li><button onclick={() => { shell.launchpad = false; openApp(a) }}>
@@ -42,10 +42,12 @@
 <style>
   /* Tahoe : vue « Apps » en plein écran, fond flouté, recherche en capsule de verre. */
   .lp { position: fixed; z-index: 950; inset: 0; display: flex; flex-direction: column; align-items: center; padding-top: 48px; overflow-y: auto;
-        background: rgba(20,40,80,.6); color: #fff; animation: in .2s ease-out; }
+        background: rgba(20,40,80,.6); color: #fff; animation: in .38s var(--ease-out); }
   @supports (backdrop-filter: blur(1px)) { .lp { background: rgba(12,32,70,.5); backdrop-filter: blur(48px) saturate(1.6); } }
-  @keyframes in { from { opacity: 0; transform: scale(1.04); } }
-  @media (prefers-reduced-motion: reduce) { .lp { animation: none; } }
+  @keyframes in { from { opacity: 0; transform: scale(1.12); } }
+  .grid li { animation: settle .5s var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 12ms + 40ms); }
+  @keyframes settle { from { opacity: 0; transform: scale(1.18); } }
+  @media (prefers-reduced-motion: reduce) { .lp, .grid li { animation: none; } }
   .search { display: flex; align-items: center; gap: 8px; width: 340px; max-width: calc(100vw - 32px); height: 36px; padding: 0 14px; border-radius: 999px;
             background: rgba(255,255,255,.16);
             box-shadow: inset 0 1px 1px rgba(255,255,255,.45), inset 0 0 0 .5px rgba(255,255,255,.35), 0 6px 20px rgba(0,0,0,.15); }
@@ -55,7 +57,7 @@
   .grid { list-style: none; margin: 56px 0 40px; padding: 0 5vw; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
           gap: 40px 12px; width: min(1000px, 100%); align-content: start; flex: 1; }
   .grid button, .grid a { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; border: 0; background: transparent;
-                          color: #fff; text-decoration: none; cursor: default; border-radius: 18px; padding: 8px 0; }
+                          color: #fff; text-decoration: none; cursor: var(--cur-arrow); border-radius: 18px; padding: 8px 0; }
   .grid button:hover, .grid a:hover { background: rgba(255,255,255,.1); }
   .grid span:last-child { font-size: 13px; text-shadow: 0 1px 3px rgba(0,0,0,.5); text-align: center; }
   .none { color: rgba(255,255,255,.8); }

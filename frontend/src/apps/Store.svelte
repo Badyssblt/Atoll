@@ -241,13 +241,13 @@
   .split { flex: 1; min-height: 0; display: flex; }
   .places { width: 180px; flex: none; padding: 48px 6px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); overflow-y: auto; }
   .places button { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 8px;
-                   border: 1px solid transparent; border-radius: var(--radius-item); background: transparent; cursor: default; }
+                   border: 1px solid transparent; border-radius: var(--radius-item); background: transparent; cursor: var(--cur-arrow); }
   .places button:hover { background: rgba(0,0,0,.05); }
   .places button.on { background: rgba(0,0,0,.1); border-color: transparent; }
   .places small { color: var(--muted); }
   .list { flex: 1; min-width: 260px; list-style: none; margin: 0; padding: 0; border-right: 1px solid var(--line); }
   .list button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-bottom: .5px solid var(--line);
-                 background: transparent; text-align: left; cursor: default; }
+                 background: transparent; text-align: left; cursor: var(--cur-arrow); }
   .list button:hover { background: rgba(0,0,0,.04); }
   .list button.on { background: var(--accent); color: #fff; }
   .list button.on small, .list button.on .state { color: #fff; }
@@ -261,7 +261,7 @@
   .note { margin: 8px 0; padding: 10px 14px; border-radius: 16px; background: var(--accent-soft); font-size: 12px; line-height: 1.5; }
   .muted { color: var(--muted); margin: 2px 0 0; } .small { font-size: 12px; line-height: 1.45; }
   .actions { display: flex; gap: 6px; margin: 12px 0; }
-  summary { margin: 10px 0; color: var(--muted); cursor: default; }
+  summary { margin: 10px 0; color: var(--muted); cursor: var(--cur-arrow); }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 8px 0; }
   dt { color: var(--muted); } dd { margin: 0; }
   label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }

@@ -337,7 +337,7 @@
           background: var(--side-solid); box-shadow: var(--glass-rim); }
   .find { margin: 0 2px 8px; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); outline: 0; font: inherit; font-size: 12.5px; color: var(--text); }
   .find:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-  .side button { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 8px; border: 0; border-radius: var(--radius-item); background: transparent; color: var(--text); text-align: left; cursor: default; }
+  .side button { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 8px; border: 0; border-radius: var(--radius-item); background: transparent; color: var(--text); text-align: left; cursor: var(--cur-arrow); }
   .side button:hover { background: rgba(0,0,0,.05); }
   .side button.on { background: var(--accent); color: #fff; font-weight: 600; }
   /* Glyphes sobres, de la couleur du texte : pas de pastille colorée. */
@@ -374,7 +374,7 @@
   .embed :global(td) { border-top-color: var(--line) !important; }
 
   /* Interrupteur */
-  .switch { position: relative; flex: none; width: 38px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--text) 22%, transparent); transition: background .15s; cursor: default; }
+  .switch { position: relative; flex: none; width: 38px; height: 22px; padding: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--text) 22%, transparent); transition: background .15s; cursor: var(--cur-arrow); }
   .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
   .switch[aria-checked='true'] { background: var(--accent); }
   .switch[aria-checked='true']::after { transform: translateX(16px); }
@@ -383,7 +383,7 @@
 
   /* Thème : vignettes */
   .modes { display: flex; gap: 14px; }
-  .mode { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); cursor: default; font-size: 12px; }
+  .mode { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--text); cursor: var(--cur-arrow); font-size: 12px; }
   .thumb { position: relative; display: block; width: 96px; height: 62px; border-radius: 10px; overflow: hidden; background: #f4f5f8; box-shadow: 0 0 0 .5px rgba(0,0,0,.25); }
   .thumb i { position: absolute; left: 10px; right: 10px; height: 8px; border-radius: 3px; background: rgba(0,0,0,.14); } .thumb i:first-child { top: 16px; } .thumb i:last-child { top: 32px; right: 34px; }
   .thumb.dark { background: #2a2a2f; } .thumb.dark i { background: rgba(255,255,255,.2); }
@@ -391,11 +391,11 @@
   .mode.on .thumb { box-shadow: 0 0 0 2.5px var(--accent); } .mode.on { font-weight: 600; }
 
   .swatches { display: flex; gap: 12px; }
-  .sw { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; cursor: default; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.2); }
+  .sw { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; cursor: var(--cur-arrow); box-shadow: inset 0 0 0 .5px rgba(0,0,0,.2); }
   .sw.on { box-shadow: 0 0 0 2px var(--soft), 0 0 0 4px var(--text); }
 
   .walls { display: flex; flex-wrap: wrap; gap: 14px; }
-  .wall { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--text); cursor: default; font-size: 12px; }
+  .wall { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--text); cursor: var(--cur-arrow); font-size: 12px; }
   .prev { display: block; width: 100px; height: 64px; border-radius: 10px; background: linear-gradient(#0f3a7a, #2f74c8 45%, #7fb8ec 75%, #2d6fc0 76%, #16437f); box-shadow: 0 0 0 .5px rgba(0,0,0,.25); }
   .prev.img { display: grid; place-items: center; background-size: cover; background-position: center; background-color: var(--view); color: var(--muted); }
   .wall:disabled { opacity: .55; }

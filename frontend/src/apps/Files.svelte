@@ -1001,7 +1001,7 @@
 <style>
   .app { position: relative; }
   .note { margin: 14px 8px 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
-  .link { border: 0; background: transparent; padding: 0; color: var(--accent); cursor: default; font: inherit; text-decoration: underline; }
+  .link { border: 0; background: transparent; padding: 0; color: var(--accent); cursor: var(--cur-arrow); font: inherit; text-decoration: underline; }
   dialog { width: min(300px, calc(100vw - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,.18); }
   dialog form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 20px 22px 18px; }
@@ -1016,7 +1016,7 @@
   .search svg { position: absolute; left: 8px; color: var(--muted); pointer-events: none; }
   .search .field { width: 150px; padding-left: 26px; }
   .crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0; padding: 0 2px; overflow: hidden; height: 32px; }
-  .crumbs button { flex: none; border: 0; background: transparent; padding: 2px 6px; border-radius: 3px; cursor: default; }
+  .crumbs button { flex: none; border: 0; background: transparent; padding: 2px 6px; border-radius: 3px; cursor: var(--cur-arrow); }
   .crumbs button:hover { background: var(--accent-soft); }
   .crumbs .cur { font-weight: 700; font-size: 15px; }
   .split { flex: 1; min-height: 0; display: flex; }
@@ -1026,7 +1026,7 @@
   .tn { display: flex; align-items: center; min-width: max-content; border-radius: 6px; }
   .tn:hover { background: rgba(0,0,0,.05); }
   .tn.on { background: rgba(0,0,0,.1); }
-  .tn button { display: flex; align-items: center; border: 0; background: transparent; cursor: default; color: inherit; font: inherit; padding: 0; }
+  .tn button { display: flex; align-items: center; border: 0; background: transparent; cursor: var(--cur-arrow); color: inherit; font: inherit; padding: 0; }
   .chev { flex: none; width: 16px; height: 26px; justify-content: center; color: var(--muted); border-radius: 4px; }
   .chev svg { transition: transform .12s; } .chev.open svg { transform: rotate(90deg); }
   .chev.none { visibility: hidden; }
@@ -1039,7 +1039,7 @@
 
   /* Vue par icônes */
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); grid-auto-rows: max-content; gap: 6px 4px; padding: 12px 10px; min-height: 100%; align-content: start; }
-  .item { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px; border-radius: 8px; cursor: default; min-width: 0; }
+  .item { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px; border-radius: 8px; cursor: var(--cur-arrow); min-width: 0; }
   .pic { width: 64px; height: 64px; display: flex; align-items: center; justify-content: center; border-radius: 6px; }
   .pic svg { width: 100%; height: 100%; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.18)); }
   .pic img { max-width: 100%; max-height: 100%; object-fit: contain; background: #fff; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 0 0 .5px rgba(0,0,0,.25), 0 1px 3px rgba(0,0,0,.25); }
@@ -1056,11 +1056,11 @@
   table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
   th { position: sticky; top: 0; height: 26px; padding: 0; background: var(--view); border-bottom: .5px solid var(--frame); box-shadow: inset -.5px 0 0 var(--line);
        text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); }
-  th button { width: 100%; height: 100%; padding: 0 8px; border: 0; background: transparent; text-align: inherit; font: inherit; color: inherit; cursor: default; }
+  th button { width: 100%; height: 100%; padding: 0 8px; border: 0; background: transparent; text-align: inherit; font: inherit; color: inherit; cursor: var(--cur-arrow); }
   th button:hover { color: var(--text); }
   th.num { width: 100px; text-align: right; } th.num button { padding-right: 16px; } th.date { width: 130px; }
   .arr { margin-left: 5px; font-size: 8px; }
-  td { height: 30px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+  td { height: 30px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: var(--cur-arrow); }
   tbody tr:nth-child(even) td { background: var(--zebra); }
   tr.sel td:first-child { border-radius: 6px 0 0 6px; } tr.sel td:last-child { border-radius: 0 6px 6px 0; }
   tr.sel td { background: var(--accent) !important; color: #fff; }
@@ -1089,7 +1089,7 @@
   @supports (backdrop-filter: blur(1px)) { .cmenu { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   .cmenu p { margin: 0; padding: 3px 10px 2px 24px; font-size: 11px; font-weight: 600; color: var(--muted); }
   .cmenu hr { margin: 4px 6px; border: 0; border-top: .5px solid var(--frame); }
-  .cmenu button, .cmenu .mi { display: block; height: 22px; line-height: 22px; padding: 0 10px 0 24px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: default; color: inherit; text-decoration: none; font: inherit; }
+  .cmenu button, .cmenu .mi { display: block; height: 22px; line-height: 22px; padding: 0 10px 0 24px; border: 0; border-radius: 4px; background: transparent; text-align: left; cursor: var(--cur-arrow); color: inherit; text-decoration: none; font: inherit; }
   .cmenu button:hover:not(:disabled), .cmenu button:focus-visible, .cmenu .mi:hover, .cmenu .mi:focus-visible { background: var(--accent); color: #fff; outline: 0; }
   .cmenu button:disabled { color: var(--faint); }
   .cmenu button { position: relative; }
@@ -1103,7 +1103,7 @@
   .err { color: var(--bad); }
   .drop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border: 2px dashed var(--accent);
           background: rgba(47,125,225,.12); color: #1d5fae; font-weight: 600; pointer-events: none; z-index: 50; }
-  .spec { display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: transparent; padding: 4px 8px; border-radius: 6px; cursor: default; font: inherit; text-align: left; color: inherit; }
+  .spec { display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: transparent; padding: 4px 8px; border-radius: 6px; cursor: var(--cur-arrow); font: inherit; text-align: left; color: inherit; }
   .spec:hover { background: rgba(0,0,0,.05); } .spec.on { background: rgba(0,0,0,.1); }
   .cnt { margin-left: auto; font-size: 11px; color: var(--muted); }
   .sbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }

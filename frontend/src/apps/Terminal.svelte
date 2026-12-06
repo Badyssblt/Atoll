@@ -137,7 +137,7 @@
   .err { color: var(--bad, #d33); align-self: center; padding: 0 8px; }
   .tabs { flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 0 6px; background: var(--win); border-bottom: 1px solid var(--line); overflow-x: auto; }
   .tabs [role=tab] { flex: none; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; border: 1px solid transparent;
-                     border-bottom: 0; border-radius: 4px 4px 0 0; background: transparent; margin-bottom: -1px; cursor: default; color: var(--muted); }
+                     border-bottom: 0; border-radius: 4px 4px 0 0; background: transparent; margin-bottom: -1px; cursor: var(--cur-arrow); color: var(--muted); }
   .tabs [role=tab]:hover { color: var(--text); }
   .tabs .on { background: var(--view); border-color: var(--line); color: var(--text); box-shadow: inset 0 2px 0 var(--accent); }
   .tabs .tool { margin: 2px 0; }

@@ -81,7 +81,7 @@
   /* Fenêtre unifiée : la barre est la ligne de titre, on laisse la place aux boutons de la fenêtre. */
   .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-height: 52px; padding: 6px 12px 6px 84px; }
   .seg { display: inline-flex; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); }
-  .seg button { height: 24px; border: 0; background: transparent; padding: 0 12px; border-radius: 999px; font-size: 12px; cursor: default; color: var(--muted); }
+  .seg button { height: 24px; border: 0; background: transparent; padding: 0 12px; border-radius: 999px; font-size: 12px; cursor: var(--cur-arrow); color: var(--muted); }
   .seg button.on { background: var(--view); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.06); }
   .dot { background: var(--bad); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; }
   input, select { font: inherit; font-size: 12px; padding: 3px 9px; border: 1px solid var(--frame); border-radius: 999px; background: var(--view); color: var(--text); }

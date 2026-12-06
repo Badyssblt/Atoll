@@ -105,6 +105,7 @@ def check_app(a: dict) -> None:
         assert isinstance(p.get("udp", False), bool) and isinstance(p.get("fixed", False), bool), a["id"]
     assert all(isinstance(c, str) for c in a.get("cmd", [])), f"{a['id']} : cmd"
     assert isinstance(a.get("note", ""), str)
+    assert re.match(r"^[0-9]{1,5}(:[0-9]{1,5})?$", str(a.get("user", "0"))), f"{a['id']} : user"
     # Menus de l'app dans la barre de menus : chemins relatifs à l'adresse de l'app (jamais d'adresse complète).
     for m in a.get("menus", []):
         assert isinstance(m["label"], str) and m["items"], f"{a['id']} : menu"
@@ -248,6 +249,8 @@ def container_body(app: dict, ports: dict[int, int], folder: str, data_root: str
         "Labels": {LABEL: app["id"], "homelab.group": "Apps", "homelab.description": app["summary"][:120],
                    "homelab.icon": app.get("icon", "box")},
         **({"Cmd": cmd} if cmd else {}),
+        # « user » : les images qui tournent sans être root (Grafana, n8n…) n'écrivent pas dans un dossier que Docker a créé en root.
+        **({"User": str(app["user"])} if app.get("user") is not None else {}),
         "ExposedPorts": {f"{c}/{proto}": {} for c, _ in ports.items() for proto in protos(app, c)},
         "HostConfig": {
             "PortBindings": {f"{c}/{proto}": [{"HostIp": bind_ip, "HostPort": str(h)}] for c, h in ports.items() for proto in protos(app, c)},

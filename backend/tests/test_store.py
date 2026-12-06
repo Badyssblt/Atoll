@@ -57,6 +57,14 @@ def test_catalog_is_valid_and_safe():
         assert body["Labels"][LABEL] == a["id"]
 
 
+def test_user_key_runs_non_root_images_as_root_only_when_asked():
+    sec = {"DB_PASSWORD": "x"}
+    for sid, expected in (("grafana", "0"), ("n8n", "0"), ("immich", None), ("stirling-pdf", None)):
+        body = container_body(CATALOG[sid], {p["container"]: p["default"] for p in CATALOG[sid]["ports"]}, sid, "/srv/apps", "100.64.0.1", secrets=sec)
+        assert body.get("User") == expected
+    assert CATALOG["paperless-ngx"]["sso"]["callback"].startswith("/accounts/oidc/")
+
+
 def test_menus_du_catalogue(tmp_path):
     assert CATALOG["stirling-pdf"]["menus"]
     for chemin in ("http://evil.example/x", "//evil.example/x", "merge"):

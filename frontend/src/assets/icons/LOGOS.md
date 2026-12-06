@@ -9,4 +9,6 @@
 - `unity.svg` : logo officiel d'Unity récupéré le 2026-12-05 depuis dashboard-icons (jsDelivr, `svg/unity.svg`), relu (un seul tracé, aucun script ni image externe), repeint en blanc sur une tuile sombre.
 - Les autres fichiers (`accueil`, `services`, `moniteur`, `fichiers`, `sauvegardes`, `terminal`, `claude`, `partages`, `stockage`, `journaux`, `store`, `reglages`, `logs`, `apercu`) sont les icônes des apps du bureau, dessinées pour ce projet. **Règle : toute nouvelle app du bureau reçoit son icône ici (logo officiel si possible), jamais la tuile générique.**
 
+- `logo-immich`, `logo-paperless-ngx`, `logo-grafana`, `logo-gitea`, `logo-n8n`, `logo-bazarr`, `logo-wikijs`, `logo-mosquitto` : logos officiels récupérés le 2026-12-06 depuis dashboard-icons (jsDelivr, `svg/<nom>.svg`), relus (aucun script, aucune image externe).
+
 Pour changer un logo : déposer `logo-<id>.svg` (l'identifiant est celui de `catalog.json`).

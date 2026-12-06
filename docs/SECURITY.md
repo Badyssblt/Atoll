@@ -92,6 +92,10 @@ Réservées à l'administrateur, refusées en lecture seule, écrites au journal
 
 - Mode « Tout autoriser » (Claude) : aucune permission demandée, Claude agit sans confirmation dans le dossier choisi ; administrateur seulement, choisi explicitement à la création.
 
+## Apps du catalogue qui tournent en root
+
+- Grafana, n8n, Wiki.js et Mosquitto déclarent `user: "0"` : sinon Docker crée leur dossier de données en root et l'app ne peut pas y écrire. Elles restent sans privilèges (`no-new-privileges`, aucune capacité ajoutée, pas de socket Docker), seulement root *dans* leur conteneur. Mosquitto accepte les connexions anonymes (réseau Tailscale seulement).
+
 ## Connexion unique (Authentik)
 
 - Atoll lit `AUTHENTIK_BOOTSTRAP_TOKEN` dans l'environnement du conteneur Authentik (via `docker inspect`) : c'est un jeton d'**administrateur** d'Authentik, qu'Atoll n'utilise que pour créer le fournisseur et l'application d'une app du catalogue. Il est gardé par Atoll (secret du catalogue) et jamais renvoyé par l'API.

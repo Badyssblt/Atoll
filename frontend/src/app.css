@@ -3,6 +3,11 @@
    barres d'outils, panneaux, dialogues, notifications) ; le contenu lui-même reste opaque pour rester lisible.
    Chaque surface en verre a un fond de secours opaque (navigateur sans backdrop-filter) et un contour. */
 :root {
+  /* Mouvement façon macOS : départs vifs qui ralentissent (ease-out), ressort léger pour ce qui « arrive » (dialogues, Launchpad). */
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-in: cubic-bezier(.5, 0, .75, 0);
+  --ease-spaces: cubic-bezier(.3, .1, .2, 1);
+  --spring: linear(0, 0.1, 0.32, 0.57, 0.79, 0.95, 1.03, 1.05, 1.045, 1.03, 1.017, 1.008, 1.002, 0.999, 0.999, 1);
   --accent: #2f7de1;
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
@@ -68,6 +73,18 @@ button, input, textarea, select { font: inherit; color: inherit; }
 dialog { border: 0; padding: 0; border-radius: var(--radius-dialog); background: var(--dialog-bg); color: var(--text); box-shadow: var(--dialog-shadow); }
 @supports (backdrop-filter: blur(1px)) { dialog { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
 dialog::backdrop { background: rgba(0, 0, 0, .25); }
+/* Les dialogues arrivent avec un petit ressort (comme les alertes de macOS) et repartent vite ; le fond s'assombrit en fondu. */
+@media (prefers-reduced-motion: no-preference) {
+  dialog { opacity: 0; transform: scale(.96); transition: opacity .14s ease-in, transform .14s ease-in, overlay .14s allow-discrete, display .14s allow-discrete; }
+  dialog[open] { opacity: 1; transform: none; transition: opacity .18s ease-out, transform .5s var(--spring), overlay .5s allow-discrete, display .5s allow-discrete; }
+  @starting-style { dialog[open] { opacity: 0; transform: scale(.92); } }
+  dialog::backdrop { opacity: 0; transition: opacity .2s, overlay .2s allow-discrete, display .2s allow-discrete; }
+  dialog[open]::backdrop { opacity: 1; }
+  @starting-style { dialog[open]::backdrop { opacity: 0; } }
+  /* Mot de passe refusé : la boîte secoue la tête, comme l'écran de connexion de macOS. */
+  dialog.shake { animation: shake .42s cubic-bezier(.36, .07, .19, .97); }
+  @keyframes shake { 15%, 45%, 75% { transform: translateX(-9px); } 30%, 60%, 90% { transform: translateX(9px); } }
+}
 .mono, code, pre, kbd { font-family: var(--mono); }
 h1, h2, h3, .big { font-family: var(--display); }
 
@@ -77,7 +94,7 @@ h1, h2, h3, .big { font-family: var(--display); }
 
 /* Contrôles : capsules. */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 14px; border: 0;
-       border-radius: 999px; background: rgba(0,0,0,.055); white-space: nowrap; cursor: default; font-weight: 500;
+       border-radius: 999px; background: rgba(0,0,0,.055); white-space: nowrap; cursor: var(--cur-arrow); font-weight: 500;
        box-shadow: inset 0 0 0 .5px rgba(0,0,0,.06); transition: background .15s; }
 .btn:hover:not(:disabled) { background: rgba(0,0,0,.08); }
 .btn:active:not(:disabled) { background: rgba(0,0,0,.12); }
@@ -87,7 +104,7 @@ h1, h2, h3, .big { font-family: var(--display); }
 .btn.danger { background: var(--bad); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 3px rgba(229,72,77,.35); }
 .btn:disabled { opacity: .45; }
 .tool { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; min-width: 30px; padding: 0 10px;
-        border: 0; border-radius: 999px; background: transparent; color: #3c3c43; cursor: default; white-space: nowrap; transition: background .15s; }
+        border: 0; border-radius: 999px; background: transparent; color: #3c3c43; cursor: var(--cur-arrow); white-space: nowrap; transition: background .15s; }
 .tool:hover:not(:disabled) { background: rgba(0,0,0,.06); }
 .tool:active:not(:disabled), .tool.on { background: rgba(0,0,0,.1); }
 .tool:disabled { opacity: .35; }
@@ -122,7 +139,7 @@ select.field { padding-right: 6px; }
 .sidebar h3 { margin: 12px 8px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); }
 .sidebar h3:first-child { margin-top: 0; }
 .sidebar button { width: 100%; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 0; border-radius: var(--radius-item);
-                  background: transparent; text-align: left; cursor: default; white-space: nowrap; }
+                  background: transparent; text-align: left; cursor: var(--cur-arrow); white-space: nowrap; }
 .sidebar button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sidebar button small { color: var(--faint); font-size: 12px; }
 .sidebar button:hover { background: rgba(0,0,0,.05); }
@@ -136,7 +153,7 @@ table.list th { position: sticky; top: 0; z-index: 1; height: 28px; padding: 0 1
                 text-align: left; font-weight: 700; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 @supports (backdrop-filter: blur(1px)) { table.list th { backdrop-filter: blur(12px); } }
 table.list th + th { box-shadow: inset .5px 0 0 var(--line); }
-table.list td { height: 28px; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+table.list td { height: 28px; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: var(--cur-arrow); }
 table.list tbody tr:nth-child(even) td { background: var(--zebra); }
 table.list tr.sel td { background: var(--accent) !important; color: #fff; }
 table.list tr.sel td:first-child { border-radius: var(--radius-item) 0 0 var(--radius-item); } table.list tr.sel td:last-child { border-radius: 0 var(--radius-item) var(--radius-item) 0; }

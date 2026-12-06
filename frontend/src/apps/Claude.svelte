@@ -464,7 +464,7 @@
   .seg button { flex: 1; height: 22px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 11.5px; }
   .seg button.on { background: var(--win); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
   h3 { margin: 14px 8px 4px; font-size: 11px; font-weight: 600; color: var(--muted); }
-  .item { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: default; }
+  .item { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: var(--cur-arrow); }
   .item:hover { background: rgba(0,0,0,.05); }
   .item.on { background: var(--accent); color: #fff; } .item.on small { color: rgba(255,255,255,.8); }
   .item b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -502,7 +502,7 @@
 
   .tools { align-self: flex-start; max-width: 100%; font-size: 12.5px; }
   .tools summary { display: inline-flex; gap: 8px; align-items: center; height: 26px; padding: 0 12px 0 10px; border-radius: 999px; background: rgba(0,0,0,.045);
-                   cursor: default; color: var(--muted); list-style: none; }
+                   cursor: var(--cur-arrow); color: var(--muted); list-style: none; }
   .tools summary:hover { background: rgba(0,0,0,.075); }
   .tools summary::-webkit-details-marker { display: none; }
   .tools summary::before { content: '›'; font-size: 15px; transition: transform .12s; } .tools[open] summary::before { transform: rotate(90deg); }

@@ -159,7 +159,7 @@
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; align-items: start; }
   .card { background: var(--card); border-radius: 22px; padding: 16px 18px 18px; }
   h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--text); }
-  .link { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--accent); cursor: pointer; text-align: left; }
+  .link { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--accent); cursor: var(--cur-hand); text-align: left; }
   .status .link { color: inherit; }
   .big { margin: 0; font-size: 40px; font-weight: 800; letter-spacing: -.04em; line-height: 1.05; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--c) 70%, var(--text)); }
   .big small { margin-left: 6px; font-family: 'Instrument Sans Variable', system-ui, sans-serif; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted); }

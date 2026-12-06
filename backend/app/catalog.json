@@ -1593,5 +1593,216 @@
       }
     ],
     "note": "Installe 3 conteneurs (serveur, travailleur, base Postgres) sur un réseau privé ; les mots de passe sont tirés au hasard et gardés par Atoll. Compte environ 1 Go de mémoire. Premier lancement : ouvre /if/flow/initial-setup/ (avec la barre oblique finale) pour choisir le mot de passe de l'administrateur akadmin. Ensuite, les apps qui savent se connecter à Authentik (Stirling PDF…) s'y raccordent toutes seules à leur installation, sans rien régler : Atoll crée leur fournisseur et leur application dans Authentik."
+  },
+  {
+    "id": "immich",
+    "name": "Immich",
+    "category": "Multimédia",
+    "icon": "image",
+    "tint": "#4250af",
+    "summary": "Tes photos et vidéos sauvegardées depuis le téléphone, avec recherche, visages et albums partagés.",
+    "image": "ghcr.io/immich-app/immich-server:v2",
+    "ports": [
+      {"container": 2283, "default": 2283, "label": "Interface web", "web": true}
+    ],
+    "secrets": ["DB_PASSWORD"],
+    "volumes": [
+      {"container": "/data", "sub": "library", "label": "Photos et vidéos"}
+    ],
+    "env": {
+      "TZ": "Europe/Paris",
+      "DB_HOSTNAME": "immich-db",
+      "DB_USERNAME": "immich",
+      "DB_DATABASE_NAME": "immich",
+      "DB_PASSWORD": "{secret:DB_PASSWORD}",
+      "REDIS_HOSTNAME": "immich-redis",
+      "IMMICH_MACHINE_LEARNING_URL": "http://immich-ml:3003"
+    },
+    "sidecars": [
+      {
+        "name": "db",
+        "image": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvector0.8.0",
+        "env": {"POSTGRES_USER": "immich", "POSTGRES_DB": "immich", "POSTGRES_PASSWORD": "{secret:DB_PASSWORD}", "POSTGRES_INITDB_ARGS": "--data-checksums"},
+        "volumes": [{"container": "/var/lib/postgresql/data", "sub": "database", "label": "Base de données"}]
+      },
+      {"name": "redis", "image": "docker.io/valkey/valkey:8-bookworm"},
+      {
+        "name": "ml",
+        "image": "ghcr.io/immich-app/immich-machine-learning:v2",
+        "volumes": [{"container": "/cache", "sub": "ml-cache", "label": "Modèles de reconnaissance"}]
+      }
+    ],
+    "note": "4 conteneurs, compte 2 Go de mémoire ou plus (reconnaissance des visages). Crée le compte administrateur à la première visite ; l'application mobile se connecte à l'adresse de l'app. Pas de réglages Authentik automatiques : active-les dans Immich (Administration › Authentification)."
+  },
+  {
+    "id": "paperless-ngx",
+    "name": "Paperless-ngx",
+    "category": "Bureautique",
+    "icon": "file",
+    "tint": "#17541f",
+    "summary": "Archive tes papiers : scanne, reconnaît le texte (OCR), classe et retrouve n'importe quel document.",
+    "image": "ghcr.io/paperless-ngx/paperless-ngx:latest",
+    "ports": [
+      {"container": 8000, "default": 8010, "label": "Interface web", "web": true}
+    ],
+    "volumes": [
+      {"container": "/usr/src/paperless/data", "sub": "data", "label": "Index et base"},
+      {"container": "/usr/src/paperless/media", "sub": "media", "label": "Documents archivés"},
+      {"container": "/usr/src/paperless/consume", "sub": "consume", "label": "Dossier d'import (dépose tes scans ici)"}
+    ],
+    "env": {
+      "TZ": "Europe/Paris",
+      "PAPERLESS_TIME_ZONE": "Europe/Paris",
+      "PAPERLESS_REDIS": "redis://paperless-ngx-redis:6379",
+      "PAPERLESS_OCR_LANGUAGE": "fra+eng",
+      "PAPERLESS_OCR_LANGUAGES": "fra",
+      "PAPERLESS_ADMIN_USER": "admin",
+      "PAPERLESS_ADMIN_PASSWORD": "admin"
+    },
+    "sso": {
+      "callback": "/accounts/oidc/authentik/login/callback/",
+      "env": {
+        "PAPERLESS_APPS": "allauth.socialaccount.providers.openid_connect",
+        "PAPERLESS_SOCIALACCOUNT_PROVIDERS": "{\"openid_connect\":{\"APPS\":[{\"provider_id\":\"authentik\",\"name\":\"Authentik\",\"client_id\":\"{sso_client_id}\",\"secret\":\"{sso_client_secret}\",\"settings\":{\"server_url\":\"{sso_issuer}.well-known/openid-configuration\"}}],\"OAUTH_PKCE_ENABLED\":true}}",
+        "PAPERLESS_REDIRECT_LOGIN_TO_SSO": "true",
+        "PAPERLESS_SOCIAL_AUTO_SIGNUP": "true",
+        "PAPERLESS_DISABLE_REGULAR_LOGIN": "false"
+      }
+    },
+    "sidecars": [
+      {"name": "redis", "image": "docker.io/library/redis:7-alpine"}
+    ],
+    "note": "Base SQLite (parfait pour une maison). Premier compte : admin / admin, change le mot de passe tout de suite. Dépose tes PDF dans le dossier d'import : Paperless les range seul."
+  },
+  {
+    "id": "grafana",
+    "name": "Grafana",
+    "category": "Surveillance",
+    "icon": "pulse",
+    "tint": "#f46800",
+    "summary": "Tableaux de bord et graphiques à partir de tes sources de données (Prometheus, bases SQL, Loki…).",
+    "image": "grafana/grafana-oss:latest",
+    "user": "0",
+    "ports": [
+      {"container": 3000, "default": 3100, "label": "Interface web", "web": true}
+    ],
+    "volumes": [
+      {"container": "/var/lib/grafana", "sub": "data", "label": "Tableaux de bord et comptes"}
+    ],
+    "env": {
+      "TZ": "Europe/Paris"
+    },
+    "note": "Compte admin / admin au premier lancement : Grafana te demande d'en choisir un autre. Ajoute ensuite tes sources de données (Connexions › Sources de données)."
+  },
+  {
+    "id": "gitea",
+    "name": "Gitea",
+    "category": "Outils",
+    "icon": "layers",
+    "tint": "#609926",
+    "summary": "Ton propre GitHub : dépôts Git, tickets et demandes de fusion, léger et rapide.",
+    "image": "gitea/gitea:1",
+    "ports": [
+      {"container": 3000, "default": 3010, "label": "Interface web", "web": true},
+      {"container": 22, "default": 2223, "label": "Git par SSH"}
+    ],
+    "volumes": [
+      {"container": "/data", "sub": "data", "label": "Dépôts, base et réglages"}
+    ],
+    "env": {
+      "TZ": "Europe/Paris",
+      "USER_UID": "1000",
+      "USER_GID": "1000"
+    },
+    "note": "À la première visite, l'assistant d'installation demande l'adresse du site et le compte administrateur (le premier compte créé est administrateur). Base SQLite."
+  },
+  {
+    "id": "n8n",
+    "name": "n8n",
+    "category": "Outils",
+    "icon": "gear",
+    "tint": "#ea4b71",
+    "summary": "Automatise tes services : quand ceci arrive, fais cela, avec des centaines de connecteurs.",
+    "image": "docker.n8n.io/n8nio/n8n:latest",
+    "user": "0",
+    "ports": [
+      {"container": 5678, "default": 5678, "label": "Interface web", "web": true}
+    ],
+    "volumes": [
+      {"container": "/home/node/.n8n", "sub": "data", "label": "Automatisations et identifiants"}
+    ],
+    "env": {
+      "GENERIC_TIMEZONE": "Europe/Paris",
+      "TZ": "Europe/Paris",
+      "N8N_SECURE_COOKIE": "false",
+      "N8N_RUNNERS_ENABLED": "true"
+    },
+    "note": "Crée le compte propriétaire à la première visite. Le cookie sécurisé est désactivé parce qu'Atoll sert l'app en http sur Tailscale ; les webhooks reçus depuis Internet demandent d'exposer l'app (Réglages › Réseau)."
+  },
+  {
+    "id": "bazarr",
+    "name": "Bazarr",
+    "category": "Téléchargement",
+    "icon": "download",
+    "tint": "#d3a40d",
+    "summary": "Sous-titres automatiques pour les films et séries gérés par Radarr et Sonarr.",
+    "image": "lscr.io/linuxserver/bazarr:latest",
+    "ports": [
+      {"container": 6767, "default": 6767, "label": "Interface web", "web": true}
+    ],
+    "volumes": [
+      {"container": "/config", "sub": "config", "label": "Réglages"},
+      {"container": "/movies", "sub": "movies", "label": "Films"},
+      {"container": "/tv", "sub": "tv", "label": "Séries"}
+    ],
+    "env": {
+      "TZ": "Europe/Paris",
+      "PUID": "1000",
+      "PGID": "1000"
+    },
+    "note": "Donne-lui les mêmes dossiers de films et séries que Radarr et Sonarr (même nom de dossier de données), puis relie-les dans Réglages › Sonarr / Radarr avec l'adresse et la clé d'API de chacun."
+  },
+  {
+    "id": "wikijs",
+    "name": "Wiki.js",
+    "category": "Productivité",
+    "icon": "logs",
+    "tint": "#1976d2",
+    "summary": "Un wiki moderne pour documenter ta maison et ton serveur, en Markdown, avec recherche.",
+    "image": "ghcr.io/requarks/wiki:2",
+    "user": "0",
+    "ports": [
+      {"container": 3000, "default": 3020, "label": "Interface web", "web": true}
+    ],
+    "volumes": [
+      {"container": "/data", "sub": "data", "label": "Base de données"}
+    ],
+    "env": {
+      "DB_TYPE": "sqlite",
+      "DB_FILEPATH": "/data/wiki.sqlite"
+    },
+    "note": "Base SQLite. L'assistant de première visite te fait créer le compte administrateur et choisir l'adresse du site."
+  },
+  {
+    "id": "mosquitto",
+    "name": "Mosquitto",
+    "category": "Réseau et accès",
+    "icon": "bell",
+    "tint": "#3c5280",
+    "summary": "Serveur MQTT : le bus de messages de la domotique (Home Assistant, Zigbee2MQTT, capteurs).",
+    "image": "eclipse-mosquitto:2",
+    "user": "0",
+    "ports": [
+      {"container": 1883, "default": 1883, "label": "MQTT"}
+    ],
+    "volumes": [
+      {"container": "/mosquitto/data", "sub": "data", "label": "Messages conservés"}
+    ],
+    "cmd": [
+      "sh",
+      "-c",
+      "printf 'listener 1883\\nallow_anonymous true\\npersistence true\\npersistence_location /mosquitto/data/\\n' > /tmp/mosquitto.conf && exec mosquitto -c /tmp/mosquitto.conf"
+    ],
+    "note": "Sans mot de passe : seuls les appareils de ton réseau Tailscale peuvent s'y connecter. Aucune interface web (port 1883)."
   }
 ]

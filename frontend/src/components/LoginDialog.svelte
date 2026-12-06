@@ -28,6 +28,7 @@
     } catch (err) {
       needCode = !!err.needsCode || needCode
       error = err.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : err.needsCode ? '' : err.message
+      if (error) { dlg.classList.remove('shake'); void dlg.offsetWidth; dlg.classList.add('shake') }  // refus : la boîte secoue la tête
     } finally {
       busy = false
       if (!needCode) password = ''

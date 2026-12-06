@@ -103,12 +103,12 @@
                        background: color-mix(in srgb, var(--text) 7%, transparent); }
   input[type=search]::placeholder { color: var(--muted); }
   .segc { display: inline-flex; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); }
-  .segc button { height: 24px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; cursor: default; }
+  .segc button { height: 24px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; cursor: var(--cur-arrow); }
   .segc button.on { background: var(--view); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.06); }
   .card { border-top: .5px solid var(--line); }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
   th { position: sticky; top: 0; height: 30px; padding: 0 12px; text-align: left; font-weight: 500; font-size: 11.5px; color: var(--muted); background: var(--win); border-bottom: .5px solid var(--line); }
-  th button { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: default; } th.sorted { color: var(--text); }
+  th button { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: var(--cur-arrow); } th.sorted { color: var(--text); }
   .ch { display: inline-block; width: 0; height: 0; margin-left: 3px; vertical-align: 1px; border: 3.5px solid transparent; border-top: 5px solid currentColor; border-bottom: 0; }
   th.num { width: 84px; } th.age { width: 76px; } th.act { width: 44px; }
   td { height: 28px; padding: 0 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -116,7 +116,7 @@
   .num { text-align: right; font-variant-numeric: tabular-nums; }
   td.name small { margin-left: 8px; color: var(--muted); font-size: 11px; }
   td.act { text-align: right; padding-right: 8px; }
-  .stop { width: 20px; height: 20px; display: inline-grid; place-items: center; border: 0; border-radius: 50%; color: var(--muted); background: transparent; opacity: 0; cursor: default; }
+  .stop { width: 20px; height: 20px; display: inline-grid; place-items: center; border: 0; border-radius: 50%; color: var(--muted); background: transparent; opacity: 0; cursor: var(--cur-arrow); }
   tr:hover .stop, .stop:focus-visible { opacity: 1; } .stop:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
   @media (hover: none) { .stop { opacity: 1; } }
   .none { padding: 18px 12px; color: var(--muted); text-align: center; font-size: 12.5px; }

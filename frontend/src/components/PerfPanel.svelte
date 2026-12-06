@@ -75,7 +75,7 @@
   .curve :global(figure) { border: 0; padding: 0; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .seg { display: inline-flex; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); }
-  .seg button { height: 24px; border: 0; background: transparent; padding: 0 11px; border-radius: 999px; font-size: 12px; cursor: default; color: var(--muted); }
+  .seg button { height: 24px; border: 0; background: transparent; padding: 0 11px; border-radius: 999px; font-size: 12px; cursor: var(--cur-arrow); color: var(--muted); }
   .seg button.on { background: var(--view); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.06); } .seg button:disabled:not(.on) { opacity: .5; }
   .muted { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
   @media (max-width: 767px) { .perf { grid-template-columns: 1fr; } }

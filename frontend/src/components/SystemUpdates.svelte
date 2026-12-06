@@ -98,7 +98,7 @@
   li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-bottom: .5px solid var(--line); } .v { color: var(--muted); font-size: 11.5px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   .err { margin: 0; color: #d1343b; font-size: 12px; } .hint { margin: 0; font-size: 12px; color: var(--muted); }
-  .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
+  .link { border: 0; background: none; color: var(--accent); cursor: var(--cur-hand); padding: 0; }
   dialog { width: min(340px, calc(100vw - 24px)); }
   dialog::backdrop { background: rgba(0,0,0,.18); }
   dialog .msg { padding: 20px 20px 4px; text-align: center; } dialog .msg p { margin: 0 0 8px; line-height: 1.4; font-size: 12px; color: var(--muted); }

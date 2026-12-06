@@ -77,7 +77,9 @@
 <style>
   .stack { position: fixed; z-index: 850; right: 10px; top: 34px; width: 360px; max-width: calc(100vw - 16px);
            display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-  .stack > * { pointer-events: auto; }
+  .stack > * { pointer-events: auto; animation: note-in .5s var(--spring); }
+  @keyframes note-in { from { opacity: 0; transform: translateX(110%); } }
+  @media (prefers-reduced-motion: reduce) { .stack > * { animation: none; } }
   .note, .ask { background: var(--glass-solid); border-radius: var(--radius-panel); box-shadow: var(--glass-rim), var(--glass-lift); }
   @supports (backdrop-filter: blur(1px)) { .note, .ask { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
   .note { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }

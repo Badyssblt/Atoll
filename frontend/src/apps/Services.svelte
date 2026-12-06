@@ -194,7 +194,7 @@
   .places { width: 190px; flex: none; padding: 48px 6px 8px; margin: 8px; border-radius: calc(var(--radius) - 8px); background: var(--side-solid); box-shadow: var(--glass-rim); overflow-y: auto; }
   h3 { margin: 4px 6px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
   .places button { width: 100%; display: flex; justify-content: space-between; align-items: center; height: 28px; padding: 0 8px;
-                   border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: left; cursor: default; }
+                   border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: left; cursor: var(--cur-arrow); }
   .places button:hover { background: rgba(0,0,0,.05); }
   .places button.on { background: rgba(0,0,0,.1); border-color: transparent; }
   .places span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -205,7 +205,7 @@
              box-shadow: inset -.5px 0 0 var(--line); text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; }
   th.name { width: auto; } th:nth-child(2) { width: 120px; } th.num { width: 96px; } th.ports { width: 150px; }
   td { height: 44px; padding: 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  tr { cursor: default; }
+  tr { cursor: var(--cur-arrow); }
   tbody tr:nth-child(even) td { background: var(--zebra); }
   tr.sel td:first-child { border-radius: 6px 0 0 6px; } tr.sel td:last-child { border-radius: 0 6px 6px 0; }
   tr.sel td { background: var(--accent) !important; color: #fff; }

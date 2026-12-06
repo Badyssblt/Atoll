@@ -142,6 +142,6 @@
   form label.row { flex-direction: row; align-items: center; }
   form input:not([type=checkbox]), textarea { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--frame); border-radius: 8px; background: var(--view); color: var(--text); }
   small { line-height: 1.4; } .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chip { border: 1px solid var(--frame); background: var(--soft); border-radius: 999px; padding: 2px 9px; font-size: 11px; color: var(--text); cursor: default; }
-  summary { font-size: 12px; cursor: default; padding: 3px 0; } pre { margin: 4px 0 8px; padding: 8px; background: var(--soft); border-radius: 8px; font-size: 11px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+  .chip { border: 1px solid var(--frame); background: var(--soft); border-radius: 999px; padding: 2px 9px; font-size: 11px; color: var(--text); cursor: var(--cur-arrow); }
+  summary { font-size: 12px; cursor: var(--cur-arrow); padding: 3px 0; } pre { margin: 4px 0 8px; padding: 8px; background: var(--soft); border-radius: 8px; font-size: 11px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
 </style>
