@@ -14,6 +14,7 @@ from pathlib import Path
 
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}  # pas de SVG : il peut contenir du script
 SESSION_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
+ACCOUNT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,29}$")  # un compte Claude = un dossier ~/.claude/accounts/<nom> (CLAUDE_CONFIG_DIR)
 TAIL_BYTES = 262_144
 HEAD_BYTES = 131_072  # le titre généré par Claude (« ai-title ») et le premier message sont écrits au début du fichier
 CHUNK_BYTES = 4_194_304
@@ -171,7 +172,8 @@ def read_tail(path: Path, n: int) -> tuple[bytes, bool, int]:
 
 class ClaudeSessions:
     def __init__(self, home: str, clock=time.time):
-        self.projects = Path(home) / "projects" if home else None
+        self.home = Path(home) if home else None
+        self.projects = self.home / "projects" if home else None
         self.clock = clock
         self._cache: dict = {}
         self._hist: dict = {}  # transcripts déjà lus en entier (6 au plus)
@@ -180,10 +182,25 @@ class ClaudeSessions:
     def configured(self) -> bool:
         return bool(self.projects and self.projects.is_dir())
 
+    def accounts(self) -> list[dict]:
+        """Comptes supplémentaires : un dossier par compte sous `accounts/`. « connecté » = le fichier de connexion existe."""
+        if not self.configured:
+            return []
+        return [{"name": d.name, "logged": (d / ".credentials.json").is_file()}
+                for d in sorted((self.home / "accounts").glob("*")) if d.is_dir() and ACCOUNT_RE.match(d.name)]
+
+    def roots(self) -> list[Path]:
+        """Dossiers `projects` du compte par défaut puis de chaque compte supplémentaire."""
+        return [self.projects, *(self.home / "accounts" / a["name"] / "projects" for a in self.accounts())] if self.configured else []
+
+    def account_of(self, path: Path) -> str:
+        """Compte qui possède ce transcript ('' = compte par défaut) : sa reprise (`--resume`) ne marche qu'avec ce compte."""
+        return "" if path.parent.parent == self.projects else path.parent.parent.parent.name
+
     def find(self, sid: str) -> Path | None:
         if not self.configured or not SESSION_RE.match(sid):
             return None
-        return next(iter(self.projects.glob(f"*/{sid}.jsonl")), None)
+        return next((p for r in self.roots() for p in r.glob(f"*/{sid}.jsonl")), None)
 
     def meta(self, path: Path) -> dict:
         st = path.stat()
@@ -213,7 +230,7 @@ class ClaudeSessions:
         title = (meta.get("custom_title") or meta.get("ai_title") or meta.get("summary") or first or meta.get("last_prompt")
                  or Path(meta.get("cwd", path.parent.name)).name)
         res = {"id": path.stem, "title": clip(title, 70), "renamed": bool(meta.get("custom_title")), "cwd": meta.get("cwd"),
-               "branch": meta.get("branch"), "model": meta.get("model"), "context": meta.get("context"), "mode": meta.get("mode"), "mode_label": MODE_LABELS.get(meta.get("mode"), meta.get("mode")),
+               "account": self.account_of(path), "branch": meta.get("branch"), "model": meta.get("model"), "context": meta.get("context"), "mode": meta.get("mode"), "mode_label": MODE_LABELS.get(meta.get("mode"), meta.get("mode")),
                "last_activity": meta.get("last_activity"), "preview": clip(preview, 140), "root": root,
                "real": bool(first and replies),  # une vraie conversation : un message de l'utilisateur et une réponse de Claude
                "active": self.clock() - st.st_mtime < ACTIVE_SECONDS}
@@ -228,7 +245,7 @@ class ClaudeSessions:
         if not self.configured:
             return []
         cutoff = self.clock() - days * 86400
-        files = [(p.stat().st_mtime, p) for p in self.projects.glob("*/*.jsonl")]
+        files = [(p.stat().st_mtime, p) for r in self.roots() for p in r.glob("*/*.jsonl")]
         files = sorted((f for f in files if f[0] >= cutoff), key=lambda f: f[0], reverse=True)
         out, roots = [], {}
         for _, p in files:

@@ -30,6 +30,14 @@
   let usage = $state(null)         // tokens cumulés de la conversation ouverte
   let copied = $state('')
   let cwdOf = $state({})
+  let accounts = $state([])       // comptes Claude en plus du compte par défaut : { name, logged }
+  let newAccount = $state(localStorage.getItem('homelab.claude.account') || '')
+  let addName = $state('')        // nom du compte qu'on est en train d'ajouter
+  const ACCOUNT_RE = /^[a-z0-9][a-z0-9_-]{0,29}$/
+  async function loadAccounts() {
+    try { const r = await fetch('/api/claude/accounts'); if (r.ok) accounts = (await r.json()).accounts } catch { /* liste précédente conservée */ }
+  }
+  const addCmd = $derived(`CLAUDE_CONFIG_DIR=~/.claude/accounts/${addName} claude /login`)
   let creating = $state(false)
   let otherDir = $state(false)   // dossier saisi à la main plutôt que choisi parmi les récents
   let note = $state('')
@@ -74,6 +82,7 @@
   $effect(() => {
     refresh()
     loadRunning()
+    loadAccounts()
     const t = setInterval(refresh, 15000)
     const u = setInterval(loadRunning, 5000)
     return () => { clearInterval(t); clearInterval(u); es?.close(); ls?.close() }
@@ -230,11 +239,12 @@
     note = ''
     try {
       const r = await fetch('/api/agent/sessions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: newCwd.trim(), text: newText.trim(), mode: newMode, model: newModel }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: newCwd.trim(), text: newText.trim(), mode: newMode, model: newModel, account: newAccount }),
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.detail || 'Impossible de démarrer la conversation.')
       localStorage.setItem('homelab.claude.model', newModel)
+      localStorage.setItem('homelab.claude.account', newAccount)
       loadRunning()
       const sent = newText.trim()
       const first = { id: d.id, title: sent.slice(0, 60), cwd: newCwd.trim() }
@@ -349,7 +359,7 @@
                 {:else if running.has(s.id) || s.active}<span class="live" title={running.has(s.id) ? 'Prête' : 'Active ces 10 dernières minutes'} aria-label="Active"></span>{/if}
                 {s.title}
               </b>
-              <small>{#if by === 'date' || running.has(s.id) || s.active}{baseName(s.cwd)} · {/if}{ago(s.last_activity)}{#if s.model} · {modelName(s.model)}{/if}{#if s.branch} · {s.branch}{/if}</small>
+              <small>{#if by === 'date' || running.has(s.id) || s.active}{baseName(s.cwd)} · {/if}{ago(s.last_activity)}{#if s.account} · {s.account}{/if}{#if s.model} · {modelName(s.model)}{/if}{#if s.branch} · {s.branch}{/if}</small>
             </button>
           {/each}
         {:else}
@@ -363,6 +373,7 @@
             <button class="tool back" onclick={close} aria-label="Retour aux conversations">
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
             <span class="where"><b>{meta.title}</b><small>{meta.cwd}{meta.branch ? ` · ${meta.branch}` : ''}</small></span>
+            {#if meta.account}<span class="status" title="Compte Claude">{meta.account}</span>{/if}
             {#if model}<span class="status" title={model}>{modelName(model)}</span>{/if}
             {#if live && agentOn}<span class="status {live.status}"><i></i>{STATUS[live.status] ?? ''}</span>{/if}
             {#if agentOn && running.has(selected)}
@@ -539,6 +550,12 @@
                   <option value="default">Modèle par défaut</option>
                   {#each MODELS as [k, l]}<option value={k}>{l}</option>{/each}
                 </select>
+                {#if accounts.length}
+                  <select class="chip" bind:value={newAccount} aria-label="Compte Claude" title="Compte Claude">
+                    <option value="">Compte par défaut</option>
+                    {#each accounts as a}<option value={a.name} disabled={!a.logged}>{a.name}{a.logged ? '' : ' (non connecté)'}</option>{/each}
+                  </select>
+                {/if}
                 <span class="spacer">{newCwd}</span>
                 <button class="send" disabled={creating || !newCwd.trim() || !newText.trim()} aria-label="Démarrer la conversation">
                   {#if creating}<span class="spin light"></span>{:else}<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>{/if}
@@ -546,6 +563,16 @@
               </div>
             </form>
             {#if note}<p class="note bad" role="alert">{note}</p>{/if}
+            <details class="addacc">
+              <summary>Ajouter un compte Claude</summary>
+              <label>Nom <input bind:value={addName} placeholder="travail" maxlength="30" spellcheck="false"></label>
+              {#if ACCOUNT_RE.test(addName)}
+                <p>Dans l'app Terminal, lance :</p>
+                <code>{addCmd}</code>
+                <button type="button" class="chip" onclick={() => copy(addCmd, 'acc')}>{copied === 'acc' ? 'Copié' : 'Copier la commande'}</button>
+                <button type="button" class="chip" onclick={loadAccounts}>Actualiser la liste</button>
+              {:else if addName}<p>Lettres minuscules, chiffres, - et _ (30 caractères au plus).</p>{/if}
+            </details>
           </div>
         </section>
       {:else}
@@ -681,6 +708,13 @@
   .hello > p { margin: 0 0 14px; max-width: 460px; color: var(--muted); font-size: 13px; line-height: 1.5; }
   .composer.big { width: 100%; margin: 0; text-align: left; }
   .composer.big textarea { min-height: 66px; }
+  .composer.big .bar { flex-wrap: wrap; } .composer.big .spacer { display: none; } .composer.big .send { margin-left: auto; }
+  .addacc { margin-top: 14px; font-size: 12.5px; color: var(--muted); text-align: left; }
+  .addacc summary { cursor: var(--cur-arrow); text-align: center; }
+  .addacc label { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+  .addacc input { flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: rgba(0,0,0,.055); font: inherit; color: var(--text); outline: none; }
+  .addacc p { margin: 6px 0; }
+  .addacc code { display: block; margin: 4px 0 8px; padding: 6px 9px; border-radius: 8px; background: var(--soft); color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
   .folder { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: rgba(0,0,0,.055); color: var(--text); font-size: 12.5px; }
   .folder select, .folder input { border: 0; background: transparent; font: inherit; color: inherit; outline: none; max-width: 220px; }
   .folder input { width: 200px; font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 12px; }

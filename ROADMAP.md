@@ -76,6 +76,7 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 
 ## Fichiers de l'administrateur et nouvelles apps : points non vérifiés
 
+- Comptes Claude multiples : jamais essayés avec le vrai `claude`. À vérifier : que `CLAUDE_CONFIG_DIR=~/.claude/accounts/<nom>` fait bien écrire les transcripts dans `<nom>/projects` et que `.credentials.json` y est créé par `/login` sous Linux ; que la version installée n'ignore pas cette variable ; que le dossier de compte reste lisible par le conteneur (montage de `~/.claude`).
 - App Claude (version « Desktop ») : jamais essayé avec le vrai `claude -p`. À vérifier : que `set_model` (requête de contrôle en flux JSON) change bien le modèle en cours de route, que `/compact` envoyé comme message en mode `-p` compacte réellement, que les alias `opusplan` / `sonnet[1m]` sont acceptés par la version installée, et que le mode `plan` se choisit au démarrage et en cours de route.
 
 - Santé des disques : `atoll-smart` et le format JSON de `smartctl` ne sont testés qu'avec des fichiers d'exemple. Non vérifié sur le vrai serveur (NVMe Intel) : installation de smartmontools, droits de `/run/atoll/smart`, valeurs lues.

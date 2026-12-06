@@ -85,8 +85,8 @@ MODELS = ("default", "opus", "sonnet", "haiku", "opusplan", "opus[1m]", "sonnet[
 class Live:
     """Ce qui se passe en ce moment dans une session : texte en cours d'écriture, sous-agents, état."""
 
-    def __init__(self, sid: str, cwd: str, mode: str = "default", model: str = "default"):
-        self.sid, self.cwd, self.mode, self.model = sid, cwd, mode, model
+    def __init__(self, sid: str, cwd: str, mode: str = "default", model: str = "default", account: str = ""):
+        self.sid, self.cwd, self.mode, self.model, self.account = sid, cwd, mode, model, account
         self.model_id = ""  # modèle réellement utilisé, annoncé par claude au démarrage
         self.blocks: dict[int, dict] = {}
         self.agents: dict[str, dict] = {}
@@ -172,12 +172,12 @@ class Agents:
                 q.get_nowait()  # le plus récent l'emporte : un client lent ne retarde jamais Claude
             q.put_nowait(snap)
 
-    async def ensure(self, sid: str, cwd: str, resume: bool, mode: str = "default", model: str = "default") -> None:
+    async def ensure(self, sid: str, cwd: str, resume: bool, mode: str = "default", model: str = "default", account: str = "") -> None:
         """Démarre (ou retrouve) la session côté hôte et se met à la suivre."""
-        await self.runner.call({"op": "start", "sid": sid, "cwd": cwd, "resume": resume, "mode": mode, "model": model})
+        await self.runner.call({"op": "start", "sid": sid, "cwd": cwd, "resume": resume, "mode": mode, "model": model, "account": account})
         task = self._tasks.get(sid)
         if not task or task.done():
-            self.live[sid] = Live(sid, cwd, mode, model)  # le service rejoue tout depuis le début : l'état se reconstruit
+            self.live[sid] = Live(sid, cwd, mode, model, account)  # le service rejoue tout depuis le début : l'état se reconstruit
             self._tasks[sid] = asyncio.ensure_future(self._follow(self.live[sid]))
 
     async def _follow(self, live: Live) -> None:
@@ -249,6 +249,7 @@ class NewBody(BaseModel):
     text: str
     mode: str = "default"
     model: str = "default"
+    account: str = ""
 
 
 class ModeBody(BaseModel):
@@ -270,6 +271,9 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
         if read_only:
             raise HTTPException(403, "Mode lecture seule")
         return actor_of(request)
+
+    def account_for(path, live) -> str:
+        return sessions.account_of(path) if path else (live.account if live else "")
 
     def need_id(sid: str) -> str:
         if not SESSION_RE.match(sid):
@@ -305,12 +309,14 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
             raise HTTPException(400, "Mode inconnu")
         if body.model not in MODELS:
             raise HTTPException(400, "Modèle inconnu")
+        if body.account and not any(a["name"] == body.account and a["logged"] for a in sessions.accounts()):
+            raise HTTPException(400, "Compte inconnu ou pas encore connecté")
         sid = str(uuid.uuid4())
 
         async def go():
-            await agents.ensure(sid, body.cwd, False, body.mode, body.model)
+            await agents.ensure(sid, body.cwd, False, body.mode, body.model, body.account)
             await agents.send(sid, text)
-        await run(who, "agent-start", sid, go(), f"{body.cwd[:120]} · {body.mode} · {body.model} · {len(text)} caractères")
+        await run(who, "agent-start", sid, go(), f"{body.cwd[:120]} · {body.mode} · {body.model} · {body.account or 'compte par défaut'} · {len(text)} caractères")
         return {"id": sid}
 
     @r.post("/sessions/{sid}/send")
@@ -324,7 +330,7 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
             raise HTTPException(404, "Session inconnue")
 
         async def go():
-            await agents.ensure(sid, cwd, bool(path), live.mode if live else "default", live.model if live else "default")
+            await agents.ensure(sid, cwd, bool(path), live.mode if live else "default", live.model if live else "default", account_for(path, live))
             await agents.send(sid, text)
         await run(who, "agent-send", sid, go(), f"{len(text)} caractères")
         return {"sent": True}
@@ -340,7 +346,7 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
             raise HTTPException(404, "Session inconnue")
 
         async def go():
-            await agents.ensure(sid, cwd, bool(path), body.mode, live.model if live else "default")  # la session s'arrête au repos : on la relance déjà dans ce mode
+            await agents.ensure(sid, cwd, bool(path), body.mode, live.model if live else "default", account_for(path, live))  # la session s'arrête au repos : on la relance déjà dans ce mode
             await agents.runner.call({"op": "mode", "sid": sid, "mode": body.mode})
             agents.live[sid].mode = body.mode
             agents._publish(sid)
@@ -358,7 +364,7 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
             raise HTTPException(404, "Session inconnue")
 
         async def go():
-            await agents.ensure(sid, cwd, bool(path), live.mode if live else "default", body.model)
+            await agents.ensure(sid, cwd, bool(path), live.mode if live else "default", body.model, account_for(path, live))
             await agents.runner.call({"op": "model", "sid": sid, "model": body.model})
             agents.live[sid].model = body.model
             agents._publish(sid)

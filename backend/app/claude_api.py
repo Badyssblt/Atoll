@@ -52,6 +52,10 @@ def make_router(sessions: ClaudeSessions, broker: PermissionBroker, tmux: Tmux, 
     async def list_sessions():
         return {"configured": sessions.configured, "read_only": read_only, "sessions": await asyncio.to_thread(sessions.list)}
 
+    @r.get("/claude/accounts")
+    async def accounts():
+        return {"accounts": await asyncio.to_thread(sessions.accounts)}
+
     @r.get("/claude/sessions/{sid}/stream")
     async def stream(sid: str):
         path = need_session(sid)

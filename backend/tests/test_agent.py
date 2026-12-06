@@ -74,7 +74,7 @@ def test_create_starts_then_sends_and_audits():
         out = c.post("/api/agent/sessions", json={"cwd": "/home/u/projet", "text": " bonjour "}).json()
         assert [x["op"] for x in r.calls if x["op"] != "list"] == ["start", "send"]
         start, send = [x for x in r.calls if x["op"] in ("start", "send")]
-        assert start == {"op": "start", "sid": out["id"], "cwd": "/home/u/projet", "resume": False, "mode": "default", "model": "default"}
+        assert start == {"op": "start", "sid": out["id"], "cwd": "/home/u/projet", "resume": False, "mode": "default", "model": "default", "account": ""}
         assert send["text"] == "bonjour"
         assert c.get("/api/audit").json()["entries"][0]["action"] == "agent-start"
         assert c.post("/api/agent/sessions", json={"cwd": "relatif", "text": "x"}).status_code == 400
@@ -197,3 +197,20 @@ async def test_long_turn_notifies_when_done_but_short_turns_and_replays_do_not()
     await agents._follow(agents.live[SID])
     await asyncio.sleep(0.02)
     assert len(sent) == 1  # une seule notification par tour
+
+
+def test_account_is_chosen_at_start_and_kept_for_later_messages(tmp_path):
+    (tmp_path / "projects").mkdir()
+    for name, logged in (("travail", True), ("neuf", False)):
+        d = tmp_path / "accounts" / name
+        (d / "projects/-p").mkdir(parents=True)
+        if logged:
+            (d / ".credentials.json").write_text("{}")
+    r = FakeRunner()
+    with TestClient(app_for(r, claude_home=str(tmp_path))) as c:
+        assert c.post("/api/agent/sessions", json={"cwd": "/home/u/p", "text": "x", "account": "inconnu"}).status_code == 400
+        assert c.post("/api/agent/sessions", json={"cwd": "/home/u/p", "text": "x", "account": "neuf"}).status_code == 400  # pas encore connecté
+        sid = c.post("/api/agent/sessions", json={"cwd": "/home/u/p", "text": "x", "account": "travail"}).json()["id"]
+        assert [x["account"] for x in r.calls if x["op"] == "start"] == ["travail"]
+        c.post(f"/api/agent/sessions/{sid}/mode", json={"mode": "auto"})
+        assert [x["account"] for x in r.calls if x["op"] == "start"][-1] == "travail"  # la session reste sur son compte

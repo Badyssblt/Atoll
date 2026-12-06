@@ -27,6 +27,7 @@ import time
 SOCK = os.environ.get("ATOLL_CLAUDE_SOCK", "/run/atoll/claude.sock")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MODES = ("default", "acceptEdits", "plan", "auto", "bypassPermissions")
+ACCOUNT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,29}$")  # compte = dossier ~/.claude/accounts/<nom>, jamais un chemin donné par Atoll
 MODELS = ("default", "opus", "sonnet", "haiku", "opusplan", "opus[1m]", "sonnet[1m]")  # alias de Claude Code, jamais une valeur libre
 MAX_SESSIONS = int(os.environ.get("ATOLL_CLAUDE_MAX", "5"))
 IDLE_SECONDS = int(os.environ.get("ATOLL_CLAUDE_IDLE", "1800"))
@@ -110,7 +111,7 @@ async def pump(s: Session) -> None:
     s.emit({"type": "exit", "code": code})
 
 
-async def start(sid: str, cwd: str, resume: bool, mode: str = "default", model: str = "default") -> dict:
+async def start(sid: str, cwd: str, resume: bool, mode: str = "default", model: str = "default", account: str = "") -> dict:
     if mode not in MODES:
         return {"error": "mode inconnu"}
     if model not in MODELS:
@@ -123,6 +124,14 @@ async def start(sid: str, cwd: str, resume: bool, mode: str = "default", model: 
         return {"error": "dossier introuvable"}
     if sum(1 for x in sessions.values() if x.alive) >= MAX_SESSIONS:
         return {"error": f"{MAX_SESSIONS} sessions déjà actives : arrête-en une"}
+    env = None
+    if account:
+        if not (isinstance(account, str) and ACCOUNT_RE.match(account)):
+            return {"error": "compte inconnu"}
+        conf = os.path.join(os.path.expanduser("~"), ".claude", "accounts", account)
+        if not os.path.isdir(conf):
+            return {"error": "compte inconnu"}
+        env = {**os.environ, "CLAUDE_CONFIG_DIR": conf}
     claude = find_claude()
     if not claude:
         return {"error": "claude est introuvable sur le serveur"}
@@ -133,7 +142,7 @@ async def start(sid: str, cwd: str, resume: bool, mode: str = "default", model: 
     s.mode = mode
     try:
         s.proc = await asyncio.create_subprocess_exec(*cmd, cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                                                      stderr=asyncio.subprocess.PIPE, limit=LINE_LIMIT)
+                                                      stderr=asyncio.subprocess.PIPE, limit=LINE_LIMIT, env=env)
     except OSError as e:
         del sessions[sid]
         return {"error": f"lancement impossible : {e.strerror or e}"}
@@ -165,7 +174,7 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
     if op == "list":
         return {"sessions": [{"sid": x.sid, "cwd": x.cwd, "alive": x.alive, "running": x.running, "seq": x.seq, "mode": x.mode} for x in sessions.values()]}
     if op == "start":
-        return await start(sid, req.get("cwd"), bool(req.get("resume")), req.get("mode") or "default", req.get("model") or "default")
+        return await start(sid, req.get("cwd"), bool(req.get("resume")), req.get("mode") or "default", req.get("model") or "default", req.get("account") or "")
     s = sessions.get(sid) if isinstance(sid, str) else None
     if not s:
         return {"error": "session inconnue"}

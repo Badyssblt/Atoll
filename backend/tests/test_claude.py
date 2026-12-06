@@ -473,3 +473,20 @@ def test_images_that_claude_looked_at_are_shown_from_the_tool_result(home):
     assert s.image(path, seen, 0, 0) is None and s.image(path, seen, 0, 9) is None and s.image(path, seen, 1, 1) is None
     r = TestClient(app_for(home, FakeTmux(PANES))).get(f"/api/claude/sessions/{SID2}/images/{seen}/0?sub=1")
     assert r.status_code == 200 and r.content == PNG_BYTES
+
+
+def test_accounts_sessions_are_listed_found_and_tagged(home):
+    other = "99999999-2222-3333-4444-555555555555"
+    acc = home / "accounts" / "travail"
+    session_file(home, SID2, convo("w1"), folder="-home-u-projet")
+    (acc / "projects/-home-u-projet").mkdir(parents=True)
+    (acc / "projects/-home-u-projet" / f"{other}.jsonl").write_text("".join(line(**r) for r in convo("w2", "Autre compte")), encoding="utf-8")
+    (acc / ".credentials.json").write_text("{}")
+    (home / "accounts" / "mauvais nom").mkdir(parents=True)  # nom refusé : jamais passé à Claude
+    s = ClaudeSessions(str(home))
+    assert s.accounts() == [{"name": "travail", "logged": True}]
+    assert s.find(other) == acc / "projects/-home-u-projet" / f"{other}.jsonl"
+    by_id = {m["id"]: m["account"] for m in s.list()}
+    assert by_id[other] == "travail" and by_id[SID2] == ""
+    c = TestClient(app_for(home, FakeTmux(PANES)))
+    assert c.get("/api/claude/accounts").json() == {"accounts": [{"name": "travail", "logged": True}]}
