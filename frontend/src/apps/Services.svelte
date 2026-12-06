@@ -48,6 +48,17 @@
     } catch (e) { store.toast(`${app.name} : ${e.message}`, 'err') } finally { removing = false }
   }
 
+  // Connexion unique : l'app sait parler à Authentik et Authentik tourne (Atoll crée tout seul le fournisseur et l'application dans Authentik).
+  const hasAuthentik = $derived(!!apps.apps.find((a) => a.id === 'authentik')?.installed)
+  let linking = $state(false)
+  async function linkSso() {
+    linking = true
+    try {
+      await apps.post(app.id, 'sso', { confirm: true })
+      store.toast(`${app.name} : raccordement à Authentik en cours`)
+    } catch (e) { store.toast(`${app.name} : ${e.message}`, 'err') } finally { linking = false }
+  }
+
   const on = (s) => s.state === 'running'
   const why = (s) => store.readOnly ? 'Mode lecture seule' : s.protected ? 'Service protégé' : store.pending[s.name] ? 'Action en cours' : ''
   const can = (s) => s && !why(s)
@@ -149,6 +160,9 @@
         <p class="muted small">{app.summary}</p>
         <div class="actions">
           {#if appUrl(app)}<button class="btn primary" onclick={() => openApp(app)}>Ouvrir {app.name}</button>{/if}
+          {#if app.sso && hasAuthentik}
+            <button class="btn" disabled={store.readOnly || linking || !!app.job} onclick={linkSso} title="Crée la connexion dans Authentik et relance l'app (données conservées)">Raccorder à Authentik</button>
+          {/if}
           <button class="btn" disabled={store.readOnly || removing} onclick={() => un.showModal()}>Désinstaller…</button>
         </div>
         <dl>

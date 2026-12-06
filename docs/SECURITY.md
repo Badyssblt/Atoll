@@ -92,6 +92,12 @@ Réservées à l'administrateur, refusées en lecture seule, écrites au journal
 
 - Mode « Tout autoriser » (Claude) : aucune permission demandée, Claude agit sans confirmation dans le dossier choisi ; administrateur seulement, choisi explicitement à la création.
 
+## Connexion unique (Authentik)
+
+- Atoll lit `AUTHENTIK_BOOTSTRAP_TOKEN` dans l'environnement du conteneur Authentik (via `docker inspect`) : c'est un jeton d'**administrateur** d'Authentik, qu'Atoll n'utilise que pour créer le fournisseur et l'application d'une app du catalogue. Il est gardé par Atoll (secret du catalogue) et jamais renvoyé par l'API.
+- Adresse de retour du fournisseur : expression régulière limitée à l'IP Tailscale du serveur et au domaine choisi dans Traefik, avec le seul chemin de rappel de l'app.
+- Avec `loginMethod: oauth2`, Stirling n'accepte plus de mot de passe local : si Authentik tombe, l'app est inaccessible jusqu'à son retour.
+
 ## Apps perso et exposition sur Internet
 
 - Une app perso lance **n'importe quelle image**, non relue par Atoll : conteneur sans privilèges, `no-new-privileges`, ports liés à l'IP Tailscale, volumes confinés sous `STORE_DATA_ROOT/<dossier>/<sous-dossier>`, ni commande, ni secrets, ni réseau, ni conteneurs annexes. Administrateur seulement.

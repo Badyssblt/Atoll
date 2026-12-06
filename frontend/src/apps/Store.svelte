@@ -24,6 +24,7 @@
   let confirmRemove = $state(false)
 
   $effect(() => { s.refresh(); traefik.refresh() })
+  const hasAuthentik = $derived(!!s.apps.find((a) => a.id === 'authentik')?.installed)
   const hasTraefik = $derived(!!s.apps.find((a) => a.id === 'traefik')?.installed)
   const canRoute = $derived(hasTraefik && traefik.enabled && !!traefik.domain && !!sel?.ports.some((p) => p.web))
   const cats = $derived(categories(s.apps))
@@ -184,6 +185,9 @@
               <label class="check"><input type="checkbox" bind:checked={viaTraefik} disabled={!s.enabled || busy}><span>Lui donner une adresse avec Traefik : <span class="mono">{slug(sel.id)}.{traefik.domain}</span></span></label>
             {:else if sel.ports.some((p) => p.web) && !hasTraefik}
               <p class="muted small">Installe Traefik pour donner un nom à cette app au lieu d'un port.</p>
+            {/if}
+            {#if sel.sso && hasAuthentik}
+              <p class="muted small">Connexion unique : Atoll raccorde l'app à Authentik tout seul, sans rien régler.</p>
             {/if}
             <p class="muted small">Port {sel.ports.map((p) => ports[p.container]).join(', ')}, données dans <span class="mono">{s.dataRoot || '…'}/{folder}</span>.</p>
             <details open={touched && Object.keys(errors).length > 0}>

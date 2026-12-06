@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 from .docker_client import DockerClient, DockerUnavailable
+from .sso import BOOTSTRAP, Authentik, SsoError, check_sso, fill_sso
 
 LABEL = "homelab-ui.store"
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
@@ -110,6 +111,8 @@ def check_app(a: dict) -> None:
         for it in m["items"]:
             assert isinstance(it["label"], str) and re.match(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/#?-]*$", it["path"]) and not it["path"].startswith("//"), f"{a['id']} : chemin de menu {it.get('path')}"
     assert isinstance(a.get("network", False), bool) and isinstance(a.get("needs_domain", False), bool), f"{a['id']} : network"
+    if "sso" in a:
+        check_sso(a["id"], a["sso"])
     for k in a.get("env", {}):
         assert re.match(r"^[A-Z_][A-Z0-9_]*$", k), f"{a['id']} : variable {k}"
 
@@ -235,13 +238,13 @@ def sidecar_body(app: dict, sc: dict, folder: str, data_root: str, secrets: dict
 
 
 def container_body(app: dict, ports: dict[int, int], folder: str, data_root: str, bind_ip: str, network: str = "",
-                   domain: str = "", secrets: dict | None = None) -> dict:
+                   domain: str = "", secrets: dict | None = None, sso_env: dict | None = None) -> dict:
     root = data_root.rstrip("/")
     # {domain}, {bind_ip} et {secret:NOM} dans « cmd » et « env » : remplacés à l'installation
     cmd = [fill(c, domain, bind_ip, secrets) for c in app.get("cmd", [])]
     body = {
         "Image": app["image"],
-        "Env": [f"{k}={fill(v, domain, bind_ip, secrets)}" for k, v in app.get("env", {}).items()],
+        "Env": [f"{k}={v}" for k, v in {**{k: fill(v, domain, bind_ip, secrets) for k, v in app.get("env", {}).items()}, **(sso_env or {})}.items()],
         "Labels": {LABEL: app["id"], "homelab.group": "Apps", "homelab.description": app["summary"][:120],
                    "homelab.icon": app.get("icon", "box")},
         **({"Cmd": cmd} if cmd else {}),
@@ -273,6 +276,7 @@ class AppStore:
         # Relais d'encadrement (frame_proxy.py) : il lit frames.json et écoute sur port web + frame_offset.
         self.frame_offset, self.frames_file, self._frames = frame_offset, frames_file, None
         self.jobs: dict[str, dict] = {}  # id → {state, step, error}
+        self.sso_notes: dict[str, str] = {}  # id → ce qui s'est passé avec Authentik à la dernière création (pour le journal)
         self.available: set[str] = set()  # apps dont une image plus récente est déjà téléchargée
         self.check: dict = {"state": "idle", "step": None, "at": None, "error": None}
         self._tasks: set[asyncio.Task] = set()
@@ -313,7 +317,7 @@ class AppStore:
                 "id": a["id"], "name": a["name"], "category": a["category"], "summary": a["summary"],
                 "icon": a.get("icon", "box"), "tint": a.get("tint", "#5d656d"), "image": a["image"], "note": a.get("note", ""), "custom": bool(a.get("custom")),
                 "ports": ports, "volumes": [v for v in a.get("volumes", []) if "sub" in v], "installed": inst,
-                "stack": [sc["name"] for sc in a.get("sidecars", [])], "menus": a.get("menus", []),
+                "stack": [sc["name"] for sc in a.get("sidecars", [])], "menus": a.get("menus", []), "sso": bool(a.get("sso")),
                 "web_port": web_port, "frame_port": frame,
                 "job": self.jobs.get(a["id"]), "update": a["id"] in self.available,
             })
@@ -348,6 +352,35 @@ class AppStore:
         self.custom.delete(sid)
         del self.catalog[sid]
 
+    async def authentik(self) -> tuple[str, str] | None:
+        """(adresse, jeton d'API) d'Authentik s'il est installé par le centre d'apps et que son jeton est lisible, sinon None."""
+        mine, _ = await self.installed()
+        inst = mine.get("authentik")
+        if not inst or inst["state"] != "running" or "9000" not in inst["map"]:
+            return None
+        env = (await self.docker.inspect(inst["container"])).get("Config", {}).get("Env") or []
+        token = next((e.split("=", 1)[1] for e in env if e.startswith(BOOTSTRAP + "=")), "")
+        return (f"http://{self.bind_ip}:{inst['map']['9000']}", token) if token else None
+
+    async def sso_env(self, app: dict, domain: str) -> dict:
+        """Variables OpenID Connect de l'app, après avoir créé son fournisseur et son application dans Authentik (au mieux : en cas de
+        souci l'app s'installe quand même, sans connexion unique, et la raison est écrite dans le journal)."""
+        sid = app["id"]
+        self.sso_notes.pop(sid, None)
+        if not app.get("sso") or sid == "authentik":
+            return {}
+        access = await self.authentik()
+        if not access:
+            self.sso_notes[sid] = "connexion unique non configurée : Authentik absent ou sans jeton d'API"
+            return {}
+        try:
+            vals = await Authentik(*access).provision(sid, app["name"], app["sso"]["callback"], self.bind_ip, domain)
+        except SsoError as e:
+            self.sso_notes[sid] = f"connexion unique non configurée : {e}"
+            return {}
+        self.sso_notes[sid] = "connexion unique Authentik configurée"
+        return fill_sso(app["sso"]["env"], vals)
+
     async def check_install(self, sid: str, ports: dict, folder: str) -> tuple[dict, dict[int, int]]:
         app = self.catalog.get(sid)
         if not app:
@@ -375,7 +408,7 @@ class AppStore:
             chosen[int(p["container"])] = raw
         return app, chosen
 
-    def start_install(self, app: dict, ports: dict[int, int], folder: str, on_done, domain: str = "") -> None:
+    def start_install(self, app: dict, ports: dict[int, int], folder: str, on_done, domain: str = "", sso: bool = True) -> None:
         sid = app["id"]
         self.jobs[sid] = {"state": "installing", "step": "Téléchargement de l'image", "error": None}
 
@@ -385,10 +418,11 @@ class AppStore:
             made: list[str] = []  # conteneurs créés : retirés si l'installation échoue, pour qu'on puisse réessayer
             try:
                 await self._pull_all(app, job)
-                await self._create_all(app, ports, folder, domain, job, made)
+                await self._create_all(app, ports, folder, domain, job, made, sso)
                 self.jobs.pop(sid, None)
                 await on_done(sid, "ok", f"ports {', '.join(map(str, ports.values()))}, dossier {folder}"
-                                         + (f", {1 + len(sidecars)} conteneurs" if sidecars else ""))
+                                         + (f", {1 + len(sidecars)} conteneurs" if sidecars else "")
+                                         + (f", {self.sso_notes[sid]}" if sid in self.sso_notes else ""))
             except (DockerUnavailable, KeyError) as e:
                 await self._rollback(made, stack_network(sid) if sidecars else "")
                 self.jobs[sid] = {"state": "error", "step": None, "error": str(e)[:300] or "Docker a refusé"}
@@ -398,7 +432,7 @@ class AppStore:
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
-    async def _create_all(self, app: dict, ports: dict[int, int], folder: str, domain: str, job: dict, made: list[str]) -> None:
+    async def _create_all(self, app: dict, ports: dict[int, int], folder: str, domain: str, job: dict, made: list[str], sso: bool = True) -> None:
         """Crée et démarre la pile : réseau, conteneurs d'accompagnement, puis le conteneur principal (installation et mise à jour)."""
         sid, sidecars = app["id"], app.get("sidecars", [])
         secrets = self.secrets.ensure(sid, app.get("secrets", []))
@@ -410,8 +444,10 @@ class AppStore:
             cid = await self.docker.create(f"{sid}-{sc['name']}", sidecar_body(app, sc, folder, self.data_root, secrets))
             made.append(cid)
             await self.docker.act(cid, "start")
+        job["step"] = "Connexion unique avec Authentik"
+        sso_env = await self.sso_env(app, domain) if sso else {}
         job["step"] = "Création du conteneur"
-        cid = await self.docker.create(sid, container_body(app, ports, folder, self.data_root, self.bind_ip, self.network, domain, secrets))
+        cid = await self.docker.create(sid, container_body(app, ports, folder, self.data_root, self.bind_ip, self.network, domain, secrets, sso_env))
         made.append(cid)
         job["step"] = "Démarrage"
         await self.docker.act(cid, "start")
@@ -488,7 +524,7 @@ class AppStore:
         inspected = await self.docker.inspect(inst["container"])
         return app, inst, ports, self.folder_of(inspected, self.data_root, sid)
 
-    def start_update(self, app: dict, inst: dict, ports: dict[int, int], folder: str, on_done, domain: str = "") -> None:
+    def start_update(self, app: dict, inst: dict, ports: dict[int, int], folder: str, on_done, domain: str = "", sso: bool = True) -> None:
         """Mise à jour : télécharge la nouvelle image, retire les conteneurs (les données restent dans leur dossier), les recrée à l'identique."""
         sid = app["id"]
         self.jobs[sid] = {"state": "updating", "step": "Téléchargement de l'image", "error": None}
@@ -503,10 +539,10 @@ class AppStore:
                     if c["state"] == "running":
                         await self.docker.act(c["container"], "stop")
                     await self.docker.remove(c["container"])
-                await self._create_all(app, ports, folder, domain, job, made)
+                await self._create_all(app, ports, folder, domain, job, made, sso)
                 self.jobs.pop(sid, None)
                 self.available.discard(sid)
-                await on_done(sid, "ok", f"dossier {folder}")
+                await on_done(sid, "ok", f"dossier {folder}" + (f", {self.sso_notes[sid]}" if sid in self.sso_notes else ""))
             except (DockerUnavailable, KeyError) as e:
                 await self._rollback(made, "")
                 self.jobs[sid] = {"state": "error", "step": None, "error": (str(e)[:300] or "Docker a refusé") + " : les données sont intactes, réinstalle l'app avec le même dossier."}
@@ -557,6 +593,7 @@ from pydantic import BaseModel  # noqa: E402
 class InstallBody(BaseModel):
     ports: dict[str, int] = {}
     folder: str = ""
+    sso: bool = True  # raccorder l'app à Authentik s'il est installé (aucun réglage à la main)
     traefik: bool = False  # donner aussi une adresse à l'app derrière Traefik (domaine choisi dans Traefik)
 
 
@@ -662,7 +699,7 @@ def make_router(store: AppStore, audit, actor_of, read_only: bool, refresh, rout
             await audit.record(who, "app-install", app_id, outcome, detail)
             await refresh()
 
-        store.start_install(app, ports, body.folder or sid, done, routes.domain if routes else "")
+        store.start_install(app, ports, body.folder or sid, done, routes.domain if routes else "", body.sso)
         return {"started": True}
 
     @r.post("/check-updates", status_code=202)
@@ -699,6 +736,34 @@ def make_router(store: AppStore, audit, actor_of, read_only: bool, refresh, rout
             await refresh()
 
         store.start_update(app, inst, ports, folder, done, routes.domain if routes else "")
+        return {"started": True}
+
+    @r.post("/{sid}/sso", status_code=202)
+    async def connect_sso(sid: str, request: Request, body: ConfirmBody | None = None):
+        """Raccorde une app déjà installée à Authentik : recréée à l'identique (mêmes ports et données) avec ses variables de connexion unique."""
+        who = actor_of(request)
+        if read_only:
+            await audit.record(who, "app-sso", sid, "refused", "mode lecture seule")
+            raise HTTPException(403, "Mode lecture seule")
+        if not (body and body.confirm):
+            raise HTTPException(409, "confirmation_required")
+        try:
+            app, inst, ports, folder = await store.check_update(sid)
+            if not app.get("sso") or sid == "authentik":
+                raise StoreError(400, "Cette app ne sait pas se connecter à Authentik")
+            if not await store.authentik():
+                raise StoreError(409, "Authentik n'est pas installé (ou son jeton d'API est introuvable)")
+        except StoreError as e:
+            await audit.record(who, "app-sso", sid, "refused", e.detail[:200])
+            raise HTTPException(e.status, e.detail)
+        except DockerUnavailable:
+            raise HTTPException(503, "Docker est injoignable")
+
+        async def done(app_id, outcome, detail):
+            await audit.record(who, "app-sso", app_id, outcome, detail)
+            await refresh()
+
+        store.start_update(app, inst, ports, folder, done, routes.domain if routes else "", True)
         return {"started": True}
 
     @r.post("/{sid}/uninstall")
