@@ -1,6 +1,12 @@
 // Logique pure du gestionnaire de fenêtres (testable sans navigateur).
 
-export const MENU_H = 26 // barre de menus en haut
+export let MENU_H = 26 // barre de menus en haut (plus haute dans l'app installée sur PC : voir --menu-h dans app.css)
+const wco = globalThis.navigator?.windowControlsOverlay
+const fit = (visible, rect) => { MENU_H = visible ? Math.max(26, Math.round(rect.height)) : 26 }
+if (wco) {
+  fit(wco.visible, wco.getTitlebarAreaRect())
+  wco.addEventListener('geometrychange', (e) => fit(e.visible, e.titlebarAreaRect))
+}
 export const DOCK_H = 84 // espace laissé au Dock en bas
 export const TITLE_H = 38
 export const MIN_W = 340

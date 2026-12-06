@@ -42,7 +42,7 @@
 </aside>
 
 <style>
-  .widgets { position: fixed; z-index: 0; top: 40px; right: 14px; width: 178px; display: flex; flex-direction: column; gap: 10px; }
+  .widgets { position: fixed; z-index: 0; top: calc(var(--menu-h) + 14px); right: 14px; width: 178px; display: flex; flex-direction: column; gap: 10px; }
   .w { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px 14px; border: 0; text-align: left; overflow: hidden;
        color: var(--text); background: var(--glass-solid); border-radius: var(--radius-panel); box-shadow: var(--glass-rim), var(--glass-lift); }
   @supports (backdrop-filter: blur(1px)) { .w { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }

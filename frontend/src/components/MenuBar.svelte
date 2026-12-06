@@ -229,11 +229,18 @@
 
 <style>
   /* Tahoe : barre de menus sans fond, posée sur le fond d'écran ; texte clair avec une ombre légère pour rester lisible. */
-  .bar { position: fixed; z-index: 900; top: 0; left: 0; right: 0; height: 26px; display: flex; align-items: center; gap: 0; padding: 0 10px;
+  .bar { position: fixed; z-index: 900; top: 0; left: 0; right: 0; height: var(--menu-h); display: flex; align-items: center; gap: 0; padding: 0 10px;
          background: rgba(28, 44, 78, .55); color: #fff; font-size: 13px; user-select: none;
          box-shadow: inset 0 -.5px 0 rgba(255,255,255,.18); text-shadow: 0 .5px 2px rgba(0,0,0,.3); }
   /* Barre de menus en verre dépoli comme celle de macOS : le fond d'écran transparaît, flouté (fond opaque de secours sinon). */
   @supports (backdrop-filter: blur(1px)) { .bar { background: rgba(255,255,255,.14); backdrop-filter: blur(30px) saturate(1.8); } }
+  /* App installée sur PC : la barre sert de barre de titre (on y tire la fenêtre) et s'arrête avant les boutons de Windows. */
+  @media (display-mode: window-controls-overlay) {
+    .bar { padding-left: calc(env(titlebar-area-x, 0px) + 10px);
+           padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
+           app-region: drag; -webkit-app-region: drag; }
+    .bar :is(button, a, input, .menu) { app-region: no-drag; -webkit-app-region: no-drag; }
+  }
   .m { position: relative; }
   .t { height: 22px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent;
        white-space: nowrap; cursor: var(--cur-arrow); transition: background .12s; }
@@ -256,7 +263,7 @@
   .bat.bad { color: #ffb3a8; } .bat.warn { color: #ffd28a; }
 
   .catch { position: fixed; inset: 0; z-index: 890; }
-  .menu { position: absolute; z-index: 910; top: 26px; left: 0; min-width: 240px; padding: 6px; display: flex; flex-direction: column;
+  .menu { position: absolute; z-index: 910; top: calc(var(--menu-h) / 2 + 13px); left: 0; min-width: 240px; padding: 6px; display: flex; flex-direction: column;
           background: var(--glass-solid); color: var(--text); text-shadow: none; border-radius: var(--radius-pop);
           box-shadow: var(--glass-rim), var(--glass-lift); }
   @supports (backdrop-filter: blur(1px)) { .menu { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
@@ -273,7 +280,7 @@
   .info b { color: var(--text); font-size: 13px; }
   hr { border: 0; border-top: .5px solid rgba(0,0,0,.12); margin: 5px 10px; }
 
-  .center { position: fixed; z-index: 895; top: 32px; right: 8px; bottom: 8px; width: 344px; display: flex; flex-direction: column; gap: 10px;
+  .center { position: fixed; z-index: 895; top: calc(var(--menu-h) + 6px); right: 8px; bottom: 8px; width: 344px; display: flex; flex-direction: column; gap: 10px;
             overflow: hidden auto; padding: 2px; color: var(--text); text-shadow: none; }
   .widget { flex: none; padding: 14px 16px; background: var(--glass-solid); border-radius: var(--radius-panel); box-shadow: var(--glass-rim), var(--glass-lift); }
   @supports (backdrop-filter: blur(1px)) { .widget { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }

@@ -106,7 +106,7 @@
 <div class="win" bind:this={el} in:pop|global out:pop|global={{ duration: 150, from: 0.95, close: true }} class:active class:max={win.max} class:min={hidden} class:anim={win.anim} class:away={win.desk !== wm.desk && !wm.mobile}
      style:--rel={wm.mobile ? 0 : win.desk - wm.desk} role="dialog" aria-label={label} tabindex="-1"
      style:left="{win.x}px" style:top="{win.y}px" style:width="{win.w}px" style:height="{win.h}px" style:z-index={win.z}
-     style:--th="{TITLE_H}px" style:--mh="{MENU_H}px" style:--dh="{DOCK_H}px"
+     style:--th="{TITLE_H}px" style:--mh="var(--menu-h)" style:--dh="{DOCK_H}px"
      onpointerdown={() => !active && wm.focus(win.id)} onkeydown={keys}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <header class="title" class:over={app.unified} onpointerdown={(e) => start(e, 'move')} onpointermove={move} onpointerup={end}

@@ -2,6 +2,9 @@
    Le verre est réservé aux couches de navigation qui flottent au-dessus du contenu (barre de menus, Dock, menus, barres latérales,
    barres d'outils, panneaux, dialogues, notifications) ; le contenu lui-même reste opaque pour rester lisible.
    Chaque surface en verre a un fond de secours opaque (navigateur sans backdrop-filter) et un contour. */
+/* Hauteur de la barre de menus ; app installée sur PC (Window Controls Overlay) : elle remplace la barre de titre de Windows. */
+:root { --menu-h: 26px; }
+@media (display-mode: window-controls-overlay) { :root { --menu-h: max(26px, env(titlebar-area-height, 26px)); } }
 :root {
   /* Mouvement façon macOS : départs vifs qui ralentissent (ease-out), ressort léger pour ce qui « arrive » (dialogues, Launchpad). */
   --ease-out: cubic-bezier(.22, 1, .36, 1);
