@@ -381,6 +381,56 @@ WantedBy=multi-user.target
 UNIT
       systemctl daemon-reload && systemctl enable --now atoll-battery.path >/dev/null 2>&1 && systemctl enable atoll-battery.service >/dev/null 2>&1         || warn "Le service atoll-battery n'a pas démarré : la limite de charge de la batterie restera indisponible."
     fi
+    # Copie chiffrée hors site (restic) : les identifiants du dépôt restent sur le serveur (« sudo atoll offsite » écrit /etc/atoll/offsite.json, root).
+    # Atoll dépose seulement « run » dans /run/atoll/offsite ; un minuteur lance la copie chaque nuit. Sans configuration, ces services ne font rien.
+    if [ -f "$DIR/atoll-offsite.py" ] && command -v python3 >/dev/null; then
+      cat > /etc/systemd/system/atoll-offsite.path <<'UNIT'
+[Unit]
+Description=Demande de copie hors site venant d'Atoll
+
+[Path]
+PathExists=/run/atoll/offsite
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      cat > /etc/systemd/system/atoll-offsite.service <<UNIT
+[Unit]
+Description=Copie hors site à la demande d'Atoll (état au démarrage)
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=$(command -v python3) $DIR/atoll-offsite.py
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      cat > /etc/systemd/system/atoll-offsite-run.service <<UNIT
+[Unit]
+Description=Copie hors site de la nuit
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=$(command -v python3) $DIR/atoll-offsite.py run
+UNIT
+      cat > /etc/systemd/system/atoll-offsite-run.timer <<'UNIT'
+[Unit]
+Description=Copie hors site chaque nuit
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-offsite.path atoll-offsite-run.timer >/dev/null 2>&1 && systemctl enable atoll-offsite.service >/dev/null 2>&1         || warn "Les services de copie hors site n'ont pas démarré : « sudo atoll offsite » ne fonctionnera pas."
+    fi
     # Conversations Claude Code depuis l'app : Atoll ne lance rien lui-même. Ce service (sous TON utilisateur, jamais root) écoute sur
     # /run/atoll/claude.sock (visible d'Atoll en /ctl, lisible par toi seul) et ne comprend que quelques ordres JSON fixes : lancer ou
     # reprendre « claude -p » dans un dossier existant (permissions toujours demandées), lui envoyer un message, l'interrompre.

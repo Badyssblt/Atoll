@@ -5,6 +5,8 @@
   import FolderPicker from '../components/FolderPicker.svelte'
   import { store } from '../lib/store.svelte.js'
   import { session } from '../lib/auth.svelte.js'
+  import { offsite } from '../lib/offsite.svelte.js'
+  import { offsiteView } from '../lib/offsite.js'
   import { postJson } from '../lib/files.js'
   import { formatSize } from '../lib/format.js'
   import { describeSchedule, statusOf, whenText, durationText, jobBody, formFromJob, validateForm, WEEKDAYS } from '../lib/backups.js'
@@ -121,6 +123,14 @@
   }
   const addSource = (p) => { if (!form.sources.includes(p)) form.sources = [...form.sources, p]; picking = null }
   const label = (p) => '/' + p
+
+  const off = $derived(offsiteView(offsite.data))
+  let offBusy = $state(false)
+  $effect(() => { session.role; offsite.load() })
+  async function offRun() {
+    offBusy = true
+    try { await offsite.run() } catch (e) { store.toast(e.message, 'err') } finally { offBusy = false }
+  }
 </script>
 
 <div class="bk">
@@ -136,6 +146,17 @@
       </button>
     {/each}
     {#if loaded && !jobs.length && !error}<p class="hint">Aucune sauvegarde. {canEdit ? 'Crée-en une avec « + ».' : ''}</p>{/if}
+    {#if offsite.data}
+      <div class="off">
+        <h4>Hors site</h4>
+        {#if off}
+          <p><span class="state {off.tone}">{off.value}</span> <small>{off.sub}</small></p>
+          {#if offsite.data.read_only !== true && canEdit}<button class="btn" disabled={offBusy || offsite.data.state.running} onclick={offRun}>Copier maintenant</button>{/if}
+        {:else}
+          <p><small>Non configurée : <code>sudo atoll offsite</code> sur le serveur.</small></p>
+        {/if}
+      </div>
+    {/if}
   </aside>
 
   <section class="main">
@@ -266,6 +287,8 @@
   .ra { white-space: nowrap; text-align: right; } .ra .btn { height: 24px; margin-left: 4px; }
   .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; background: var(--soft); }
   .pill.ok { background: var(--tone-ok-bg); color: var(--tone-ok-fg); } .pill.bad { background: var(--tone-bad-bg); color: var(--tone-bad-fg); } .pill.warn { background: var(--tone-warn-bg); color: var(--tone-warn-fg); }
+  .off { margin-top: 14px; padding: 8px 6px 0; border-top: .5px solid var(--line); } .off h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .off p { margin: 0 0 6px; } .off small { color: var(--muted); font-size: 11.5px; }
   .hint { color: var(--muted); font-size: 12px; padding: 6px; } .banner { background: var(--tone-bad-bg); color: var(--tone-bad-fg); padding: 8px 12px; border-radius: 8px; margin-bottom: 10px; }
   .empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); gap: 6px; }
   .sheet { position: absolute; inset: 0; background: rgba(0,0,0,.2); display: flex; align-items: center; justify-content: center; z-index: 5; }

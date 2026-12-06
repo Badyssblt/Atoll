@@ -44,6 +44,7 @@ from .usage import make_router as usage_router
 from .storage import make_router as storage_router
 from .battery import make_router as battery_router
 from .expose import make_router as expose_router
+from .offsite import make_router as offsite_router, problem as offsite_problem, read_state as offsite_state
 from .oidc import make_router as oidc_router
 from .sso import Authentik
 
@@ -183,7 +184,8 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     backups = Backups(settings.db_path, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})}, audit)
     app.state.backups = backups
     events = Events(settings.db_path)
-    alerts = Alerts(settings.ntfy_url, settings.disk_alert_percent, monitor, collector, backups, temp_celsius=settings.temp_alert_celsius, events=events)
+    alerts = Alerts(settings.ntfy_url, settings.disk_alert_percent, monitor, collector, backups, temp_celsius=settings.temp_alert_celsius, events=events,
+                    offsite=lambda: offsite_problem(offsite_state(settings.ctl_dir)) if settings.ctl_dir else None)
     app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of, trash=trash))
     app.include_router(trash_router(trash, scope, audit, settings.read_only))
     app.include_router(usage_router(scope))
@@ -245,6 +247,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
         access = await apps.authentik()
         return await Authentik(*access).provision("atoll", "Atoll", "/api/auth/oidc/callback", settings.store_bind_ip, routes.domain, extra_host=extra_host) if access else {}
     app.include_router(oidc_router(auth, audit, provision_atoll, lambda request: admin_scope(request)[1], settings.read_only))
+    app.include_router(offsite_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit, settings.read_only))
     app.include_router(battery_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit,
                                       lambda: monitor.power.read(), settings.read_only))
     app.include_router(hostsvc_router(hostsvc, audit, actor_of, settings.read_only, guard=lambda request: admin_scope(request)[1]))

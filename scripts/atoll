@@ -67,6 +67,7 @@ Utilisation : atoll <commande>
   logs [service]             journaux en direct (service : atoll ou docker-socket-proxy)
   start | stop | restart     démarre, arrête, redémarre Atoll
   update [--version X.Y.Z]   télécharge la dernière image (ou la version indiquée) et relance Atoll
+  offsite                    configure la copie chiffrée hors site (restic) : dépôt, mot de passe, dossiers
   reconfigure [options]      change un réglage de l'hôte puis relance :
       --disk-write | --no-disk-write   monter le disque en lecture-écriture (Atoll garde son interrupteur dans Réglages)
       --share DIR                      dossier partagé
@@ -82,6 +83,10 @@ case "$cmd" in
     echo; echo "Adresse : $(public_url)"
     if curl -fsS -m 5 "$(base_url)/api/health" >/dev/null 2>&1; then echo "Santé   : répond"; else echo "Santé   : ne répond pas (voir : atoll logs)"; fi ;;
   url) public_url ;;
+  offsite)
+    [ -f "$DIR/atoll-offsite.py" ] || die "Service de copie hors site absent : lance « atoll update »"
+    sudo_if_needed offsite "$@"
+    exec python3 "$DIR/atoll-offsite.py" setup ;;
   code)
     me="$(curl -fsS -m 5 "$(base_url)/api/auth/me" 2>/dev/null || true)"
     case "$me" in

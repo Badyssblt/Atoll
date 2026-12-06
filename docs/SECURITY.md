@@ -132,3 +132,10 @@ Administrateur, refusé en lecture seule, audit `perf-mode`. Atoll dépose un se
 - Seuls les comptes du groupe Authentik choisi deviennent administrateurs ; tout autre compte est refusé et inscrit au journal. Sessions « sso:<nom> » : le préfixe est interdit pour les comptes locaux.
 - Le secret du client est gardé en clair en base (comme le secret de la double authentification : il faut pouvoir l'envoyer à Authentik). L'adresse de retour est limitée à l'adresse d'Atoll utilisée au moment de l'activation.
 - Si Authentik tombe, la connexion locale (mot de passe) reste disponible : ne supprime pas le compte administrateur local.
+
+## Copie hors site (restic)
+
+- Mot de passe du dépôt et clés du fournisseur : uniquement dans `/etc/atoll/offsite.json` (root, 0600), écrit par `sudo atoll offsite`. Atoll ne les lit pas et l'interface ne les demande pas.
+- Atoll ne peut déposer que le mot « run » dans `/run/atoll/offsite` (administrateur, mode lecture seule refusé, audit). Dossiers et dépôt ne viennent jamais d'une requête.
+- L'état publié (`/run/atoll/offsite.json`, lisible par tous) ne contient ni mot de passe ni identifiants d'URL.
+- Sans le mot de passe du dépôt, les copies sont illisibles : le garder ailleurs que sur ce serveur.

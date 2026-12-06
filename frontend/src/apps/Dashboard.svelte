@@ -9,6 +9,8 @@
   import { attention } from '../lib/dashboard.js'
   import { LIMITS, kindLabel, minutesText, powerText, powerTone } from '../lib/power.js'
   import { session } from '../lib/auth.svelte.js'
+  import { offsite } from '../lib/offsite.svelte.js'
+  import { offsiteView } from '../lib/offsite.js'
   import { statusOf, whenText } from '../lib/backups.js'
   import { formatBytes, formatPercent, formatDuration, formatTemp, diskTone } from '../lib/format.js'
 
@@ -29,6 +31,8 @@
     } catch (e) { limitMsg = e.message === 'Failed to fetch' ? 'Le serveur Atoll ne répond pas.' : e.message }
     limitBusy = false
   }
+  const off = $derived(offsiteView(offsite.data))
+  $effect(() => { session.role; offsite.load() })
   let backups = $state(null) // null : pas encore lu ou réservé à l'administrateur
 
   useMenus(() => [
@@ -160,6 +164,9 @@
             <span class="muted num">{b.last ? whenText(b.last.started) : ''}</span>
           </div>
         {/each}
+      {/if}
+      {#if off}
+        <div class="row"><span>Hors site</span><span class="state {off.tone}">{off.value}</span><span class="muted num">{off.tone === 'ok' ? '' : off.sub}</span></div>
       {/if}
     </section>
 

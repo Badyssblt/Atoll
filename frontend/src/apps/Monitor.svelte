@@ -5,6 +5,9 @@
   import { session } from '../lib/auth.svelte.js'
   import { powerText } from '../lib/power.js'
   import { groupTemps } from '../lib/temps.js'
+  import { offsite } from '../lib/offsite.svelte.js'
+  import { offsiteView } from '../lib/offsite.js'
+  import { onMount } from 'svelte'
   import { sparkPath, formatBytes, formatPercent, formatDuration, formatTemp, formatRate, tempTone, diskTone } from '../lib/format.js'
 
   const d = $derived(system.data)
@@ -36,6 +39,8 @@
     bolt: G('<path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/>'),
     up: G('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.3 1.4"/>'),
   }
+  const off = $derived(offsiteView(offsite.data))
+  onMount(() => { offsite.load(); const t = setInterval(() => offsite.load(), 60000); return () => clearInterval(t) })
   const worst = $derived(Math.max(0, ...(d?.disks ?? []).filter((k) => !k.error).map((k) => k.percent)))
   const tiles = $derived([
     { id: 'cpu', label: 'Processeur', color: '#2f7de1', icon: ICON.cpu, key: 'cpu', value: formatPercent(last('cpu')), sub: `${d?.cpu?.cores ?? '?'} cœurs · charge ${fr(load[0])}` },
@@ -45,6 +50,7 @@
     { id: 'disk', label: 'Disques', color: '#16a085', icon: ICON.disk, value: d?.disks?.length ? formatPercent(worst) : '—', sub: `${d?.disks?.length ?? 0} volume(s) · le plus plein`, bar: worst },
     ...(d?.power?.length ? [{ id: null, label: d.power[0].kind === 'ups' ? 'Onduleur' : 'Batterie', color: d.power[0].on_battery ? '#c0392b' : '#f1c40f', icon: ICON.bolt,
       value: d.power[0].percent != null ? `${d.power[0].percent} %` : '—', sub: powerText(d.power[0]) }] : []),
+    ...(off ? [{ id: null, label: 'Copie hors site', color: { ok: '#27ae60', warn: '#e67e22', bad: '#c0392b' }[off.tone], icon: ICON.up, value: off.value, sub: off.sub }] : []),
     { id: null, label: 'Allumé depuis', color: '#6f7885', icon: ICON.up, value: formatDuration(d?.uptime), sub: span ? `Historique : ${span} min` : 'Historique en cours' },
   ])
   const area = (key) => { const l = sparkPath(col(key), 100, 40); return l ? { l, a: `${l}L100 40L0 40Z` } : null }
