@@ -13,6 +13,7 @@
   import { system } from '../lib/system.svelte.js'
   import { formatBytes, formatPercent, formatDuration } from '../lib/format.js'
   import { timezones, hookSnippet, MIN_PASSWORD, SETTINGS_PANES } from '../lib/settings.js'
+  import * as push from '../lib/push.js'
   const loadSecurity = () => import('../components/SecurityPanel.svelte')
   const loadUpdates = () => import('../components/SystemUpdates.svelte')   // à la demande : garde le JS au démarrage sous 300 Ko
 
@@ -107,6 +108,23 @@
     if (!f) return
     try { await prefs.importImage(f); store.toast('Fond d’écran modifié') } catch (err) { store.toast(err.message, 'err') }
   }
+  // Notifications push de cet appareil
+  const pushBlock = push.blocker()
+  let pushState = $state(null)   // { subscribed, devices }
+  let pushBusy = $state(false)
+  const pushLoad = () => push.status().then((s) => (pushState = s)).catch(() => {})
+  $effect(() => { if (pane === 'notifications' && !pushBlock && allowed) pushLoad() })
+  async function pushToggle() {
+    pushBusy = true
+    try { await (pushState?.subscribed ? push.disable() : push.enable()); await pushLoad() }
+    catch (e) { store.toast(e.message, 'err') }
+    pushBusy = false
+  }
+  async function pushTest() {
+    const r = await push.test().catch(() => ({ sent: 0 }))
+    store.toast(r.sent ? 'Notification envoyée' : 'Aucun appareil n’a reçu la notification', r.sent ? 'ok' : 'err')
+  }
+
   const yes = (b) => (b ? 'Actif' : 'Désactivé')
   const ver = $derived(update.info ?? sys)
   const disks = $derived((system.data?.disks ?? []).filter((k) => !k.error))
@@ -285,6 +303,19 @@
           <h2>Système</h2>
           <div class="grp pad embed">{#await loadUpdates() then m}<m.default onreboot={sys.power ? () => askPower('reboot') : null} />{/await}</div>
         {/if}
+
+      {:else if pane === 'notifications'}
+        <div class="grp">
+          {#if pushBlock}
+            <div class="r">{@render row('Cet appareil', pushBlock)}</div>
+          {:else}
+            <div class="r">{@render row('Cet appareil', 'Alertes du serveur et demandes de permission de Claude')}
+              <button class="btn" class:primary={!pushState?.subscribed} disabled={pushBusy || !pushState}
+                      onclick={pushToggle}>{pushState?.subscribed ? 'Désactiver' : 'Activer'}</button></div>
+          {/if}
+          <div class="r">{@render row('Appareils abonnés')}<span class="v">{pushState?.devices ?? '—'}</span>
+            {#if pushState?.devices}<button class="btn" onclick={pushTest}>Tester</button>{/if}</div>
+        </div>
 
       {:else if pane === 'claude'}
         <div class="grp">

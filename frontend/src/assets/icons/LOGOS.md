@@ -11,4 +11,6 @@
 
 - `logo-immich`, `logo-paperless-ngx`, `logo-grafana`, `logo-gitea`, `logo-n8n`, `logo-bazarr`, `logo-wikijs`, `logo-mosquitto` : logos officiels récupérés le 2026-12-06 depuis dashboard-icons (jsDelivr, `svg/<nom>.svg`), relus (aucun script, aucune image externe).
 
+- Logo d'Atoll (A à barre en vague), dessiné pour ce projet le 2026-12-06 : `frontend/public/favicon.svg` (transparent, bleu `#0E5E7A`, turquoise `#2BB3A8` en thème sombre), `icon.svg` (tuile, source des PNG) et le glyphe de la barre de menus (`MenuBar.svelte`). Les PNG (`icon-192`, `icon-512`, `apple-touch-icon` 180 px, tuile pleine car iOS arrondit lui-même) se régénèrent avec Edge sans interface : `msedge --headless --window-size=512,512 --force-device-scale-factor=<taille/512> --screenshot=<png> <svg>` (Edge impose une fenêtre d'au moins ~500 px).
+
 Pour changer un logo : déposer `logo-<id>.svg` (l'identifiant est celui de `catalog.json`).

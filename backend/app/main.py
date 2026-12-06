@@ -17,6 +17,7 @@ from .collector import Collector
 from .config import Settings
 from .alerts import Alerts
 from .events import Events, make_router as events_router
+from .push import Push, make_router as push_router
 from .system import UpdateWatch, make_router as system_router
 from .terminal import Tmux, make_router as terminal_router
 from .auth import COOKIE, Auth, make_router as auth_router
@@ -129,6 +130,7 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
         await monitor.stop()
         audit.close()
         events.close()
+        push.close()
         auth.close()
         trash.close()
         shares.close()
@@ -185,8 +187,11 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     backups = Backups(settings.db_path, {"share": guest_files, **({"host": admin_files} if admin_files.host else {})}, audit)
     app.state.backups = backups
     events = Events(settings.db_path)
+    push = Push(settings.db_path)
+    app.state.push = push
     alerts = Alerts(settings.ntfy_url, settings.disk_alert_percent, monitor, collector, backups, temp_celsius=settings.temp_alert_celsius, events=events,
-                    offsite=lambda: offsite_problem(offsite_state(settings.ctl_dir)) if settings.ctl_dir else None)
+                    offsite=lambda: offsite_problem(offsite_state(settings.ctl_dir)) if settings.ctl_dir else None,
+                    push=lambda title, text: push.notify(title, text, app="journaux", tag="alerte"))
     app.include_router(files_router(guest_files, admin_files, auth, audit, actor_of, trash=trash))
     app.include_router(trash_router(trash, scope, audit, settings.read_only))
     app.include_router(usage_router(scope))
@@ -214,11 +219,13 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
     app.include_router(perf_router(templog, str(Path(settings.host_sys) / "devices/system/cpu"), settings.ctl_dir,
                                    lambda request: admin_scope(request)[1], audit, settings.read_only))
     app.include_router(events_router(events, lambda request: admin_scope(request)[1]))
+    app.include_router(push_router(push, lambda request: admin_scope(request)[1], audit, actor_of))
     app.include_router(apt_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit, settings.read_only))
     app.include_router(storage_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit, settings.read_only))
     app.include_router(terminal_router(tmux, audit, actor_of, settings.read_only), dependencies=admin_only)
     claude = claude or ClaudeSessions(settings.claude_home)
     broker = broker or PermissionBroker()
+    broker.notify = push.permission
     frames = str(Path(settings.db_path).parent / "frames.json") if settings.frame_offset and settings.db_path != ":memory:" else None
     apps = AppStore(docker, load_catalog(settings.store_catalog), settings.store_data_root, settings.store_bind_ip,
                     settings.frame_offset, frames, settings.store_network, Secrets(settings.db_path), CustomApps(settings.db_path))

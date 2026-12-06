@@ -9,11 +9,12 @@ import httpx
 DRIVE_TEMP, DRIVE_WEAR = 65, 90  # °C et % d'usure NVMe ; shortcut: constantes, à passer en réglage si besoin
 
 class Alerts:
-    def __init__(self, url: str, disk_percent: float, monitor, collector, backups, send=None, temp_celsius: float = 85.0, events=None, offsite=None):
+    def __init__(self, url: str, disk_percent: float, monitor, collector, backups, send=None, temp_celsius: float = 85.0, events=None, offsite=None, push=None):
         self.url, self.disk_percent, self.temp_celsius = url, disk_percent, temp_celsius
         self.monitor, self.collector, self.backups = monitor, collector, backups
         self.send = send or (self._post if url else self._none)
         self.events = events
+        self.push = push  # async (titre, texte) : Web Push vers la PWA
         self.offsite = offsite  # () -> texte du problème de la copie hors site, ou None
         self.active: set[str] = set()
         self.since = time.time()
@@ -70,4 +71,6 @@ class Alerts:
         for m in new:
             if self.events:
                 self.events.add("alerte", m)
+        if new and self.push:
+            await self.push("Alerte Atoll", "\n".join(new))
         self.active, self.since = set(now), started

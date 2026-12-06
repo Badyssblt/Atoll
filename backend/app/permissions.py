@@ -24,6 +24,8 @@ class PermissionBroker:
         self._futures: dict[str, asyncio.Future] = {}
         self.recent: list[dict] = []
         self._subs: set[asyncio.Queue] = set()
+        self.notify = None  # async (demande) : Web Push vers la PWA
+        self._tasks: set[asyncio.Task] = set()
 
     def view(self) -> dict:
         return {"pending": [self.public(r) for r in self.pending.values()], "recent": self.recent}
@@ -57,6 +59,10 @@ class PermissionBroker:
         fut = asyncio.get_running_loop().create_future()
         self._futures[rid] = fut
         self._publish()
+        if self.notify:  # en tâche de fond : le hook n'attend pas les services de push
+            task = asyncio.create_task(self.notify(self.public(self.pending[rid])))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
         try:
             return await asyncio.wait_for(fut, timeout)
         except asyncio.TimeoutError:

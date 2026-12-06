@@ -134,3 +134,7 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 ## Partages réseau : points non vérifiés
 
 - Variables de l'image `ghcr.io/servercontainers/samba:smbd-only-latest` (`ACCOUNT_*`, `UID_*`, `SAMBA_VOLUME_CONFIG_*`), propriétaire des fichiers créés (`force user`), `veto files`, connexion réelle depuis Windows, macOS et téléphone, port 445 déjà pris par un Samba de l'hôte.
+
+## Notifications push (PWA) : points non vérifiés
+
+- Testé seulement avec un faux envoi (`test_push.py`) et le chiffrement local de `pywebpush`. Jamais reçu sur un vrai appareil. À vérifier : abonnement depuis l'iPhone (PWA ajoutée à l'écran d'accueil) et Android, acceptation du `sub` VAPID `https://github.com` par Apple, accès sortant du conteneur vers les services de push, cookie de session (`SameSite=Strict`) envoyé par le service worker pour les boutons Autoriser / Refuser, ouverture de la bonne app au clic (fenêtre déjà ouverte ou non).
