@@ -17,7 +17,7 @@
   const top = $derived(wm.focused)
   const appName = $derived(top ? APPS[top.app].title : 'Bureau')
   const temp = $derived(system.data?.history?.at(-1)?.temp ?? null)
-  const bat = $derived(system.data?.power?.find((u) => u.percent != null))
+  const bat = $derived((Array.isArray(system.data?.power) ? system.data.power : []).find((u) => u.percent != null))
   const menus = $derived(top ? (appMenus[top.id] ?? []) : [])
   const asks = $derived(permissions.pending.length)
   let now = $state(new Date())
@@ -181,7 +181,7 @@
         <rect x="2" y="2" width={Math.max(1, bat.percent * 0.15)} height="8" rx="1.5" fill="currentColor"/>
         <path d="M20 4v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".6"/>
       </svg>
-      {#if bat.state === 'charge'}<svg width="9" height="12" viewBox="3 1 10 14" fill="currentColor" aria-hidden="true"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>{/if}{bat.percent} %
+      {#if !bat.on_battery}<svg class="plug" width="10" height="13" viewBox="3 1 10 14" fill="currentColor" aria-hidden="true"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>{/if}{bat.percent} %
     </button>
   {/if}
   <button class="t" onclick={() => { open = null; shell.spotlight = !shell.spotlight }} aria-label="Rechercher (Ctrl+Espace)" title="Rechercher (Ctrl+Espace)">
@@ -252,6 +252,7 @@
   .pip.full { background: rgba(255,255,255,.35); }
   .pip.on { background: #fff; box-shadow: none; }
   .clock, .bat { font-variant-numeric: tabular-nums; }
+  .plug { margin-right: -1px; }
   .bat.bad { color: #ffb3a8; } .bat.warn { color: #ffd28a; }
 
   .catch { position: fixed; inset: 0; z-index: 890; }

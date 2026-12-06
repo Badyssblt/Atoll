@@ -104,13 +104,44 @@ def read_temperatures(sys_root: Path) -> list[dict]:
             if raw is None or not raw.lstrip("-").isdigit():
                 continue
             label = _read(f.with_name(f.name.replace("_input", "_label"))) or chip
-            temps.append({"chip": chip, "label": label, "value": round(int(raw) / 1000, 1)})
+            temps.append({"chip": chip, "hw": hw.name, "label": label, "value": round(int(raw) / 1000, 1)})
     if not temps:
         for z in sorted((sys_root / "class/thermal").glob("thermal_zone*")):
             raw = _read(z / "temp")
             if raw and raw.lstrip("-").isdigit():
                 temps.append({"chip": "thermal", "label": _read(z / "type") or z.name, "value": round(int(raw) / 1000, 1)})
     return temps
+
+
+def read_fans(sys_root: Path) -> list[dict]:
+    """Ventilateurs hwmon (`fan*_input`, en tours par minute). Un ventilateur arrêté (0 tr/min) est gardé : c'est une information."""
+    fans = []
+    for hw in sorted((sys_root / "class/hwmon").glob("hwmon*")):
+        chip = _read(hw / "name") or hw.name
+        for f in sorted(hw.glob("fan*_input")):
+            raw = _read(f)
+            if raw is not None and raw.isdigit():
+                fans.append({"chip": chip, "label": _read(f.with_name(f.name.replace("_input", "_label"))) or f.name.split("_")[0], "rpm": int(raw)})
+    return fans
+
+
+IGNORED_NICS = ("lo", "veth", "docker", "br-", "virbr", "tap", "dummy")
+
+
+def read_net(sys_root: Path) -> list[dict]:
+    """Interfaces réseau physiques et VPN vues par le noyau : état, type, vitesse du lien, octets reçus et envoyés (cumulés)."""
+    out = []
+    for d in sorted((sys_root / "class/net").glob("*")):
+        if d.name.startswith(IGNORED_NICS):
+            continue
+        rx, tx = _read(d / "statistics/rx_bytes"), _read(d / "statistics/tx_bytes")
+        if not (rx and tx and rx.isdigit() and tx.isdigit()):
+            continue
+        speed = _read(d / "speed")
+        kind = "wifi" if (d / "wireless").exists() or (d / "phy80211").exists() else "vpn" if d.name.startswith(("tailscale", "wg", "tun")) else "ethernet"
+        out.append({"name": d.name, "kind": kind, "up": _read(d / "operstate") in ("up", "unknown"),
+                    "speed": int(speed) if speed and speed.isdigit() else None, "rx": int(rx), "tx": int(tx)})
+    return out
 
 
 def pick_cpu_temp(temps: list[dict]) -> float | None:
@@ -190,6 +221,7 @@ class SystemMonitor:
         self._prev: tuple[int, int] | None = None
         self._subs: set[asyncio.Queue] = set()
         self._task: asyncio.Task | None = None
+        self._net: dict[str, tuple[int, int, float]] = {}
 
     def _read_cpu(self) -> tuple[int, int] | None:
         txt = _read(self.proc / "stat")
@@ -206,6 +238,12 @@ class SystemMonitor:
         up = _read(self.proc / "uptime")
         mem_txt = _read(self.proc / "meminfo")
         temps = read_temperatures(self.sys)
+        net = read_net(self.sys)
+        now = time.monotonic()
+        for n in net:  # débit : écart d'octets depuis le relevé précédent
+            old = self._net.get(n["name"])
+            n["rx_rate"], n["tx_rate"] = (max(0, (n["rx"] - old[0]) / (now - old[2])), max(0, (n["tx"] - old[1]) / (now - old[2]))) if old and now > old[2] else (None, None)
+            self._net[n["name"]] = (n["rx"], n["tx"], now)
         return {
             "cpu": {
                 "percent": cpu,
@@ -215,6 +253,8 @@ class SystemMonitor:
             },
             "memory": parse_meminfo(mem_txt) if mem_txt else None,
             "temperatures": temps,
+            "fans": read_fans(self.sys),
+            "net": net,
             "disks": read_disks(self.disks),
             "drives": read_drives(self.smart_dir),
             "uptime": int(float(up.split()[0])) if up else None,

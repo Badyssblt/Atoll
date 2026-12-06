@@ -44,6 +44,15 @@ export function byGroup(services) {
 
 // ---------- moniteur ----------
 
+/** Débit en octets par seconde → « 1,2 Mo/s » (ko, Mo, Go). */
+export function formatRate(bps) {
+  if (bps == null) return '—'
+  if (bps >= 1024 ** 3) return `${nf1.format(bps / 1024 ** 3)} Go/s`
+  if (bps >= 1024 ** 2) return `${nf1.format(bps / 1024 ** 2)} Mo/s`
+  if (bps >= 1024) return `${nf0.format(bps / 1024)} ko/s`
+  return `${nf0.format(bps)} o/s`
+}
+
 export function formatBytes(bytes) {
   if (bytes == null) return '—'
   const go = bytes / 1024 ** 3

@@ -30,3 +30,10 @@ describe('limite de charge', () => {
     expect(LIMITS.at(-1)).toBe(100)
   })
 })
+
+describe('débit', () => {
+  it('unités lisibles', async () => {
+    const { formatRate } = await import('./format.js')
+    expect([formatRate(null), formatRate(800), formatRate(2048), formatRate(5 * 1024 ** 2)]).toEqual(['—', '800 o/s', '2 ko/s', '5,0 Mo/s'])
+  })
+})

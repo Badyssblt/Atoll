@@ -61,7 +61,7 @@ def test_temperatures_hwmon_and_cpu_pick(tmp_path):
     make_hwmon(tmp_path, 0, "nvme", [("Composite", 41850)])
     make_hwmon(tmp_path, 1, "coretemp", [("Package id 0", 62000), ("Core 0", 60000)])
     temps = read_temperatures(tmp_path)
-    assert {"chip": "nvme", "label": "Composite", "value": 41.9} in temps
+    assert {"chip": "nvme", "hw": "hwmon0", "label": "Composite", "value": 41.9} in temps
     assert pick_cpu_temp(temps) == 62.0
 
 
@@ -180,3 +180,26 @@ def test_read_drives_nvme_sata_stale_and_broken(tmp_path):
 
 def test_read_drives_without_directory():
     assert read_drives("") == [] and read_drives("/n/existe/pas") == []
+
+
+def test_fans_and_network_interfaces(tmp_path):
+    from app.monitor import read_fans, read_net
+    h = tmp_path / "class/hwmon/hwmon3"
+    h.mkdir(parents=True)
+    (h / "name").write_text("dell_smm")
+    (h / "fan1_input").write_text("2400")
+    (h / "fan1_label").write_text("Processor Fan")
+    (h / "fan2_input").write_text("0")
+    assert read_fans(tmp_path) == [{"chip": "dell_smm", "label": "Processor Fan", "rpm": 2400}, {"chip": "dell_smm", "label": "fan2", "rpm": 0}]
+    for name, extra in (("lo", None), ("docker0", None), ("veth12", None), ("wlp2s0", "wireless"), ("enp3s0", None), ("tailscale0", None)):
+        n = tmp_path / "class/net" / name
+        (n / "statistics").mkdir(parents=True)
+        (n / "statistics/rx_bytes").write_text("1000")
+        (n / "statistics/tx_bytes").write_text("500")
+        (n / "operstate").write_text("up")
+        if extra:
+            (n / extra).mkdir()
+    (tmp_path / "class/net/enp3s0/speed").write_text("1000")
+    nics = read_net(tmp_path)
+    assert [(n["name"], n["kind"], n["speed"]) for n in nics] == [("enp3s0", "ethernet", 1000), ("tailscale0", "vpn", None), ("wlp2s0", "wifi", None)]
+    assert read_net(tmp_path / "absent") == [] and read_fans(tmp_path / "absent") == []

@@ -4,7 +4,8 @@
   import { useMenus } from '../lib/appmenu.svelte.js'
   import { session } from '../lib/auth.svelte.js'
   import { powerText } from '../lib/power.js'
-  import { sparkPath, formatBytes, formatPercent, formatDuration, formatTemp, tempTone, diskTone } from '../lib/format.js'
+  import { groupTemps } from '../lib/temps.js'
+  import { sparkPath, formatBytes, formatPercent, formatDuration, formatTemp, formatRate, tempTone, diskTone } from '../lib/format.js'
 
   const d = $derived(system.data)
   const gpu = $derived(d?.gpus?.[0])
@@ -12,9 +13,9 @@
   const col = (k) => hist.map((p) => p[k])
   const last = (k) => hist.at(-1)?.[k] ?? null
   const span = $derived(hist.length > 1 ? Math.max(1, Math.round((hist.at(-1).t - hist[0].t) / 60)) : 0)
-  const temps = $derived(
-    d ? [...d.temperatures, ...(gpu?.temperature != null ? [{ chip: 'nvidia', label: gpu.name, value: gpu.temperature }] : [])] : [],
-  )
+  const groups = $derived(groupTemps(d?.temperatures, d?.gpus))
+  const fanName = (l) => (/^fan\d+$/.test(l) ? `Ventilateur ${l.slice(3)}` : l)
+  const NIC = { wifi: 'Wi-Fi', ethernet: 'Câble', vpn: 'VPN' }
   const TONE = { ok: 'ok', warn: 'warn', hot: 'bad', off: '' }
   const admin = $derived(!session.enabled || session.admin)
 
@@ -23,6 +24,7 @@
     ...(admin ? [{ id: 'proc', label: 'Processus' }] : []),
     { id: 'cpu', label: 'Processeur' }, { id: 'mem', label: 'Mémoire' }, { id: 'gpu', label: 'GPU' },
     { id: 'disk', label: 'Disques' }, { id: 'temp', label: 'Températures' },
+    ...(d?.net?.length ? [{ id: 'net', label: 'Réseau' }] : []),
   ])
   const G = (d) => `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
   const ICON = {
@@ -165,17 +167,45 @@
             <p class="muted">Pas de relevé SMART : relance l'installation (install.sh) pour activer le service atoll-smart.</p>
           {/if}
 
+        {:else if tab === 'net'}
+          <table>
+            <thead><tr><th>Interface</th><th>Lien</th><th class="num">Reçu</th><th class="num">Envoyé</th></tr></thead>
+            <tbody>
+              {#each d.net as n (n.name)}
+                <tr>
+                  <td>{NIC[n.kind]} <span class="muted">{n.name}</span></td>
+                  <td><span class="state {n.up ? 'ok' : ''}">{n.up ? 'Connecté' : 'Débranché'}</span>{#if n.speed && n.speed > 0} <small class="muted">{n.speed >= 1000 ? `${n.speed / 1000} Gb/s` : `${n.speed} Mb/s`}</small>{/if}</td>
+                  <td class="num">{formatRate(n.rx_rate)}</td><td class="num">{formatRate(n.tx_rate)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+
         {:else if tab === 'temp'}
           <Chart values={col('temp')} color="#e67e22" label="Capteur le plus chaud" now={formatTemp(last('temp'))} fmt={formatTemp} tall xl={XL} />
-          {#if temps.length}
-            <table>
-              <thead><tr><th>Capteur</th><th>Puce</th><th class="num">Valeur</th></tr></thead>
-              <tbody>
-                {#each temps as t}
-                  <tr><td>{t.label}</td><td class="muted">{t.chip}</td><td class="num"><span class="state {TONE[tempTone(t.value)]}">{formatTemp(t.value)}</span></td></tr>
-                {/each}
-              </tbody>
-            </table>
+          {#if groups.length}
+            <ul class="temps">
+              {#each groups as g (g.id)}
+                <li>
+                  {#if g.items.length}
+                    <details>
+                      <summary><span>{g.title}</span><small class="muted">{g.items.length} capteur{g.items.length > 1 ? 's' : ''}</small><span class="state {TONE[tempTone(g.value)]}">{formatTemp(g.value)}</span></summary>
+                      <dl>
+                        {#each g.items as i}<dt>{i.label}</dt><dd><span class="state {TONE[tempTone(i.value)]}">{formatTemp(i.value)}</span></dd>{/each}
+                      </dl>
+                    </details>
+                  {:else}
+                    <div class="head"><span>{g.title}</span><small></small><span class="state {TONE[tempTone(g.value)]}">{formatTemp(g.value)}</span></div>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+            {#if d.fans?.length}
+              <h4 class="fans">Ventilateurs</h4>
+              <ul class="temps">
+                {#each d.fans as f}<li><div class="head"><span>{fanName(f.label)}</span><small></small><span class="state {f.rpm ? 'ok' : ''}">{f.rpm ? `${f.rpm} tr/min` : 'Arrêté'}</span></div></li>{/each}
+              </ul>
+            {/if}
           {:else}
             <p class="muted">Aucun capteur lisible : monte /sys en lecture seule dans le conteneur.</p>
           {/if}
@@ -185,6 +215,16 @@
 </div>
 
 <style>
+  .fans { margin: 16px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .temps { list-style: none; margin: 8px 0 0; padding: 0; }
+  .temps li { border-top: .5px solid var(--frame); }
+  .temps summary, .temps .head { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; min-height: 36px; padding: 0 4px; cursor: var(--cur-hand); font-weight: 500; }
+  .temps .head { cursor: default; }
+  .temps summary::marker { content: ''; }
+  .temps summary::before { content: '›'; position: absolute; margin-left: -12px; color: var(--muted); transition: rotate .15s; }
+  .temps details[open] > summary::before { rotate: 90deg; }
+  .temps dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 0 0 8px; padding: 0 4px 0 18px; }
+  .temps dt { color: var(--muted); } .temps dd { margin: 0; text-align: right; }
   .grow { flex: 1; } .live { display: flex; justify-content: flex-end; font-size: 11.5px; color: var(--muted); padding-right: 4px; }
   /* Barre d'outils unifiée : elle sert de ligne de titre ; on laisse la place aux boutons de la fenêtre. */
   .toolbar { padding-left: 84px; }
