@@ -19,6 +19,7 @@ import hmac
 import re
 import secrets
 import sqlite3
+import threading
 import time
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -78,9 +79,45 @@ def new_setup_code() -> str:
     return f"{c[:4]}-{c[4:8]}-{c[8:]}"
 
 
+class _Rows:
+    def __init__(self, rows, rowcount):
+        self._rows, self.rowcount = rows, rowcount
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return self._rows
+
+
+class LockedDb:
+    """Une seule connexion SQLite partagée par la boucle et les threads de FastAPI : sans verrou, deux requêtes en même temps
+    donnent « bad parameter or other API misuse » (erreur 500). Les lignes sont lues sous le verrou."""
+
+    def __init__(self, path: str):
+        self._c, self._lock = sqlite3.connect(path, check_same_thread=False), threading.RLock()
+
+    def execute(self, sql: str, args=()):
+        with self._lock:
+            cur = self._c.execute(sql, args)
+            return _Rows(cur.fetchall(), cur.rowcount)
+
+    def executescript(self, sql: str) -> None:
+        with self._lock:
+            self._c.executescript(sql)
+
+    def commit(self) -> None:
+        with self._lock:
+            self._c.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._c.close()
+
+
 class Auth:
     def __init__(self, path: str, admin_user: str = "admin", admin_password: str = "", setup_code: str = ""):
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db = LockedDb(path)
         self._db.executescript(SCHEMA)
         for col in ("created REAL", "ip TEXT", "ua TEXT"):  # bases créées avant la liste des sessions
             try:

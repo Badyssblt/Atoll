@@ -99,3 +99,21 @@ def test_api_flow():
         assert c.post("/api/auth/2fa/disable", json={"password": "pw-assez-long"}).status_code == 200
         actions = {e["action"] for e in c.get("/api/audit").json()["entries"]}
         assert {"2fa-enable", "2fa-disable"} <= actions
+
+
+def test_shared_connection_survives_concurrent_threads(tmp_path):
+    import threading
+    from app.auth import Auth
+    auth = Auth(str(tmp_path / "a.db"), "admin", "motdepasse1")
+    errors = []
+
+    def hammer():
+        try:
+            for _ in range(300):
+                auth.who("inconnu")
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+    ts = [threading.Thread(target=hammer) for _ in range(8)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert not errors

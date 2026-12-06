@@ -36,10 +36,16 @@
   useMenus(() => [
     { label: 'Sessions', items: [{ label: 'Actualiser', run: refresh }] },
   ])
-  async function refresh() {
+  async function refresh(tries = 4) {
     try {
-      info = await (await fetch('/api/claude/sessions')).json()
-    } catch { loadError = true }
+      const r = await fetch('/api/claude/sessions')
+      if (!r.ok) throw new Error()  // une erreur passagère n'est pas « application désactivée » : on garde la liste affichée
+      info = await r.json()
+      loadError = false
+    } catch {
+      if (tries > 1) setTimeout(() => refresh(tries - 1), 1000)  // erreur passagère : on réessaie tout de suite, pas au prochain relevé
+      else if (!info) loadError = true
+    }
   }
   $effect(() => {
     refresh()
