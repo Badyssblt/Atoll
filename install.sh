@@ -404,6 +404,29 @@ ExecStart=$(command -v python3) $DIR/atoll-wifi.py
 UNIT
       systemctl daemon-reload && systemctl enable --now atoll-wifi.path >/dev/null 2>&1         || warn "Le service atoll-wifi n'a pas démarré : l'interrupteur Wi-Fi restera indisponible."
     fi
+    # Réseau (ports en écoute, appareils, Wake-on-LAN, test de débit, pare-feu ufw) : Atoll dépose une ligne dans /run/atoll/net ; ce service (root)
+    # lance $DIR/atoll-net.py, qui revérifie chaque argument. speedtest-cli et ufw ne sont pas installés d'office : le panneau le dit.
+    if [ -f "$DIR/atoll-net.py" ] && command -v python3 >/dev/null; then
+      cat > /etc/systemd/system/atoll-net.path <<'UNIT'
+[Unit]
+Description=Demande réseau venant d'Atoll
+
+[Path]
+PathExists=/run/atoll/net
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+      cat > /etc/systemd/system/atoll-net.service <<UNIT
+[Unit]
+Description=Réseau : scan, réveil, débit et pare-feu à la demande d'Atoll
+
+[Service]
+Type=oneshot
+ExecStart=$(command -v python3) $DIR/atoll-net.py
+UNIT
+      systemctl daemon-reload && systemctl enable --now atoll-net.path >/dev/null 2>&1         || warn "Le service atoll-net n'a pas démarré : le panneau Réseau local restera indisponible."
+    fi
     # Copie chiffrée hors site (restic) : les identifiants du dépôt restent sur le serveur (« sudo atoll offsite » écrit /etc/atoll/offsite.json, root).
     # Atoll dépose seulement « run » dans /run/atoll/offsite ; un minuteur lance la copie chaque nuit. Sans configuration, ces services ne font rien.
     if [ -f "$DIR/atoll-offsite.py" ] && command -v python3 >/dev/null; then

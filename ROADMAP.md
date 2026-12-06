@@ -95,6 +95,10 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 - Piles d'apps / Authentik : jamais lancées pour de vrai. À vérifier : tag `ghcr.io/goauthentik/server:2026.8.3` (sources contradictoires sur la dernière version), variables `AUTHENTIK_POSTGRESQL__*` et absence de Redis (supprimé en 2025.10), que Docker résout `authentik-db` par son nom sur le réseau créé, démarrage de la base avant le serveur (le serveur réessaie tout seul), que `atoll update` applique `NETWORKS: 1`, mémoire (~1 Go). Pas encore : brancher Authentik devant les apps (Traefik forward-auth), Immich et Paperless-ngx sur le même mécanisme.
 - RustDesk : image `rustdesk-server-s6` (hbbs + hbbr dans un conteneur). Ports 21115-21119 imposés, 21116 aussi en UDP.
 
+## Réseau local et HTTPS : points non vérifiés
+- `atoll-net` jamais lancé sur le vrai serveur : sortie réelle de `ss -H -tulpn`, `ip -j neigh` (rarement tous les appareils : seuls ceux contactés récemment), `ufw status numbered` (IPv6 `(v6)`, règles `LIMIT`), `speedtest-cli --json --secure` (à installer), `ufw` (à installer, `apt install ufw`), Wake-on-LAN en diffusion `255.255.255.255` (une seule interface, celle de la route par défaut ; l'appareil doit l'accepter), paquet `ieee-data` pour les fabricants (absent : colonne vide). Numéros de règles ufw lus dans le dernier relevé.
+- HTTPS : jamais lancé avec un vrai Traefik. À vérifier : lecture de `atoll-cert.pem` / `atoll-key.pem` par Traefik (droits 0644 dans le volume), rechargement à chaud du bloc `tls`, installation de l'autorité sur Windows, macOS, iOS (réglage de confiance totale à activer) et Android, port 443 de Traefik publié sur l'IP Tailscale. Let's Encrypt n'est pas pris en charge (domaine privé).
+
 ## Modifier une app installée : points non vérifiés
 - Testé avec un faux Docker seulement. À vérifier : `PrivatePort` présent dans la liste des conteneurs (sinon le formulaire retombe sur l'ordre des ports), retour aux anciens réglages quand le port est pris par un service hors Docker, étiquette `homelab-ui.env` relue après `atoll update`. Une app qui démarre puis plante n'est pas détectée.
 
