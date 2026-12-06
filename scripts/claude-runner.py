@@ -83,6 +83,63 @@ class Session:
 
 
 sessions: dict[str, Session] = {}
+URL_RE = re.compile(r"https://\S+")
+CODE_RE = re.compile(r"^[A-Za-z0-9_#.~-]{8,300}$")  # code collé par l'utilisateur : jamais autre chose que ces caractères
+logins: dict[str, dict] = {}  # compte → connexion en cours (`claude auth login`)
+
+
+def account_dir(account) -> str | None:
+    if isinstance(account, str) and ACCOUNT_RE.match(account):
+        return os.path.join(os.path.expanduser("~"), ".claude", "accounts", account)
+    return None
+
+
+async def login_start(account) -> dict:
+    """Lance `claude auth login` pour ce compte (dossier créé au besoin) et renvoie le lien à ouvrir dans un navigateur."""
+    conf, claude = account_dir(account), find_claude()
+    if not conf:
+        return {"error": "nom de compte invalide"}
+    if not claude:
+        return {"error": "claude est introuvable sur le serveur"}
+    if (old := logins.pop(account, None)) and old["proc"].returncode is None:
+        old["proc"].kill()
+    os.makedirs(conf, exist_ok=True)
+    # BROWSER=true : sur le serveur, rien ne doit s'ouvrir tout seul (écran :1 sans personne devant).
+    proc = await asyncio.create_subprocess_exec(claude, "auth", "login", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.STDOUT, env={**os.environ, "CLAUDE_CONFIG_DIR": conf, "BROWSER": "true", "NO_COLOR": "1"})
+    lines: list[str] = []
+
+    async def pump() -> None:
+        async for raw in proc.stdout:
+            lines.append(raw.decode("utf-8", "replace").strip())
+    asyncio.ensure_future(pump())
+    asyncio.get_running_loop().call_later(600, lambda: proc.returncode is None and proc.kill())  # lien non utilisé : on referme
+    logins[account] = {"proc": proc, "lines": lines}
+    for _ in range(80):
+        if url := next((m.group(0) for l in lines if (m := URL_RE.search(l))), None):
+            return {"url": url}
+        if proc.returncode is not None:
+            break
+        await asyncio.sleep(0.25)
+    return {"error": "Claude n'a pas donné de lien de connexion : " + " ".join(lines)[:200]}
+
+
+async def login_code(account, code) -> dict:
+    s, conf = logins.get(account), account_dir(account)
+    if not s or s["proc"].returncode is not None:
+        return {"error": "aucune connexion en cours : redemande un lien"}
+    if not (isinstance(code, str) and CODE_RE.match(code.strip())):
+        return {"error": "code invalide"}
+    try:
+        s["proc"].stdin.write((code.strip() + "\n").encode())
+        await s["proc"].stdin.drain()
+        await asyncio.wait_for(s["proc"].wait(), 30)
+    except (BrokenPipeError, ConnectionResetError, asyncio.TimeoutError):
+        pass
+    if os.path.isfile(os.path.join(conf, ".credentials.json")):
+        logins.pop(account, None)
+        return {"ok": True}
+    return {"error": "code refusé : " + " ".join(s["lines"][-3:])[:200]}
 
 
 async def pump(s: Session) -> None:
@@ -173,6 +230,10 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
     op, sid = req.get("op"), req.get("sid")
     if op == "list":
         return {"sessions": [{"sid": x.sid, "cwd": x.cwd, "alive": x.alive, "running": x.running, "seq": x.seq, "mode": x.mode} for x in sessions.values()]}
+    if op == "login":
+        return await login_start(req.get("account"))
+    if op == "login_code":
+        return await login_code(req.get("account"), req.get("code"))
     if op == "start":
         return await start(sid, req.get("cwd"), bool(req.get("resume")), req.get("mode") or "default", req.get("model") or "default", req.get("account") or "")
     s = sessions.get(sid) if isinstance(sid, str) else None

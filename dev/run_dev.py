@@ -128,6 +128,13 @@ class FakeAgents(Runner):
         self.queues: dict[str, asyncio.Queue] = {}
 
     async def call(self, req, timeout=10):
+        if req["op"] == "login":
+            return {"url": "https://claude.com/cai/oauth/authorize?code=true&state=dev"}
+        if req["op"] == "login_code":  # faux compte connecté : le dossier et le fichier de connexion apparaissent
+            d = root / "claude_home/accounts" / req["account"]
+            (d / "projects").mkdir(parents=True, exist_ok=True)
+            (d / ".credentials.json").write_text("{}")
+            return {"ok": True}
         q = self.queues.setdefault(req.get("sid", ""), asyncio.Queue())
         if req["op"] == "send":
             asyncio.ensure_future(self.reply(q, req["text"]))

@@ -14,12 +14,15 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from .claude import SESSION_RE, ClaudeSessions, clip, tool_summary
+import re
+
+from .claude import ACCOUNT_RE, SESSION_RE, ClaudeSessions, clip, tool_summary
 from .permissions import PermissionBroker
 
 TEXT_MAX = 20_000
 NOTIFY_AFTER = 20.0  # un tour plus court que ça ne vaut pas une notification : tu regardais l'écran
 SUBAGENT_TOOLS = ("Task", "Agent")
+LOGIN_URL_RE = re.compile(r"^https://(claude\.com|claude\.ai|platform\.claude\.com|console\.anthropic\.com)/")  # on n'affiche que des adresses d'Anthropic
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
@@ -256,6 +259,10 @@ class ModeBody(BaseModel):
     mode: str
 
 
+class CodeBody(BaseModel):
+    code: str
+
+
 class ModelBody(BaseModel):
     model: str
 
@@ -299,6 +306,25 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
             except RunnerError:
                 pass
         return {"available": ok, "read_only": read_only}
+
+    @r.post("/accounts/{name}/login")
+    async def login(name: str, request: Request):
+        """Lien de connexion d'un compte Claude (créé au besoin) : le service de l'hôte lance `claude auth login` et renvoie l'adresse à ouvrir."""
+        who = writable(request)
+        if not ACCOUNT_RE.match(name):
+            raise HTTPException(400, "Nom invalide : minuscules, chiffres, - et _ (30 caractères au plus)")
+        out = await run(who, "claude-login", name, agents.runner.call({"op": "login", "account": name}, 25))
+        if not LOGIN_URL_RE.match(out.get("url", "")):
+            raise HTTPException(502, "Lien de connexion inattendu")
+        return {"url": out["url"]}
+
+    @r.post("/accounts/{name}/code")
+    async def login_code(name: str, body: CodeBody, request: Request):
+        who = writable(request)
+        if not ACCOUNT_RE.match(name):
+            raise HTTPException(400, "Nom invalide")
+        await run(who, "claude-login-code", name, agents.runner.call({"op": "login_code", "account": name, "code": body.code.strip()}, 40))  # le code n'est jamais journalisé
+        return {"ok": True}
 
     @r.post("/sessions")
     async def create(body: NewBody, request: Request):

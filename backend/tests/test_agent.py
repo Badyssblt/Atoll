@@ -214,3 +214,26 @@ def test_account_is_chosen_at_start_and_kept_for_later_messages(tmp_path):
         assert [x["account"] for x in r.calls if x["op"] == "start"] == ["travail"]
         c.post(f"/api/agent/sessions/{sid}/mode", json={"mode": "auto"})
         assert [x["account"] for x in r.calls if x["op"] == "start"][-1] == "travail"  # la session reste sur son compte
+
+
+def test_account_login_returns_an_anthropic_link_then_takes_the_code_without_logging_it():
+    class LoginRunner(FakeRunner):
+        url = "https://claude.com/cai/oauth/authorize?code=true"
+
+        async def call(self, req, timeout=10):
+            if req["op"] == "login":
+                self.calls.append(req)
+                return {"url": self.url}
+            return await super().call(req, timeout)
+    r = LoginRunner()
+    with TestClient(app_for(r)) as c:
+        assert c.post("/api/agent/accounts/Mauvais Nom/login").status_code in (400, 404)
+        assert c.post("/api/agent/accounts/travail/login").json() == {"url": r.url}
+        assert c.post("/api/agent/accounts/travail/code", json={"code": " SECRET-CODE-123 "}).status_code == 200
+        assert r.calls[-1] == {"op": "login_code", "account": "travail", "code": "SECRET-CODE-123"}
+        audit = json.dumps(c.get("/api/audit").json())
+        assert "claude-login-code" in audit and "SECRET-CODE" not in audit
+        r.url = "https://evil.example/phish"
+        assert c.post("/api/agent/accounts/travail/login").status_code == 502  # jamais un lien hors Anthropic
+    with TestClient(app_for(LoginRunner(), read_only=True)) as c:
+        assert c.post("/api/agent/accounts/travail/login").status_code == 403

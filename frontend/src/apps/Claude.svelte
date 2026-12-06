@@ -37,7 +37,30 @@
   async function loadAccounts() {
     try { const r = await fetch('/api/claude/accounts'); if (r.ok) accounts = (await r.json()).accounts } catch { /* liste précédente conservée */ }
   }
-  const addCmd = $derived(`CLAUDE_CONFIG_DIR=~/.claude/accounts/${addName} claude /login`)
+  let loginUrl = $state('')       // lien de connexion reçu du serveur
+  let loginCode = $state('')
+  let loginBusy = $state(false)
+  let loginNote = $state('')
+  async function accountPost(path, body) {
+    const r = await fetch(`/api/agent/accounts/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(d.detail || 'Le service Claude Code ne répond pas.')
+    return d
+  }
+  async function getLink() {
+    loginBusy = true; loginNote = ''; loginUrl = ''
+    try { loginUrl = (await accountPost(`${addName}/login`)).url } catch (e) { loginNote = e.message } finally { loginBusy = false }
+  }
+  async function sendCode() {
+    loginBusy = true; loginNote = ''
+    try {
+      await accountPost(`${addName}/code`, { code: loginCode.trim() })
+      await loadAccounts()
+      newAccount = addName
+      loginUrl = ''; loginCode = ''; addName = ''
+      loginNote = 'Compte connecté.'
+    } catch (e) { loginNote = e.message } finally { loginBusy = false }
+  }
   let creating = $state(false)
   let otherDir = $state(false)   // dossier saisi à la main plutôt que choisi parmi les récents
   let note = $state('')
@@ -565,13 +588,21 @@
             {#if note}<p class="note bad" role="alert">{note}</p>{/if}
             <details class="addacc">
               <summary>Ajouter un compte Claude</summary>
-              <label>Nom <input bind:value={addName} placeholder="travail" maxlength="30" spellcheck="false"></label>
-              {#if ACCOUNT_RE.test(addName)}
-                <p>Dans l'app Terminal, lance :</p>
-                <code>{addCmd}</code>
-                <button type="button" class="chip" onclick={() => copy(addCmd, 'acc')}>{copied === 'acc' ? 'Copié' : 'Copier la commande'}</button>
-                <button type="button" class="chip" onclick={loadAccounts}>Actualiser la liste</button>
-              {:else if addName}<p>Lettres minuscules, chiffres, - et _ (30 caractères au plus).</p>{/if}
+              <label>Nom <input bind:value={addName} placeholder="travail" maxlength="30" spellcheck="false" disabled={!!loginUrl}></label>
+              {#if !loginUrl}
+                <button type="button" class="chip" onclick={getLink} disabled={loginBusy || !ACCOUNT_RE.test(addName)}>{loginBusy ? 'Un instant…' : 'Obtenir le lien de connexion'}</button>
+                {#if addName && !ACCOUNT_RE.test(addName)}<p>Minuscules, chiffres, - et _ (30 caractères au plus).</p>{/if}
+              {:else}
+                <p>Ouvre le lien, connecte-toi, puis colle le code affiché.</p>
+                <code>{loginUrl}</code>
+                <div class="row">
+                  <button type="button" class="chip" onclick={() => copy(loginUrl, 'acc')}>{copied === 'acc' ? 'Copié' : 'Copier le lien'}</button>
+                  <a class="chip" href={loginUrl} target="_blank" rel="noopener noreferrer">Ouvrir</a>
+                </div>
+                <label>Code <input bind:value={loginCode} placeholder="Colle le code ici" spellcheck="false" autocomplete="off"></label>
+                <button type="button" class="chip" onclick={sendCode} disabled={loginBusy || !loginCode.trim()}>{loginBusy ? 'Vérification…' : 'Valider'}</button>
+              {/if}
+              {#if loginNote}<p>{loginNote}</p>{/if}
             </details>
           </div>
         </section>
@@ -713,6 +744,7 @@
   .addacc summary { cursor: var(--cur-arrow); text-align: center; }
   .addacc label { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
   .addacc input { flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: rgba(0,0,0,.055); font: inherit; color: var(--text); outline: none; }
+  .addacc .row { display: flex; gap: 8px; margin-bottom: 8px; } .addacc a.chip { text-decoration: none; color: var(--text); }
   .addacc p { margin: 6px 0; }
   .addacc code { display: block; margin: 4px 0 8px; padding: 6px 9px; border-radius: 8px; background: var(--soft); color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
   .folder { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: rgba(0,0,0,.055); color: var(--text); font-size: 12.5px; }
