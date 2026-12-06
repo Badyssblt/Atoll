@@ -150,13 +150,13 @@
           {/if}
         </article>
       {:else}
-        <p class="empty">Aucun dossier partagé. Crée un compte ci-dessous, puis « Nouveau partage ».</p>
+        <p class="empty">Aucun dossier partagé.</p>
       {/each}
     </section>
 
     <section>
       <h2>Comptes</h2>
-      <p class="sub">Les comptes servent à se connecter aux partages depuis un ordinateur ou un téléphone. Ils n'ont aucun accès au reste du serveur.</p>
+      <p class="sub">Comptes de connexion aux partages.</p>
       <ul class="users">
         {#each d?.users ?? [] as u (u)}
           <li><span>{u}</span>
@@ -193,7 +193,6 @@
         <li><b>Mac</b> : Finder › Aller › Se connecter au serveur (⌘K) › colle l'adresse <code>smb://…</code>.</li>
         <li><b>iPhone / Android</b> : app Fichiers › Se connecter au serveur, ou une app comme Solid Explorer, avec l'adresse <code>smb://…</code>.</li>
       </ul>
-      {#if d}<p class="sub">Une adresse avec l'IP Tailscale ne marche que si le VPN est actif sur l'appareil.</p>{/if}
     </section>
   </div>
 </div>
@@ -225,7 +224,7 @@
               <label class="opt"><input type="checkbox" checked={form.users.includes(u)}
                 onchange={(e) => (form.users = e.currentTarget.checked ? [...form.users, u] : form.users.filter((x) => x !== u))}> {u}</label>
             {:else}
-              <p class="sub">Aucun compte : crée-en un d'abord, dans la fenêtre derrière.</p>
+              <p class="sub">Aucun compte.</p>
             {/each}
           </fieldset>
           <label class="opt"><input type="checkbox" bind:checked={form.writable}> Autoriser l'écriture <small>créer, modifier, supprimer des fichiers</small></label>
@@ -242,7 +241,7 @@
     <form class="sheet" onsubmit={(e) => { e.preventDefault(); doConfirm() }} aria-label="Confirmation">
       <h2>{confirm.kind === 'share' ? `Ne plus partager « ${confirm.name} » ?` : `Supprimer le compte « ${confirm.name} » ?`}</h2>
       <p class="sub">{confirm.kind === 'share' ? 'Le dossier et ses fichiers ne sont pas touchés ; il n\'est simplement plus accessible par le réseau.'
-        : 'Il perd l\'accès à tous les partages. Un partage qui n\'aurait plus aucun compte est retiré.'} L'action est inscrite au journal d'audit.</p>
+        : 'Il perd l\'accès à tous les partages. Un partage qui n\'aurait plus aucun compte est retiré.'}</p>
       {#if confirm.error}<p class="err" role="alert">{confirm.error}</p>{/if}
       <div class="row"><button type="button" class="btn" onclick={() => (confirm = null)}>Annuler</button><button class="btn danger">{confirm.kind === 'share' ? 'Ne plus partager' : 'Supprimer'}</button></div>
     </form>

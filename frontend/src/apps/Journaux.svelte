@@ -62,7 +62,7 @@
     {#if tab === 'notifs'}
       {#each events as e (e.id)}
         <div class="row" class:new={e.id > seen}><i class="d bad"></i><span class="msg">{e.text}</span><time>{whenText(e.t)}</time></div>
-      {:else}<p class="hint">Rien à signaler. Les alertes (disque plein, processeur chaud, conteneur tombé, sauvegarde échouée) s'inscrivent ici, 30 jours.</p>{/each}
+      {:else}<p class="hint">Rien à signaler.</p>{/each}
     {:else if tab === 'audit'}
       {#each entries as e (e.id)}
         <div class="row"><i class="d {outcomeTone(e.outcome)}"></i>

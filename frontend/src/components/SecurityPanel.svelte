@@ -65,7 +65,7 @@
 {#if d}
   {#if sso}
     <h3>Connexion avec Authentik</h3>
-    <p class="hint">Se connecter à Atoll avec son compte Authentik. Seuls les membres du groupe ci-dessous deviennent administrateurs ; les autres comptes sont refusés. Atoll crée lui-même l'application dans Authentik. Il faut avoir ouvert Atoll par l'adresse que tu utilises d'habitude (la même que dans la barre d'adresse maintenant).</p>
+    <p class="hint">Seuls les membres du groupe sont acceptés. Active-la depuis l'adresse d'Atoll que tu utilises.</p>
     <form onsubmit={connectSso}>
       <label>Groupe Authentik des administrateurs<input class="field" bind:value={group} placeholder={sso.default_group} required></label>
       <div class="row">
@@ -73,17 +73,16 @@
         {#if sso.configured}<button type="button" class="btn" onclick={disconnectSso}>Retirer</button>{/if}
       </div>
     </form>
-    {#if sso.configured}<p class="hint">Activée : la fenêtre de connexion propose « Se connecter avec Authentik ».</p>{/if}
   {/if}
   <h3>Double authentification</h3>
   {#if d.totp}
-    <p class="hint">Activée : la connexion demande un code à 6 chiffres.</p>
+    <p class="hint">Activée.</p>
     {#if off.open}
       <form onsubmit={disable}><label>Mot de passe<input class="field" type="password" bind:value={off.password} autocomplete="current-password" required></label>
         <div class="row"><button type="button" class="btn" onclick={() => (off = { open: false, password: '' })}>Annuler</button><button class="btn danger" disabled={busy}>Désactiver</button></div></form>
     {:else}<div class="row"><button class="btn" onclick={() => (off.open = true)}>Désactiver…</button></div>{/if}
   {:else if setup}
-    <p class="hint">Dans ton application d'authentification (Aegis, Google Authenticator, 1Password…), ajoute un compte « à la main » avec cette clé, puis entre le code qu'elle affiche.</p>
+    <p class="hint">Ajoute cette clé dans ton application d'authentification, puis entre le code affiché.</p>
     <p class="key mono">{groupSecret(setup.secret)}</p>
     <form onsubmit={enable}>
       <label>Code à 6 chiffres<input class="field" bind:value={form.code} inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
@@ -91,7 +90,7 @@
       <div class="row"><button type="button" class="btn" onclick={() => (setup = null)}>Annuler</button><button class="btn primary" disabled={busy}>Activer</button></div>
     </form>
   {:else}
-    <p class="hint">Facultative : ajoute un code à usage unique à la connexion.</p>
+    <p class="hint">Code à usage unique à la connexion.</p>
     <div class="row"><button class="btn" onclick={start}>Activer…</button></div>
   {/if}
 

@@ -53,7 +53,7 @@
         <Chart values={d.series.map((p) => p.temp)} color="#e67e22" label="Capteur le plus chaud" now={formatTemp(d.series.at(-1).temp)}
                sub={stats ? `max ${formatTemp(stats.max)} · moyenne ${formatTemp(stats.avg)} · min ${formatTemp(stats.min)} · ${covered(d.series)} relevés` : ''} />
       {:else}
-        <p class="muted">Le relevé commence : une mesure par minute, gardée 7 jours.</p>
+        <p class="muted">Relevé en cours.</p>
       {/if}
     </figure>
 

@@ -18,7 +18,6 @@
       <p class="sub">
         {#if ask.action === 'stop'}Le service sera coupé, ses connexions en cours aussi.
         {:else}Le service sera coupé quelques secondes puis relancé.{/if}
-        L'action est inscrite au journal d'audit.
       </p>
     </div>
     <footer>

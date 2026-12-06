@@ -731,7 +731,7 @@
           <button class="btn danger" disabled={!linkSel} onclick={() => revoke(linkSel)}>Révoquer</button>
         </div>
         {#if !links}<p class="hint">Lecture des liens…</p>
-        {:else if !links.length}<p class="hint">Aucun lien. Clic droit sur un fichier ou un dossier → « Partager par lien… ».</p>
+        {:else if !links.length}<p class="hint">Aucun lien.</p>
         {:else}
           <table class="res">
             <thead><tr><th>Élément</th><th>État</th><th class="num">Téléchargements</th><th class="date">Créé</th></tr></thead>
@@ -752,11 +752,11 @@
         <p class="hint">Lecture du dossier…</p>
       {:else if query.trim()}
         {#if searching && !found}
-          <p class="hint">Recherche dans « {crumbs(path, data?.root_name).at(-1).name} » et ses sous-dossiers…</p>
+          <p class="hint">Recherche…</p>
         {:else if found?.failed}
           <p class="hint">La recherche a échoué.</p>
         {:else if found && !hits.length}
-          <p class="hint">Aucun résultat pour « {query.trim()} » dans « {crumbs(path, data?.root_name).at(-1).name} » et ses sous-dossiers.</p>
+          <p class="hint">Aucun résultat pour « {query.trim()} ».</p>
         {:else if found}
           <table class="res">
             <thead><tr><th><button onclick={() => sortBy('name')}>Nom{#if sortKey === 'name'}<span class="arr" aria-hidden="true">{asc ? '▲' : '▼'}</span>{/if}</button></th><th class="loc">Emplacement</th><th class="num">Taille</th><th class="date">Modifié</th></tr></thead>
@@ -774,10 +774,10 @@
               {/each}
             </tbody>
           </table>
-          {#if found.truncated}<p class="hint">Résultats partiels : affine la recherche pour en voir davantage.</p>{/if}
+          {#if found.truncated}<p class="hint">Résultats partiels.</p>{/if}
         {/if}
       {:else if data && !data.entries.length}
-        <p class="hint">Ce dossier est vide.{canEdit ? ' Glisse des fichiers ici, fais un clic droit ou utilise « Envoyer ».' : ''}</p>
+        <p class="hint">Dossier vide.</p>
       {:else if data && view === 'icons'}
         <div class="grid" role="presentation">
           {#each entries as e (e.name)}
@@ -946,11 +946,10 @@
       <form onsubmit={createShare}>
         <h2 id="sh-title">Partager « {share.name} »</h2>
         {#if share.link}
-          <p class="sub">Lien créé. Il fonctionne pour toute personne qui peut joindre ce serveur{share.password ? ', avec le mot de passe choisi' : ''}.</p>
           <input class="field" readonly value={share.link} aria-label="Lien de partage" onfocus={(e) => e.currentTarget.select()}>
           <div class="row"><button type="button" class="btn" onclick={() => copyText(share.link)}>Copier le lien</button><button class="btn primary">Terminé</button></div>
         {:else}
-          <p class="sub">{share.dir ? 'Le dossier sera téléchargé en .zip.' : 'Le fichier sera téléchargeable.'} Chaque lien est révocable et inscrit au journal d'audit.</p>
+          {#if share.dir}<p class="sub">Le dossier sera téléchargé en .zip.</p>{/if}
           <label>Valable
             <select class="field" bind:value={share.hours}>{#each SHARE_DURATIONS as d}<option value={d.hours}>{d.label}</option>{/each}</select></label>
           <label>Mot de passe (facultatif)
@@ -970,11 +969,11 @@
         {#if action.kind === 'delete'}
           <svg width="52" height="52" viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="4" width="48" height="48" rx="12" fill="#ff453a"/><path d="M19 21h18M24 21v-3h8v3M21 21l1 17h12l1-17" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <h2 id="fa-title">{action.entries.length > 1 ? `Supprimer ${action.entries.length} éléments ?` : `Supprimer « ${action.entry.name} » ?`}</h2>
-          <p class="sub">{#if action.recursive}Un dossier n'est pas vide : tout son contenu sera supprimé.{:else}{action.entries.length > 1 ? 'Les éléments seront supprimés' : 'L\'élément sera supprimé'} définitivement, sans passer par la corbeille.{/if} L'action est inscrite au journal d'audit.</p>
+          <p class="sub">{#if action.recursive}Un dossier n'est pas vide : tout son contenu sera supprimé.{:else}{action.entries.length > 1 ? 'Les éléments seront supprimés' : 'L\'élément sera supprimé'} définitivement, sans passer par la corbeille.{/if}</p>
         {:else if action.kind === 'purge' || action.kind === 'empty'}
           <svg width="52" height="52" viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="4" width="48" height="48" rx="12" fill="#ff453a"/><path d="M19 21h18M24 21v-3h8v3M21 21l1 17h12l1-17" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <h2 id="fa-title">{action.kind === 'purge' ? `Supprimer « ${action.entry.name} » définitivement ?` : 'Vider la corbeille ?'}</h2>
-          <p class="sub">{action.kind === 'purge' ? 'L\'élément' : `Les ${trash?.items.length ?? 0} éléments`} sera{action.kind === 'purge' ? '' : 'ont'} supprimé{action.kind === 'purge' ? '' : 's'} sans retour possible. L'action est inscrite au journal d'audit.</p>
+          <p class="sub">{action.kind === 'purge' ? 'L\'élément' : `Les ${trash?.items.length ?? 0} éléments`} sera{action.kind === 'purge' ? '' : 'ont'} supprimé{action.kind === 'purge' ? '' : 's'} sans retour possible.</p>
         {:else}
           <h2 id="fa-title">{action.entry.name}</h2>
           <dl class="info">

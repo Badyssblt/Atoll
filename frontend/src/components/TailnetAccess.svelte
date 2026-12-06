@@ -28,11 +28,10 @@
 <section>
   <h2>Tailnet</h2>
   {#if !t.enabled}
-    <p class="hint">Atoll peut gérer ton tailnet avec l'API de Tailscale : appareils, et DNS pour les adresses Traefik. C'est désactivé.</p>
+    <p class="hint">Gestion du tailnet (appareils, DNS des adresses Traefik) désactivée.</p>
     {#if !t.canEnable && t.loaded}<p class="hint">Crée d'abord un compte administrateur (Compte) : sans connexion, quiconque atteint Atoll aurait accès au tailnet.</p>{/if}
     <button class="btn" disabled={!t.canEnable} onclick={() => { err = ''; enableDlg.showModal() }}>Activer l'accès au tailnet…</button>
   {:else}
-    <p class="hint">Accès activé. La clé d'API est enregistrée dans la base d'Atoll et n'est jamais affichée.</p>
     {#if t.error}<p class="err" role="alert">{t.error}</p>{/if}
     <table>
       <caption>Appareils ({t.devices.length})</caption>
@@ -64,7 +63,7 @@
     {/if}
     {#if err}<p class="err" role="alert">{err}</p>{/if}
     <div class="row"><button class="btn danger" disabled={busy} onclick={disable}>Désactiver l'accès…</button></div>
-    <p class="hint">Désactiver efface la clé d'Atoll. Pour la révoquer aussi, supprime-la dans la console Tailscale (Settings › Keys).</p>
+    <p class="hint">Pour révoquer aussi la clé : console Tailscale › Settings › Keys.</p>
   {/if}
 </section>
 

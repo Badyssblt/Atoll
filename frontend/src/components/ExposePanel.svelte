@@ -59,7 +59,7 @@
     {#if !d.available}
       <p class="hint">Le service n'est pas installé sur le serveur : relance la commande d'installation d'Atoll.</p>
     {:else}
-      <p class="hint">Publie une app installée sur une adresse <b>https://…ts.net</b> ouverte à tout Internet, avec Tailscale Funnel. Il faut avoir activé HTTPS et Funnel dans la console Tailscale.</p>
+      <p class="hint">Publie une app sur Internet avec Tailscale Funnel (HTTPS et Funnel à activer dans la console Tailscale).</p>
       {#if err}<p class="err" role="alert">{err}</p>{/if}
       {#if funnel.length}
         <table>
@@ -83,7 +83,7 @@
           <button class="btn" disabled={!ready || busy || !appId} onclick={() => { understood = false; err = ''; dlg.showModal() }}>Publier…</button>
         </div>
       {:else if !d.apps.length}<p class="hint">Installe d'abord une app avec une interface web (Centre d'apps).</p>
-      {:else}<p class="hint">Les deux adresses publiques possibles (ports 8443 et 10000) sont utilisées.</p>{/if}
+      {:else}<p class="hint">Plus d'adresse publique libre.</p>{/if}
       {#if d.read_only}<p class="hint">Mode lecture seule : les publications ne peuvent pas être modifiées.</p>{/if}
     {/if}
   </section>

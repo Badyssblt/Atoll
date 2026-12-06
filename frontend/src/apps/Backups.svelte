@@ -186,7 +186,7 @@
     <div class="sheet" role="presentation">
       <div class="card">
         <h3>Restaurer « {picking.restore.file} »</h3>
-        <p class="sub">Choisis le dossier où créer le dossier « restauration-… ». Rien n'est écrasé.</p>
+        <p class="sub">Choisis le dossier où créer le dossier « restauration-… ».</p>
         <FolderPicker start={sel?.dest ?? ''} label="Restaurer dans" oncancel={() => (picking = null)} onpick={(p) => restore(picking.restore, p)} />
       </div>
     </div>
@@ -232,7 +232,7 @@
   {#if confirmDel}
     <form onsubmit={(e) => { e.preventDefault(); doDelete() }}>
       <h2 id="bkc-title">{confirmDel.kind === 'job' ? `Supprimer « ${confirmDel.item.name} » ?` : `Supprimer l'archive ${confirmDel.item.file ?? ''} ?`}</h2>
-      <p class="sub">{confirmDel.kind === 'job' ? 'La planification et son historique sont supprimés. Les archives déjà créées restent sur le disque.' : 'Le fichier .zip est supprimé définitivement.'} L'action est inscrite au journal d'audit.</p>
+      <p class="sub">{confirmDel.kind === 'job' ? 'La planification et son historique sont supprimés. Les archives déjà créées restent sur le disque.' : 'Le fichier .zip est supprimé définitivement.'}</p>
       {#if confirmDel.error}<p class="err" role="alert">{confirmDel.error}</p>{/if}
       <div class="row"><button type="button" class="btn" onclick={closeConfirm}>Annuler</button><button class="btn danger" disabled={busy}>Supprimer</button></div>
     </form>

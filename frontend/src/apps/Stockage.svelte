@@ -134,7 +134,7 @@
         {#if scanning && !rects.length}<p class="wait">Analyse du dossier… (un disque entier peut prendre une minute)</p>{/if}
         {#if d && !scanning && !rects.length}<p class="wait">Dossier vide.</p>{/if}
       </div>
-      <p class="hint">{hover ? `${hover.name} · ${KIND_LABELS[kindOf(hover)]} · ${formatSize(hover.size)}` : 'Clique un dossier pour y entrer, un fichier pour le montrer dans Fichiers.'}</p>
+      <p class="hint">{hover ? `${hover.name} · ${KIND_LABELS[kindOf(hover)]} · ${formatSize(hover.size)}` : ''}</p>
 
       {#if d}
         <div class="cols">
@@ -229,7 +229,7 @@
           </section>
         {/if}
         {#if !st.raid?.length && !st.zfs?.length}<p class="empty">Ni RAID logiciel ni ZFS sur ce serveur.</p>{/if}
-        <p class="hint">Relevé le {when(st.at)}. Les disques montés ici apparaissent dans Fichiers sous /media/atoll.</p>
+        <p class="hint">Relevé le {when(st.at)}.</p>
       {/if}
     </div>
   {/if}

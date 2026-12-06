@@ -26,7 +26,7 @@
 <dialog bind:this={dlg} aria-labelledby="custom-title">
   <form onsubmit={submit}>
     <h2 id="custom-title">Ajouter une app</h2>
-    <p class="muted">N'importe quelle image Docker. Elle tournera sans droits spéciaux, avec ses données rangées dans le dossier de données d'Atoll, et ses ports ne seront ouverts que sur Tailscale.</p>
+    <p class="muted">Image Docker, sans droits spéciaux, ports ouverts sur Tailscale uniquement.</p>
     <label><span>Nom</span><input class="field" bind:value={f.name} placeholder="Mon site" required></label>
     <label><span>Image Docker</span><input class="field mono" bind:value={f.image} placeholder="nginx:1.27 ou ghcr.io/proprio/app:latest" required></label>
     <div class="two">
@@ -45,7 +45,6 @@
       <button type="button" class="btn" onclick={() => dlg.close()}>Annuler</button>
       <button class="btn primary" disabled={busy}>{busy ? 'Ajout…' : 'Ajouter à la liste'}</button>
     </div>
-    <p class="muted small">Elle apparaît ensuite dans la catégorie « Perso » du Centre d'apps, prête à installer.</p>
   </form>
 </dialog>
 

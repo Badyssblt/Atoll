@@ -137,7 +137,7 @@
 
     <section class="detail view" aria-label="Détails">
       {#if !sel}
-        <p class="hint">Choisis une app pour voir ce qu'elle installe.</p>
+        <p class="hint">Choisis une app.</p>
       {:else}
         <header>
           {@render tile(sel, 56)}
@@ -145,7 +145,7 @@
         </header>
         <p>{sel.summary}</p>
         {#if sel.note}<p class="note">{sel.note}</p>{/if}
-        {#if sel.stack?.length}<p class="muted small">Pile de {sel.stack.length + 1} conteneurs : le principal, {sel.stack.join(' et ')}. Ils s'installent et se suppriment ensemble.</p>{/if}
+        {#if sel.stack?.length}<p class="muted small">Pile de {sel.stack.length + 1} conteneurs : le principal, {sel.stack.join(' et ')}.</p>{/if}
 
         {#if sel.installed && sel.job?.state === 'updating'}
           <p class="progress" role="status"><span class="spin" aria-hidden="true"></span>{sel.job.step}</p>
@@ -170,7 +170,6 @@
             <dt>Conteneur</dt><dd>{sel.installed.name}</dd>
             <dt>Ports</dt><dd>{sel.installed.ports.join(', ') || 'aucun'}</dd>
           </dl>
-          <p class="muted small">Réglages, démarrage, journaux et désinstallation : app Services (sélectionne {sel.name}).</p>
         {:else if sel.job?.state === 'installing'}
           <p class="progress" role="status"><span class="spin" aria-hidden="true"></span>{sel.job.step}</p>
         {:else}
@@ -184,10 +183,9 @@
             {#if canRoute}
               <label class="check"><input type="checkbox" bind:checked={viaTraefik} disabled={!s.enabled || busy}><span>Lui donner une adresse avec Traefik : <span class="mono">{slug(sel.id)}.{traefik.domain}</span></span></label>
             {:else if sel.ports.some((p) => p.web) && !hasTraefik}
-              <p class="muted small">Installe Traefik pour donner un nom à cette app au lieu d'un port.</p>
             {/if}
             {#if sel.sso && hasAuthentik}
-              <p class="muted small">Connexion unique : Atoll raccorde l'app à Authentik tout seul, sans rien régler.</p>
+              <p class="muted small">Connexion unique Authentik automatique.</p>
             {/if}
             <p class="muted small">Port {sel.ports.map((p) => ports[p.container]).join(', ')}, données dans <span class="mono">{s.dataRoot || '…'}/{folder}</span>.</p>
             <details open={touched && Object.keys(errors).length > 0}>
@@ -213,7 +211,7 @@
                 </tbody>
               </table>
             {/if}
-            <p class="muted small">Image <span class="mono">{sel.image}</span>. Ports publiés uniquement sur l'adresse Tailscale du serveur.</p>
+            <p class="muted small">Image <span class="mono">{sel.image}</span>.</p>
             </details>
           </form>
           {#if sel.custom}

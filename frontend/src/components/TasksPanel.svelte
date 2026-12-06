@@ -51,7 +51,7 @@
       <p class="muted">Désactivées sur ce serveur (un administrateur d'Atoll pourrait y exécuter des commandes). Pour les activer, crée le fichier à la main sur le serveur :
         <span class="mono">touch ~/.config/atoll/allow-tasks</span></p>
     {:else if !d.tasks.length}
-      <p class="muted">Aucune tâche. Une tâche lance une commande à heure fixe et garde le résultat des 20 dernières exécutions.</p>
+      <p class="muted">Aucune tâche.</p>
     {:else}
       <table>
         <thead><tr><th>Tâche</th><th>Dernier résultat</th><th class="nx">Prochaine</th><th class="act"></th></tr></thead>

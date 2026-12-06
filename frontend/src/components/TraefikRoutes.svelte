@@ -43,7 +43,7 @@
 
 <section aria-label="Adresses">
   <h3>Adresses</h3>
-  <p class="muted small">Traefik donne un nom à chaque service, au lieu d'un port à retenir. Il faut aussi l'app « DNS du tailnet » (qui répond à <span class="mono">*.{domain || 'maison.lan'}</span>) et un réglage Tailscale : le bouton « Vérifier » dit ce qui manque.</p>
+  <p class="muted small">Un nom par service au lieu d'un port. Demande aussi l'app « DNS du tailnet » ; « Vérifier » dit ce qui manque.</p>
   {#if t.error}<p class="err" role="alert">{t.error}</p>{/if}
 
   <form onsubmit={(e) => { e.preventDefault(); saveDomain() }}>
@@ -84,7 +84,7 @@
     </table>
     {#if err}<p class="err" role="alert">{err}</p>{/if}
     <div class="actions"><button class="btn primary" disabled={!t.enabled || busy || !dirty} onclick={apply}>Appliquer</button></div>
-    <p class="muted small">Les ports restent ouverts sur l'adresse Tailscale : les noms s'ajoutent, ils ne les remplacent pas. Une adresse n'est servie qu'en HTTP.</p>
+    <p class="muted small">Adresses servies en HTTP seulement.</p>
 
     <h3>Vérification</h3>
     <div class="actions"><button class="btn" onclick={verify} disabled={checking}>{checking ? 'Vérification…' : 'Vérifier'}</button></div>

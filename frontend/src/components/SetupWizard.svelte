@@ -73,7 +73,7 @@
         <form onsubmit={create}>
           <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#2f7de1"/><path d="M14 40c6-4 10 4 18 0s12-4 18 0v6H14z" fill="#fff"/><circle cx="32" cy="22" r="8" fill="#fff"/></svg>
           <h1 id="sw-title">Bienvenue sur Atoll</h1>
-          <p class="sub">Crée le compte administrateur. Il donne accès à tout le disque du serveur (hors secrets) : choisis un mot de passe long.</p>
+          <p class="sub">Compte administrateur : accès à tout le disque du serveur (hors secrets).</p>
           <label>Code d’installation<input class="field mono" bind:value={code} placeholder="XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
           <p class="hint">Affiché à la fin de l’installation. Retrouve-le avec <code>atoll code</code> sur le serveur.</p>
           <label>Identifiant<input class="field" bind:value={username} autocomplete="username" autocapitalize="none"></label>
@@ -87,7 +87,6 @@
       {:else if step === 2}
         <form onsubmit={savePrefs}>
           <h1 id="sw-title">Préférences</h1>
-          <p class="sub">Modifiables plus tard dans l’app Réglages.</p>
           <label>Fuseau horaire<select class="field" bind:value={timezone}>{#each tz.all as z}<option value={z}>{z}</option>{/each}</select></label>
           <p class="hint">Sert aux horaires des sauvegardes planifiées.</p>
           <label>Garder la corbeille<span class="inl"><input class="field num" type="number" min="1" max="365" bind:value={trashDays}> jours</span></label>
@@ -103,7 +102,7 @@
         <div class="done">
           <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#28a745"/><path d="m18 33 9 9 19-20" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <h1 id="sw-title">Tout est prêt</h1>
-          <p class="sub">Connecté en tant que <b>{session.user}</b>. Les apps sont dans le Dock et le Launchpad ; les réglages dans l’app Réglages.</p>
+          <p class="sub">Connecté en tant que <b>{session.user}</b>.</p>
           {#if snippet}
             <details>
               <summary>Brancher Claude Code (facultatif)</summary>

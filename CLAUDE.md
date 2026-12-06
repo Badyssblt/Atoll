@@ -30,6 +30,10 @@ Joignable uniquement par Tailscale.
   panneaux, dialogues, notifications ; toujours avec un fond de secours opaque. Le contenu reste opaque. Contrôles en capsule,
   rayons concentriques (`--radius`, `--radius-panel`, `--radius-card`…). Dégradés : fond d'écran seulement (la barre de menus est une bande en verre flouté). Thème clair et sombre : toujours des variables (`--view`, `--soft`, `--text`…), jamais de `#fff` en dur pour un fond.
 - **Langue** : textes d'interface, messages d'erreur, commentaires et docs en français.
+- **Textes d'interface** : courts, utiles, sans ton d'assistant. Pas de phrase qui répète ce qu'on voit déjà (« Accès activé. »), qui rassure
+  pour rien (« n'est jamais affiché », « inscrite au journal d'audit », « rien n'est écrasé »), qui explique l'évidence ou fait un mode d'emploi
+  sous une liste vide. Un libellé suffit ; un sous-titre seulement s'il change ce que l'utilisateur fait. On garde ce qui dit quoi faire
+  (prérequis manquant, service à installer, commande à lancer) et les avertissements de perte de données. Même règle pour les toasts et les notes du catalogue.
 
 ## Commandes utiles (depuis la racine du dépôt)
 

@@ -40,7 +40,7 @@
   <form onsubmit={submit}>
     <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" fill="#c7c7cc"/><circle cx="28" cy="22" r="9" fill="#fff"/><path d="M10 46c3-10 10-14 18-14s15 4 18 14a26 26 0 0 1-36 0z" fill="#fff"/></svg>
     <h2 id="lg-title">Connexion administrateur</h2>
-    <p class="sub">Donne accès à tout le disque du serveur, hors secrets. Chaque action est inscrite au journal.</p>
+    <p class="sub">Accès à tout le disque du serveur, hors secrets.</p>
     <label>Identifiant<input class="field" bind:value={user} autocomplete="username" required></label>
     <label>Mot de passe<input class="field" type="password" bind:value={password} autocomplete="current-password" required></label>
     {#if needCode}<label>Code à 6 chiffres<input class="field" bind:value={code} inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>{/if}

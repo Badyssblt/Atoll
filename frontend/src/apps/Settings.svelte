@@ -95,7 +95,7 @@
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Changement refusé.')
       pw = { old: '', next: '', again: '', error: '', busy: false }
-      store.toast('Mot de passe modifié (les autres appareils doivent se reconnecter)')
+      store.toast('Mot de passe modifié')
     } catch (err) { pw.error = err.message; pw.busy = false }
   }
   const snippet = $derived(info?.hook?.configured && info.hook.token ? hookSnippet(location.origin, info.hook.token, info.install_dir) : null)
@@ -146,25 +146,25 @@
           <div class="r">{@render row('Connexion administrateur')}<span class="v">{yes(info.login)}</span></div>
           <div class="r">{@render row('Terminal (tmux)')}<span class="v">{yes(info.terminal)}</span></div>
           <div class="r">{@render row('Centre d’apps')}<span class="v">{yes(info.store)}</span></div>
-          <div class="r">{@render row('Mode lecture seule', 'Aucune action possible sur le serveur')}<span class="v">{info.read_only ? 'Oui' : 'Non'}</span></div>
+          <div class="r">{@render row('Mode lecture seule')}<span class="v">{info.read_only ? 'Oui' : 'Non'}</span></div>
         </div>
 
         <h2>Date et heure</h2>
         <div class="grp">
-          <div class="r">{@render row('Fuseau horaire', 'Horaires des sauvegardes planifiées')}
+          <div class="r">{@render row('Fuseau horaire')}
             <select class="field" bind:value={draft.timezone}>{#each (tz.all.includes(draft.timezone) ? tz.all : [draft.timezone, ...tz.all]) as z}<option value={z}>{z}</option>{/each}</select></div>
         </div>
 
         <h2>Alimentation</h2>
         <div class="grp">
           {#if sys?.power}
-            <div class="r">{@render row('Redémarrer le serveur', 'Atoll revient tout seul')}<button class="btn" onclick={() => askPower('reboot')}>Redémarrer…</button></div>
+            <div class="r">{@render row('Redémarrer le serveur')}<button class="btn" onclick={() => askPower('reboot')}>Redémarrer…</button></div>
             <div class="r">{@render row('Éteindre le serveur', 'Il faudra l’allumer sur place')}<button class="btn danger" onclick={() => askPower('poweroff')}>Éteindre…</button></div>
           {:else}
             <div class="r">{@render row('Redémarrer et éteindre', info.read_only ? 'Désactivé : mode lecture seule' : 'Relance la commande d’installation sur le serveur pour l’activer')}<span class="v">Indisponible</span></div>
           {/if}
         </div>
-        <p class="foot">Les montages, les ports et l’accès à Docker ne se changent pas depuis l’app (elle ne peut pas élargir ses propres droits) : utilise la commande <code>atoll</code> sur le serveur (<code>atoll status</code>, <code>atoll update</code>, <code>atoll reconfigure</code>).</p>
+        <p class="foot">Montages, ports et accès à Docker : commande <code>atoll</code> sur le serveur.</p>
 
       {:else if pane === 'appearance'}
         <h2>Thème</h2>
@@ -201,7 +201,6 @@
           <button class="btn" onclick={() => fileEl.click()}>Choisir une image…</button>
           {#if prefs.customUrl}<button class="btn" onclick={() => prefs.removeImage()}>Supprimer l’image</button>{/if}
         </div>
-        <p class="foot">L’image reste dans ce navigateur : elle n’est pas envoyée au serveur.</p>
 
       {:else if pane === 'desktop'}
         <h2>Dock</h2>
@@ -209,16 +208,15 @@
           <div class="r">{@render row('Taille des icônes', `${prefs.dock} px`)}
             <input class="range" type="range" min={DOCK_MIN} max={DOCK_MAX} step="2" value={prefs.dock} aria-label="Taille des icônes du Dock"
                    oninput={(e) => prefs.set({ dock: Number(e.currentTarget.value) })}></div>
-          <div class="r">{@render row('Agrandissement au survol', 'Les icônes grossissent près du pointeur')}
+          <div class="r">{@render row('Agrandissement au survol')}
             <button class="switch" role="switch" aria-checked={prefs.magnify} aria-label="Agrandissement au survol" onclick={() => prefs.set({ magnify: !prefs.magnify })}></button></div>
-          <div class="r">{@render row('Apps épinglées', 'Remet le Dock dans son état d’origine')}<button class="btn" onclick={() => { wm.resetPins(); store.toast('Dock réinitialisé') }}>Réinitialiser</button></div>
+          <div class="r">{@render row('Apps épinglées')}<button class="btn" onclick={() => { wm.resetPins(); store.toast('Dock réinitialisé') }}>Réinitialiser</button></div>
         </div>
         <h2>Bureau</h2>
         <div class="grp">
-          <div class="r">{@render row('Widgets', 'Processeur, mémoire, disque et services sur le fond d’écran')}
+          <div class="r">{@render row('Widgets')}
             <button class="switch" role="switch" aria-checked={theme.widgets} aria-label="Widgets du bureau" onclick={() => theme.toggleWidgets()}></button></div>
         </div>
-        <p class="foot">Ces réglages sont propres à ce navigateur.</p>
         <div class="acts"><button class="btn" onclick={() => { prefs.reset(); theme.set('auto'); store.toast('Apparence réinitialisée') }}>Rétablir l’apparence par défaut</button></div>
 
       {:else if pane === 'network'}
@@ -261,13 +259,13 @@
         </div>
         <h2>Corbeille</h2>
         <div class="grp">
-          <div class="r">{@render row('Vider automatiquement après', 'Les fichiers supprimés restent récupérables')}
+          <div class="r">{@render row('Vider automatiquement après')}
             <span class="inl"><input class="field num" type="number" min="1" max="365" bind:value={draft.trash_days}> jours</span></div>
         </div>
         {#if info.host_mounted}
           <h2>Disque du serveur</h2>
           <div class="grp">
-            <div class="r">{@render row('Autoriser l’écriture', info.host_writable ? 'Modifier les fichiers du disque depuis Atoll' : 'Monté en lecture seule')}
+            <div class="r">{@render row('Autoriser l’écriture', info.host_writable ? '' : 'Monté en lecture seule')}
               <button class="switch" role="switch" aria-checked={!!draft.host_write} disabled={!info.host_writable || info.read_only} aria-label="Autoriser l’écriture sur le disque du serveur" onclick={() => (draft.host_write = !draft.host_write)}></button></div>
           </div>
           {#if !info.host_writable}<p class="foot">Pour l’autoriser : <code>atoll reconfigure --disk-write</code> sur le serveur.</p>{/if}

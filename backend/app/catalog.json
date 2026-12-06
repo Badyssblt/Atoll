@@ -442,7 +442,7 @@
       "--no-hosts",
       "--log-facility=-"
     ],
-    "note": "Concrètement, c'est le DNS de ton serveur : il associe tous les noms finissant par ton domaine (jellyfin.maison.lan, films.maison.lan…) à l'adresse Tailscale du serveur. Avec Traefik, tu tapes un nom au lieu d'une IP et d'un port. Il ne répond que pour ce domaine : le reste d'Internet n'est pas touché. Le domaine est celui choisi dans Traefik (panneau Adresses) ; si tu le changes, réinstalle cette app. Dernière étape : dire à Tailscale d'utiliser ce DNS pour ce domaine, en un clic dans Réglages › Tailnet, ou à la main dans la console Tailscale (DNS › Add nameserver › Custom, limité au domaine). Le port 53 n'est publié que sur l'adresse Tailscale."
+    "note": "Associe les noms de ton domaine à l'adresse Tailscale du serveur. Le domaine est celui choisi dans Traefik (panneau Adresses) ; si tu le changes, réinstalle cette app. Dernière étape : dire à Tailscale d'utiliser ce DNS pour ce domaine, en un clic dans Réglages › Tailnet, ou à la main dans la console Tailscale (DNS › Add nameserver › Custom, limité au domaine). Le port 53 n'est publié que sur l'adresse Tailscale."
   },
   {
     "id": "vaultwarden",
@@ -1276,8 +1276,7 @@
       "PGID": "0",
       "UID": "0",
       "GID": "0"
-    },
-    "note": "Le téléchargement de contenus protégés par le droit d'auteur peut être interdit : à toi de vérifier ce que tu as le droit de copier."
+    }
   },
   {
     "id": "adguard-home",
@@ -1373,8 +1372,7 @@
         "sub": "data",
         "label": "Notes et réglages"
       }
-    ],
-    "note": "À la première visite, choisis un mot de passe : il protège toutes tes notes."
+    ]
   },
   {
     "id": "drawio",
@@ -1485,8 +1483,7 @@
     ],
     "env": {
       "TZ": "Europe/Paris"
-    },
-    "note": "Crée ton compte à la première visite."
+    }
   },
   {
     "id": "wallos",
@@ -1518,8 +1515,7 @@
     ],
     "env": {
       "TZ": "Europe/Paris"
-    },
-    "note": "Connecte-toi avec le compte créé à la première visite."
+    }
   },
   {
     "id": "authentik",
@@ -1780,8 +1776,7 @@
     "env": {
       "DB_TYPE": "sqlite",
       "DB_FILEPATH": "/data/wiki.sqlite"
-    },
-    "note": "Base SQLite. L'assistant de première visite te fait créer le compte administrateur et choisir l'adresse du site."
+    }
   },
   {
     "id": "mosquitto",
