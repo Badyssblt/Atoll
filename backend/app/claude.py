@@ -82,8 +82,12 @@ def events_from(obj: dict) -> list[dict]:
                 # L'image (base64, lourde) reste dans le fichier : on n'envoie qu'une référence, voir ClaudeSessions.image().
                 out.append({"id": eid, "ts": ts, "kind": "image", "uuid": base, "index": i, "media": src["media_type"]})
         elif kind == "tool_use":
-            out.append({"id": eid, "ts": ts, "kind": "tool", "tool_use_id": b.get("id"),
-                        **tool_summary(b.get("name", ""), b.get("input"))})
+            ev = {"id": eid, "ts": ts, "kind": "tool", "tool_use_id": b.get("id"), **tool_summary(b.get("name", ""), b.get("input"))}
+            todos = (b.get("input") or {}).get("todos") if b.get("name") == "TodoWrite" else None
+            if isinstance(todos, list):  # liste de tâches de Claude, affichée au-dessus de la zone de saisie
+                ev["todos"] = [{"text": clip(t.get("content") or "", 200), "status": t.get("status") or "pending"}
+                               for t in todos[:50] if isinstance(t, dict)]
+            out.append(ev)
         elif kind == "tool_result":
             out.append({"id": eid, "ts": ts, "kind": "result", "tool_use_id": b.get("tool_use_id"),
                         "ok": not b.get("is_error"), "text": clip(result_text(b.get("content")).strip(), 400)})
@@ -105,12 +109,33 @@ def meta_from(obj: dict) -> dict:
         m["mode"] = obj["mode"]
     elif obj.get("permissionMode"):
         m["mode"] = obj["permissionMode"]
+    msg = obj.get("message") if obj.get("type") == "assistant" else None
+    if isinstance(msg, dict) and isinstance(msg.get("usage"), dict) and msg.get("model") != "<synthetic>":
+        u = msg["usage"]
+        if msg.get("model"):
+            m["model"] = msg["model"]
+        # Taille du contexte = ce que Claude a relu pour ce message (entrée + cache).
+        m["context"] = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
     for k_src, k_dst in (("cwd", "cwd"), ("gitBranch", "branch")):
         if obj.get(k_src):
             m[k_dst] = obj[k_src]
     if obj.get("timestamp"):
         m["last_activity"] = obj["timestamp"]
     return m
+
+
+USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def add_usage(st: dict, obj: dict) -> None:
+    """Cumule les tokens d'un message de Claude. Un message est écrit sur plusieurs lignes (une par bloc) avec le même
+    `usage` : on ne le compte qu'une fois, par identifiant de message."""
+    msg = obj.get("message") if obj.get("type") == "assistant" else None
+    if not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict) or msg.get("id") == st["mid"]:
+        return
+    st["mid"] = msg.get("id")
+    for k in USAGE_KEYS:
+        st["usage"][k] += int(msg["usage"].get(k) or 0)
 
 
 def parse_lines(raw: bytes, drop_first: bool) -> list[dict]:
@@ -144,7 +169,7 @@ class ClaudeSessions:
         self.projects = Path(home) / "projects" if home else None
         self.clock = clock
         self._cache: dict = {}
-        self._hist: dict = {}  # transcripts déjà lus en entier (3 au plus)
+        self._hist: dict = {}  # transcripts déjà lus en entier (6 au plus)
 
     @property
     def configured(self) -> bool:
@@ -183,7 +208,7 @@ class ClaudeSessions:
         title = (meta.get("custom_title") or meta.get("ai_title") or meta.get("summary") or first or meta.get("last_prompt")
                  or Path(meta.get("cwd", path.parent.name)).name)
         res = {"id": path.stem, "title": clip(title, 70), "renamed": bool(meta.get("custom_title")), "cwd": meta.get("cwd"),
-               "branch": meta.get("branch"), "mode": meta.get("mode"), "mode_label": MODE_LABELS.get(meta.get("mode"), meta.get("mode")),
+               "branch": meta.get("branch"), "model": meta.get("model"), "context": meta.get("context"), "mode": meta.get("mode"), "mode_label": MODE_LABELS.get(meta.get("mode"), meta.get("mode")),
                "last_activity": meta.get("last_activity"), "preview": clip(preview, 140), "root": root,
                "real": bool(first and replies),  # une vraie conversation : un message de l'utilisateur et une réponse de Claude
                "active": self.clock() - st.st_mtime < ACTIVE_SECONDS}
@@ -242,7 +267,7 @@ class ClaudeSessions:
         size = path.stat().st_size
         st = self._hist.get(str(path))
         if st is None or st["offset"] > size:  # première lecture, ou fichier remplacé / tronqué
-            st = {"offset": 0, "events": []}
+            st = {"offset": 0, "events": [], "usage": dict.fromkeys(USAGE_KEYS, 0), "mid": None}
         with open(path, "rb") as f:
             f.seek(st["offset"])
             buf = b""
@@ -251,8 +276,10 @@ class ClaudeSessions:
                 *whole, buf = buf.split(b"\n")
                 for obj in parse_lines(b"\n".join(whole), False):
                     st["events"] += events_from(obj)
+                    add_usage(st, obj)
                 st["offset"] += sum(len(x) + 1 for x in whole)
-        if len(self._hist) >= 3:
+        self._hist.pop(str(path), None)  # le plus récemment lu passe en dernier : c'est le plus ancien qui sort
+        if len(self._hist) >= 6:
             self._hist.pop(next(iter(self._hist)))
         self._hist[str(path)] = st
         return st
@@ -264,7 +291,7 @@ class ClaudeSessions:
         events = st["events"]
         end = len(events) if before is None else max(0, min(before, len(events)))
         start = max(0, end - limit)
-        return {"events": events[start:end], "offset": st["offset"], "start": start, "total": len(events)}
+        return {"events": events[start:end], "offset": st["offset"], "start": start, "total": len(events), "usage": dict(st["usage"])}
 
     async def follow(self, path: Path, offset: int, interval: float = 1.0):
         """Produit (événements, méta) à chaque ajout dans le fichier. Gère la ligne partielle de fin."""

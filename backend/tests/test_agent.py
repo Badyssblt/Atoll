@@ -73,7 +73,7 @@ def test_create_starts_then_sends_and_audits():
         out = c.post("/api/agent/sessions", json={"cwd": "/home/u/projet", "text": " bonjour "}).json()
         assert [x["op"] for x in r.calls if x["op"] != "list"] == ["start", "send"]
         start, send = [x for x in r.calls if x["op"] in ("start", "send")]
-        assert start == {"op": "start", "sid": out["id"], "cwd": "/home/u/projet", "resume": False, "mode": "default"}
+        assert start == {"op": "start", "sid": out["id"], "cwd": "/home/u/projet", "resume": False, "mode": "default", "model": "default"}
         assert send["text"] == "bonjour"
         assert c.get("/api/audit").json()["entries"][0]["action"] == "agent-start"
         assert c.post("/api/agent/sessions", json={"cwd": "relatif", "text": "x"}).status_code == 400
@@ -141,3 +141,34 @@ async def test_interrupt_refuses_pending_permissions_of_that_session():
             break
         await asyncio.sleep(0.01)
     assert next(c for c in runner.calls if c["op"] == "respond")["behavior"] == "deny" and not broker.pending
+
+
+def test_model_is_chosen_at_start_and_can_change_afterwards():
+    r = FakeRunner()
+    with TestClient(app_for(r)) as c:
+        assert c.post("/api/agent/sessions", json={"cwd": "/home/u/p", "text": "x", "model": "gpt"}).status_code == 400
+        sid = c.post("/api/agent/sessions", json={"cwd": "/home/u/p", "text": "x", "model": "opus", "mode": "plan"}).json()["id"]
+        assert [(x["model"], x["mode"]) for x in r.calls if x["op"] == "start"][0] == ("opus", "plan")
+        assert c.post(f"/api/agent/sessions/{sid}/model", json={"model": "--danger"}).status_code == 400
+        assert c.post(f"/api/agent/sessions/{sid}/model", json={"model": "haiku"}).status_code == 200
+        assert r.calls[-1] == {"op": "model", "sid": sid, "model": "haiku"}
+        assert c.get("/api/audit").json()["entries"][0]["action"] == "agent-model"
+
+
+def test_running_lists_alive_sessions_with_their_state():
+    class ListRunner(FakeRunner):
+        async def call(self, req, timeout=10):
+            if req["op"] == "list":
+                return {"sessions": [{"sid": SID, "cwd": "/p", "alive": True, "running": True},
+                                     {"sid": "x" * 36, "cwd": "/q", "alive": False, "running": False}]}
+            return await super().call(req, timeout)
+    with TestClient(app_for(ListRunner())) as c:
+        assert c.get("/api/agent/running").json() == {"sessions": [{"id": SID, "cwd": "/p", "status": "running"}]}
+    with TestClient(app_for(FakeRunner(down=True))) as c:
+        assert c.get("/api/agent/running").json() == {"sessions": []}
+
+
+def test_live_reports_the_model_announced_by_claude():
+    live = Live(SID, "/p", model="sonnet")
+    live.feed({"type": "system", "subtype": "init", "model": "claude-sonnet-5-5"})
+    assert (live.view()["model"], live.view()["model_id"]) == ("sonnet", "claude-sonnet-5-5")

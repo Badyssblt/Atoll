@@ -86,7 +86,12 @@ proj.mkdir(parents=True, exist_ok=True)
 rows = [
     dict(type="user", uuid="u1", timestamp="2026-12-03T09:00:00Z", cwd=CWD, gitBranch="claude/menu-pause", permissionMode="auto",
          message=dict(role="user", content="Ajoute un menu pause et lance les tests")),
-    dict(type="assistant", uuid="a1", timestamp="2026-12-03T09:00:05Z", message=dict(role="assistant", content=[
+    dict(type="assistant", uuid="a1", timestamp="2026-12-03T09:00:05Z", message=dict(
+        id="msg_1", role="assistant", model="claude-opus-5-5",
+        usage=dict(input_tokens=12, output_tokens=1840, cache_read_input_tokens=61000, cache_creation_input_tokens=4200), content=[
+        dict(type="tool_use", id="t0", name="TodoWrite", input=dict(todos=[
+            dict(content="Lire le gestionnaire d'entrées", status="completed"), dict(content="Créer PauseMenu.cs", status="in_progress"),
+            dict(content="Lancer les tests", status="pending")])),
         dict(type="text", text="Je commence par lire le gestionnaire d'entrées."),
         dict(type="tool_use", id="t1", name="Read", input=dict(file_path="Assets/Scripts/Input.cs")),
         dict(type="tool_use", id="t2", name="Edit", input=dict(file_path="Assets/Scripts/PauseMenu.cs")),
@@ -117,7 +122,7 @@ class FakeAgents(Runner):
             asyncio.ensure_future(self.reply(q, req["text"]))
         if req["op"] == "respond":
             q.put_nowait({"type": "user", "parent_tool_use_id": None, "message": {"content": [{"type": "tool_result", "tool_use_id": "w1", "content": "ok"}]}})
-        return {"ok": True, "sessions": []}
+        return {"ok": True, "sessions": [{"sid": k, "cwd": CWD, "alive": True, "running": False} for k in self.queues if len(k) == 36]}
 
     async def reply(self, q, text):
         ev = lambda e: q.put_nowait({"type": "stream_event", "parent_tool_use_id": None, "event": e})

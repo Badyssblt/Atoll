@@ -76,6 +76,8 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 
 ## Fichiers de l'administrateur et nouvelles apps : points non vérifiés
 
+- App Claude (version « Desktop ») : jamais essayé avec le vrai `claude -p`. À vérifier : que `set_model` (requête de contrôle en flux JSON) change bien le modèle en cours de route, que `/compact` envoyé comme message en mode `-p` compacte réellement, que les alias `opusplan` / `sonnet[1m]` sont acceptés par la version installée, et que le mode `plan` se choisit au démarrage et en cours de route.
+
 - Santé des disques : `atoll-smart` et le format JSON de `smartctl` ne sont testés qu'avec des fichiers d'exemple. Non vérifié sur le vrai serveur (NVMe Intel) : installation de smartmontools, droits de `/run/atoll/smart`, valeurs lues.
 
 - Relais `frame-proxy` : testé à la main contre le vrai Stirling PDF (en-tête retiré, page servie), mais pas encore déployé via compose ni vu dans une fenêtre d'Atoll. Apps à WebSocket non prises en charge par le relais.

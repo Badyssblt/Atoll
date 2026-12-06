@@ -438,3 +438,21 @@ def test_decide_refused_in_read_only_and_bad_behavior(home):
         assert c.post("/api/claude/permissions/abc", json={"behavior": "allow"}).status_code == 403
     with TestClient(app_for(home, FakeTmux(PANES))) as c:
         assert c.post("/api/claude/permissions/abc", json={"behavior": "peut-etre"}).status_code == 400
+
+
+def test_usage_model_and_context_count_each_message_once(home):
+    usage = {"input_tokens": 10, "output_tokens": 50, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 200}
+    msg = lambda i, block: line(type="assistant", uuid=f"m{i}", timestamp="2026-12-03T10:01:00Z", message={
+        "id": "msg_1", "role": "assistant", "model": "claude-opus-5-5", "usage": usage, "content": [block]})
+    path = home / "projects/-home-u-projet" / f"{SID}.jsonl"
+    with open(path, "a", encoding="utf-8") as f:  # un message, deux lignes (une par bloc), même usage
+        f.write(msg(1, {"type": "text", "text": "ok"}) + msg(2, {"type": "tool_use", "id": "t9", "name": "TodoWrite",
+                "input": {"todos": [{"content": "Lire", "status": "completed"}, {"content": "Corriger", "status": "in_progress"}]}}))
+        f.write(line(type="assistant", uuid="m3", message={"id": "msg_s", "model": "<synthetic>", "usage": {"input_tokens": 0}, "content": []}))
+    s = ClaudeSessions(str(home))
+    h = s.history(path)
+    assert h["usage"] == usage
+    m = s.meta(path)
+    assert (m["model"], m["context"]) == ("claude-opus-5-5", 1210)
+    todo = next(e for e in h["events"] if e.get("todos"))
+    assert todo["todos"] == [{"text": "Lire", "status": "completed"}, {"text": "Corriger", "status": "in_progress"}]

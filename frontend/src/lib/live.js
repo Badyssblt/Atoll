@@ -1,26 +1,35 @@
 // Un seul EventSource (/api/live) pour tous les flux permanents : les navigateurs limitent à 6 les connexions
 // HTTP/1.1 par serveur, et trois flux par onglet bloquaient tout le reste dès le deuxième onglet.
 let es = null
-const refs = new Set()
+const listeners = new Set() // [nom, fonction]
 const states = new Set()
+
+function open() {
+  es = new EventSource('/api/live')
+  es.onopen = () => states.forEach((f) => f(true))
+  es.onerror = () => states.forEach((f) => f(false))
+  for (const [name, fn] of listeners) es.addEventListener(name, fn)
+}
 
 /** S'abonne à un flux nommé ; renvoie la fonction de désabonnement. `onstate(true|false)` suit la connexion. */
 export function subscribe(name, onmsg, onstate) {
-  if (!es) {
-    es = new EventSource('/api/live')
-    es.onopen = () => states.forEach((f) => f(true))
-    es.onerror = () => states.forEach((f) => f(false))
-  }
-  const listener = (e) => onmsg(JSON.parse(e.data))
-  es.addEventListener(name, listener)
+  const entry = [name, (e) => onmsg(JSON.parse(e.data))]
+  listeners.add(entry)
   states.add(onstate)
-  const token = {}
-  refs.add(token)
+  if (es) es.addEventListener(name, entry[1])
+  else open()
   if (es.readyState === 1) onstate(true)
   return () => {
-    es?.removeEventListener(name, listener)
+    es?.removeEventListener(name, entry[1])
+    listeners.delete(entry)
     states.delete(onstate)
-    refs.delete(token)
-    if (!refs.size) { es?.close(); es = null }
+    if (!listeners.size) { es?.close(); es = null }
   }
+}
+
+/** Rouvre le flux : le serveur choisit les flux selon la session (connexion, déconnexion). */
+export function reconnect() {
+  if (!es) return
+  es.close()
+  open()
 }

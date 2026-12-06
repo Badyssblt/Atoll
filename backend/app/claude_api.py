@@ -20,7 +20,8 @@ async def session_stream(sessions: ClaudeSessions, path):
     h = await asyncio.to_thread(sessions.history, path)
     yield f"event: history\ndata: {json.dumps({**h, 'meta': sessions.meta(path)})}\n\n"
     async for events, _ in sessions.follow(path, h["offset"]):
-        yield f"data: {json.dumps({'events': events, 'meta': sessions.meta(path)})}\n\n"
+        usage = (await asyncio.to_thread(sessions.history, path, 0))["usage"]  # relecture incrémentale : seules les lignes ajoutées
+        yield f"data: {json.dumps({'events': events, 'meta': sessions.meta(path), 'usage': usage})}\n\n"
 
 
 class SendBody(BaseModel):

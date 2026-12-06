@@ -76,14 +76,16 @@ def blocks_of(ev: dict) -> list[dict]:
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
-MODES = ("default", "acceptEdits", "auto", "bypassPermissions")
+MODES = ("default", "acceptEdits", "plan", "auto", "bypassPermissions")
+MODELS = ("default", "opus", "sonnet", "haiku", "opusplan", "opus[1m]", "sonnet[1m]")  # alias de Claude Code, même liste que le service
 
 
 class Live:
     """Ce qui se passe en ce moment dans une session : texte en cours d'écriture, sous-agents, état."""
 
-    def __init__(self, sid: str, cwd: str, mode: str = "default"):
-        self.sid, self.cwd, self.mode = sid, cwd, mode
+    def __init__(self, sid: str, cwd: str, mode: str = "default", model: str = "default"):
+        self.sid, self.cwd, self.mode, self.model = sid, cwd, mode, model
+        self.model_id = ""  # modèle réellement utilisé, annoncé par claude au démarrage
         self.blocks: dict[int, dict] = {}
         self.agents: dict[str, dict] = {}
         self.running = False
@@ -119,6 +121,8 @@ class Live:
         elif t == "result":
             self.running, self.blocks = False, {}
             self.result = {"cost": ev.get("total_cost_usd"), "ms": ev.get("duration_ms"), "turns": ev.get("num_turns"), "error": bool(ev.get("is_error"))}
+        elif t == "system" and ev.get("subtype") == "init":
+            self.model_id = ev.get("model") or ""
         elif t == "exit":
             self.running, self.stopped = False, True
         elif t == "stderr":
@@ -141,7 +145,8 @@ class Live:
         blocks = [{"type": b["type"], "name": b["name"], "text": b["text"][-TEXT_MAX:], "target": clip(b["json"], 200) if b["type"] == "tool_use" else ""}
                   for _, b in sorted(self.blocks.items())]
         status = "stopped" if self.stopped else "waiting" if self.waiting else "running" if self.running else "idle"
-        return {"id": self.sid, "status": status, "blocks": blocks, "agents": list(self.agents.values()), "error": self.error, "result": self.result, "mode": self.mode}
+        return {"id": self.sid, "status": status, "blocks": blocks, "agents": list(self.agents.values()), "error": self.error, "result": self.result, "mode": self.mode,
+                "model": self.model, "model_id": self.model_id}
 
 
 class Agents:
@@ -153,7 +158,8 @@ class Agents:
 
     def view(self, sid: str) -> dict:
         live = self.live.get(sid)
-        return live.view() if live else {"id": sid, "status": "idle", "blocks": [], "agents": [], "error": "", "result": None, "mode": "default"}
+        return live.view() if live else {"id": sid, "status": "idle", "blocks": [], "agents": [], "error": "", "result": None, "mode": "default",
+                                                       "model": "default", "model_id": ""}
 
     def _publish(self, sid: str) -> None:
         snap = self.view(sid)
@@ -162,12 +168,12 @@ class Agents:
                 q.get_nowait()  # le plus récent l'emporte : un client lent ne retarde jamais Claude
             q.put_nowait(snap)
 
-    async def ensure(self, sid: str, cwd: str, resume: bool, mode: str = "default") -> None:
+    async def ensure(self, sid: str, cwd: str, resume: bool, mode: str = "default", model: str = "default") -> None:
         """Démarre (ou retrouve) la session côté hôte et se met à la suivre."""
-        await self.runner.call({"op": "start", "sid": sid, "cwd": cwd, "resume": resume, "mode": mode})
+        await self.runner.call({"op": "start", "sid": sid, "cwd": cwd, "resume": resume, "mode": mode, "model": model})
         task = self._tasks.get(sid)
         if not task or task.done():
-            self.live[sid] = Live(sid, cwd, mode)  # le service rejoue tout depuis le début : l'état se reconstruit
+            self.live[sid] = Live(sid, cwd, mode, model)  # le service rejoue tout depuis le début : l'état se reconstruit
             self._tasks[sid] = asyncio.ensure_future(self._follow(self.live[sid]))
 
     async def _follow(self, live: Live) -> None:
@@ -224,10 +230,15 @@ class NewBody(BaseModel):
     cwd: str
     text: str
     mode: str = "default"
+    model: str = "default"
 
 
 class ModeBody(BaseModel):
     mode: str
+
+
+class ModelBody(BaseModel):
+    model: str
 
 
 class MessageBody(BaseModel):
@@ -274,12 +285,14 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
             raise HTTPException(400, "Choisis un dossier (chemin absolu) et écris un premier message")
         if body.mode not in MODES:
             raise HTTPException(400, "Mode inconnu")
+        if body.model not in MODELS:
+            raise HTTPException(400, "Modèle inconnu")
         sid = str(uuid.uuid4())
 
         async def go():
-            await agents.ensure(sid, body.cwd, False, body.mode)
+            await agents.ensure(sid, body.cwd, False, body.mode, body.model)
             await agents.runner.call({"op": "send", "sid": sid, "text": text})
-        await run(who, "agent-start", sid, go(), f"{body.cwd[:120]} · {body.mode} · {len(text)} caractères")
+        await run(who, "agent-start", sid, go(), f"{body.cwd[:120]} · {body.mode} · {body.model} · {len(text)} caractères")
         return {"id": sid}
 
     @r.post("/sessions/{sid}/send")
@@ -293,7 +306,7 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
             raise HTTPException(404, "Session inconnue")
 
         async def go():
-            await agents.ensure(sid, cwd, bool(path), live.mode if live else "default")
+            await agents.ensure(sid, cwd, bool(path), live.mode if live else "default", live.model if live else "default")
             await agents.runner.call({"op": "send", "sid": sid, "text": text})
         await run(who, "agent-send", sid, go(), f"{len(text)} caractères")
         return {"sent": True}
@@ -309,12 +322,46 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
             raise HTTPException(404, "Session inconnue")
 
         async def go():
-            await agents.ensure(sid, cwd, bool(path), body.mode)  # la session s'arrête au repos : on la relance déjà dans ce mode
+            await agents.ensure(sid, cwd, bool(path), body.mode, live.model if live else "default")  # la session s'arrête au repos : on la relance déjà dans ce mode
             await agents.runner.call({"op": "mode", "sid": sid, "mode": body.mode})
             agents.live[sid].mode = body.mode
             agents._publish(sid)
         await run(who, "agent-mode", sid, go(), body.mode)
         return {"ok": True}
+
+    @r.post("/sessions/{sid}/model")
+    async def set_model(sid: str, body: ModelBody, request: Request):
+        who = writable(request)
+        if body.model not in MODELS:
+            raise HTTPException(400, "Modèle inconnu")
+        live, path = agents.live.get(need_id(sid)), sessions.find(sid)
+        cwd = live.cwd if live else (sessions.meta(path).get("cwd") if path else None)
+        if not cwd:
+            raise HTTPException(404, "Session inconnue")
+
+        async def go():
+            await agents.ensure(sid, cwd, bool(path), live.mode if live else "default", body.model)
+            await agents.runner.call({"op": "model", "sid": sid, "model": body.model})
+            agents.live[sid].model = body.model
+            agents._publish(sid)
+        await run(who, "agent-model", sid, go(), body.model)
+        return {"ok": True}
+
+    @r.get("/running")
+    async def running():
+        """Sessions que le service fait tourner en ce moment, avec leur état (travaille, attend ton accord, prête)."""
+        try:
+            listed = (await agents.runner.call({"op": "list"}, 3)).get("sessions") or []
+        except RunnerError:
+            return {"sessions": []}
+        out = []
+        for x in listed:
+            if not isinstance(x, dict) or not x.get("alive"):
+                continue
+            sid = x.get("sid", "")
+            st = agents.view(sid)["status"] if sid in agents.live else ("running" if x.get("running") else "idle")
+            out.append({"id": sid, "cwd": x.get("cwd"), "status": "idle" if st == "stopped" else st})
+        return {"sessions": out}
 
     @r.post("/sessions/{sid}/interrupt")
     async def interrupt(sid: str, request: Request):

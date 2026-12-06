@@ -9,9 +9,10 @@ l'utilisateur seulement) et ne comprend que quelques ordres JSON, une ligne chac
   {"op":"attach","sid":UUID,"since":0}                         rejoue les évènements depuis `since`, puis les envoie en direct
   {"op":"send","sid":UUID,"text":"…"}                          envoie un message à Claude
   {"op":"respond","sid":UUID,"request_id":"…","behavior":"allow"|"deny","message":"…"}   répond à une demande de permission
+  {"op":"mode","sid":UUID,"mode":"…"}   {"op":"model","sid":UUID,"model":"opus"}   change le mode / le modèle en cours de route
   {"op":"interrupt","sid":UUID}   {"op":"stop","sid":UUID}   {"op":"list"}
 
-Les arguments de `claude` sont fixes (jamais ceux d'Atoll) : mode de permission « default » (Claude demande avant d'agir),
+Les arguments de `claude` sont fixes (jamais ceux d'Atoll) : mode de permission et modèle pris dans une liste fermée,
 dossier existant et absolu, identifiant au format UUID. Les sessions inactives sont arrêtées pour libérer la mémoire ;
 Atoll les relance avec `--resume` au message suivant.
 """
@@ -25,7 +26,8 @@ import time
 
 SOCK = os.environ.get("ATOLL_CLAUDE_SOCK", "/run/atoll/claude.sock")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-MODES = ("default", "acceptEdits", "auto", "bypassPermissions")
+MODES = ("default", "acceptEdits", "plan", "auto", "bypassPermissions")
+MODELS = ("default", "opus", "sonnet", "haiku", "opusplan", "opus[1m]", "sonnet[1m]")  # alias de Claude Code, jamais une valeur libre
 MAX_SESSIONS = int(os.environ.get("ATOLL_CLAUDE_MAX", "5"))
 IDLE_SECONDS = int(os.environ.get("ATOLL_CLAUDE_IDLE", "1800"))
 KEEP = 3000          # évènements gardés par session pour rejouer à un client qui se reconnecte
@@ -108,9 +110,11 @@ async def pump(s: Session) -> None:
     s.emit({"type": "exit", "code": code})
 
 
-async def start(sid: str, cwd: str, resume: bool, mode: str = "default") -> dict:
+async def start(sid: str, cwd: str, resume: bool, mode: str = "default", model: str = "default") -> dict:
     if mode not in MODES:
         return {"error": "mode inconnu"}
+    if model not in MODELS:
+        return {"error": "modèle inconnu"}
     if not UUID_RE.match(sid or ""):
         return {"error": "identifiant invalide"}
     if (s := sessions.get(sid)) and s.alive:
@@ -124,7 +128,7 @@ async def start(sid: str, cwd: str, resume: bool, mode: str = "default") -> dict
         return {"error": "claude est introuvable sur le serveur"}
     cmd = [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
            "--include-partial-messages", "--permission-mode", mode, "--permission-prompt-tool", "stdio",
-           "--resume" if resume else "--session-id", sid]
+           "--resume" if resume else "--session-id", sid] + (["--model", model] if model != "default" else [])
     s = sessions[sid] = Session(sid, cwd)
     s.mode = mode
     try:
@@ -161,7 +165,7 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
     if op == "list":
         return {"sessions": [{"sid": x.sid, "cwd": x.cwd, "alive": x.alive, "running": x.running, "seq": x.seq, "mode": x.mode} for x in sessions.values()]}
     if op == "start":
-        return await start(sid, req.get("cwd"), bool(req.get("resume")), req.get("mode") or "default")
+        return await start(sid, req.get("cwd"), bool(req.get("resume")), req.get("mode") or "default", req.get("model") or "default")
     s = sessions.get(sid) if isinstance(sid, str) else None
     if not s:
         return {"error": "session inconnue"}
@@ -211,6 +215,12 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
         s.mode = mode
         return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}",
                                      "request": {"subtype": "set_permission_mode", "mode": mode}})}
+    if op == "model":
+        model = req.get("model")
+        if model not in MODELS:
+            return {"error": "modèle inconnu"}
+        return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}",
+                                     "request": {"subtype": "set_model", "model": model}})}
     if op == "interrupt":
         asyncio.ensure_future(hard_stop(s, s.turn))
         return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}", "request": {"subtype": "interrupt"}})}

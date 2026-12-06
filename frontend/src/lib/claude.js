@@ -75,18 +75,43 @@ export function dayLabel(iso, now = Date.now()) {
  * Sessions filtrées par `query` (titre, dossier, branche, dernier message) puis groupées : par date ('date') ou par dossier ('project').
  * Renvoie [{ label, items }] ; l'ordre d'entrée (le plus récent d'abord) est conservé, les dossiers sont classés par activité récente.
  */
-export function groupSessions(sessions, { by = 'date', query = '', now = Date.now() } = {}) {
+export function groupSessions(sessions, { by = 'date', query = '', now = Date.now(), running = new Map() } = {}) {
   const q = query.trim().toLowerCase()
   const kept = !q ? sessions : sessions.filter((s) =>
     [s.title, baseName(s.cwd), s.branch, s.preview].some((v) => (v || '').toLowerCase().includes(q)))
-  const groups = new Map()
+  const groups = new Map([['En cours', []]]) // sessions lancées par l'app ou actives dans un terminal, toujours en haut
   for (const s of kept) {
-    const label = by === 'project' ? baseName(s.cwd) || 'Sans dossier' : dayLabel(s.last_activity, now)
+    const label = running.has(s.id) || s.active ? 'En cours'
+      : by === 'project' ? baseName(s.cwd) || 'Sans dossier' : dayLabel(s.last_activity, now)
     if (!groups.has(label)) groups.set(label, [])
     groups.get(label).push(s)
   }
-  return [...groups].map(([label, items]) => ({ label, items }))
+  return [...groups].filter(([, items]) => items.length).map(([label, items]) => ({ label, items }))
 }
+
+// ---------- modèle, tokens, tâches ----------
+
+/** « claude-opus-5-5 » → « Opus 5.5 » ; un alias (« sonnet ») garde sa forme. */
+export function modelName(id) {
+  if (!id) return ''
+  const m = /claude-(?:\d+-)?([a-z]+)-(\d+)(?:-(\d))?/.exec(id)
+  if (!m) return id.charAt(0).toUpperCase() + id.slice(1)
+  return `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? '.' + m[3] : ''}`
+}
+
+/** 950 → « 950 », 45 200 → « 45 k », 1 250 000 → « 1,3 M ». */
+export function fmtTokens(n) {
+  n = n || 0
+  if (n < 1000) return String(n)
+  if (n < 1e6) return `${n < 10000 ? (n / 1000).toFixed(1).replace('.', ',') : Math.round(n / 1000)} k`
+  return `${(n / 1e6).toFixed(1).replace('.', ',')} M`
+}
+
+/** Fenêtre de contexte : 1 M pour les variantes [1m] (ou si on l'a déjà dépassée), sinon 200 k. */
+export const contextLimit = (model, used = 0) => (/\[1m\]/.test(model || '') || used > 200000 ? 1e6 : 200000)
+
+/** Dernière liste de tâches écrite par Claude (outil TodoWrite), ou null. */
+export const latestTodos = (events) => events.findLast((e) => e.todos)?.todos ?? null
 
 // ---------- conversation ----------
 
@@ -122,7 +147,7 @@ export function groupEvents(events) {
     } else if (e.kind === 'image') {
       run = null
       blocks.push({ type: 'image', id: e.id, uuid: e.uuid, index: e.index })
-    } else if (e.kind === 'tool') {
+    } else if (e.kind === 'tool' && !e.todos) { // la liste de tâches a son propre panneau
       if (!run) blocks.push((run = { type: 'tools', id: e.id, items: [], failures: [] }))
       run.items.push(e)
     } else if (e.kind === 'result' && !e.ok && run) {

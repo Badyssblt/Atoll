@@ -4,6 +4,7 @@
   import { permissions } from './lib/permissions.svelte.js'
   import { update } from './lib/update.svelte.js'
   import { session } from './lib/auth.svelte.js'
+  import { reconnect } from './lib/live.js'
   import { wm } from './lib/wm.svelte.js'
   import { APPS, LAUNCHABLE } from './lib/wm.js'
   import Wallpaper from './components/Wallpaper.svelte'
@@ -60,6 +61,13 @@
   $effect(() => {
     store.start(); system.start(); permissions.start(); update.start(); session.refresh()
     return () => { store.stop(); system.stop(); permissions.stop(); update.stop() }
+  })
+  // Connexion ou déconnexion : le flux en direct et les demandes de Claude dépendent du rôle, on les relit.
+  let role = null
+  $effect(() => {
+    if (!session.loaded) return
+    if (role !== null && session.role !== role) { reconnect(); permissions.stop(); permissions.start() }
+    role = session.role
   })
 
   const top = $derived(wm.focused)

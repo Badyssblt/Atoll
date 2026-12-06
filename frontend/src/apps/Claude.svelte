@@ -2,7 +2,7 @@
   import { useMenus } from '../lib/appmenu.svelte.js'
   import Icon from '../components/Icon.svelte'
   import { permissions } from '../lib/permissions.svelte.js'
-  import { ago, baseName, groupEvents, groupSessions, mergeEvents, prependEvents, modeTone, renderMarkdown, summarize, toolsSummary, TOOL_LABELS } from '../lib/claude.js'
+  import { ago, baseName, groupEvents, groupSessions, mergeEvents, prependEvents, modeTone, renderMarkdown, summarize, toolsSummary, TOOL_LABELS, modelName, fmtTokens, contextLimit, latestTodos } from '../lib/claude.js'
   const TONE = { ok: 'ok', info: '', off: '', warn: 'warn', danger: 'bad' }
 
   let info = $state(null)
@@ -23,7 +23,13 @@
   let newCwd = $state('')
   let newText = $state('')
   let newMode = $state('default')
-  const MODES = [['default', 'Demander avant d’agir'], ['acceptEdits', 'Accepter les modifications'], ['auto', 'Auto'], ['bypassPermissions', 'Tout autoriser ⚠']]
+  const MODES = [['default', 'Demander avant d’agir'], ['acceptEdits', 'Accepter les modifications'], ['plan', 'Planifier'], ['auto', 'Auto'], ['bypassPermissions', 'Tout autoriser ⚠']]
+  const MODELS = [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku'], ['opusplan', 'Opus pour planifier'], ['sonnet[1m]', 'Sonnet 1 M']]
+  let newModel = $state(localStorage.getItem('homelab.claude.model') || 'default')
+  let running = $state(new Map())  // sessions que le service fait tourner : id → travaille / attend / prête
+  let usage = $state(null)         // tokens cumulés de la conversation ouverte
+  let copied = $state('')
+  let cwdOf = $state({})
   let creating = $state(false)
   let otherDir = $state(false)   // dossier saisi à la main plutôt que choisi parmi les récents
   let note = $state('')
@@ -34,8 +40,26 @@
   const setBy = (v) => { by = v; localStorage.setItem('homelab.claude.group', v) }
 
   useMenus(() => [
-    { label: 'Sessions', items: [{ label: 'Actualiser', run: refresh }] },
+    { label: 'Sessions', items: [
+      ...(agentOn ? [{ label: 'Nouvelle conversation', run: compose }] : []),
+      { label: 'Actualiser', run: refresh },
+    ] },
+    ...(selected && agentOn ? [{ label: 'Conversation', items: [
+      { label: 'Compacter le contexte', run: () => sendText('/compact') },
+      ...(busy ? [{ label: 'Interrompre (Échap)', run: interrupt }] : []),
+      ...(running.has(selected) ? [{ label: 'Arrêter la session', run: stopSession }] : []),
+    ] }] : []),
   ])
+  async function loadRunning() {
+    try {
+      const r = await fetch('/api/agent/running')
+      if (r.ok) {
+        const list = (await r.json()).sessions
+        running = new Map(list.map((x) => [x.id, x.status]))
+        cwdOf = Object.fromEntries(list.map((x) => [x.id, x.cwd]))
+      }
+    } catch { /* on garde l'état connu */ }
+  }
   async function refresh(tries = 4) {
     try {
       const r = await fetch('/api/claude/sessions')
@@ -49,8 +73,10 @@
   }
   $effect(() => {
     refresh()
+    loadRunning()
     const t = setInterval(refresh, 15000)
-    return () => { clearInterval(t); es?.close(); ls?.close() }
+    const u = setInterval(loadRunning, 5000)
+    return () => { clearInterval(t); clearInterval(u); es?.close(); ls?.close() }
   })
 
   function open(s) {
@@ -60,6 +86,7 @@
     events = []
     start = 0
     panes = null
+    usage = null
     note = ''
     es = new EventSource(`/api/claude/sessions/${s.id}/stream`)
     es.addEventListener('history', (e) => {
@@ -67,12 +94,14 @@
       events = d.events
       start = d.start
       meta = d.meta
+      usage = d.usage
       scroll()
     })
     es.onmessage = (e) => {
       const d = JSON.parse(e.data)
       events = mergeEvents(events, d.events)
       meta = d.meta
+      if (d.usage) usage = d.usage
       scroll()
     }
     watchLive(s.id)
@@ -125,17 +154,31 @@
       : r.status === 403 ? 'Mode lecture seule.' : "tmux n'a pas accepté la commande.")
   }
 
-  async function send() {
-    const msg = text.trim()
+  const send = () => sendText(text.trim(), true)
+  async function sendText(msg, fromBox = false) {
     if (!msg || sending) return
     sending = true
     note = ''
     try {
       if (agentOn) await agentPost(`${selected}/send`, { text: msg })
       else await post('send', { text: msg })
-      text = ''
+      if (fromBox) text = ''
       if (agentOn) pending = msg
     } catch (e) { note = e.message } finally { sending = false }
+  }
+
+  async function setModel(model) {
+    note = ''
+    try { await agentPost(`${selected}/model`, { model }) } catch (e) { note = e.message }
+  }
+
+  async function stopSession() {
+    note = ''
+    try { await agentPost(`${selected}/stop`); await loadRunning() } catch (e) { note = e.message }
+  }
+
+  async function copy(t, id) {
+    try { await navigator.clipboard.writeText(t); copied = id; setTimeout(() => { if (copied === id) copied = '' }, 1500) } catch { /* presse-papiers refusé */ }
   }
 
   // Lance `claude --resume` dans tmux sur le serveur, puis attend que Claude Code soit prêt à recevoir des messages.
@@ -187,12 +230,15 @@
     note = ''
     try {
       const r = await fetch('/api/agent/sessions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: newCwd.trim(), text: newText.trim(), mode: newMode }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: newCwd.trim(), text: newText.trim(), mode: newMode, model: newModel }),
       })
       const d = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(d.detail || 'Impossible de démarrer la conversation.')
+      localStorage.setItem('homelab.claude.model', newModel)
+      loadRunning()
       const sent = newText.trim()
       const first = { id: d.id, title: sent.slice(0, 60), cwd: newCwd.trim() }
+      drafts[d.id] = first.title
       newOpen = false
       newText = ''
       events = []; start = 0; panes = null
@@ -236,7 +282,21 @@
     otherDir = !cwds.length
   }
 
-  const groups = $derived(groupSessions(info?.sessions ?? [], { by, query }))
+  // Une conversation lancée n'a pas encore de transcript : on l'affiche quand même, avec son premier message comme titre.
+  let drafts = $state({})
+  const listed = $derived.by(() => {
+    const known = new Set((info?.sessions ?? []).map((x) => x.id))
+    const fresh = [...running.keys()].filter((id) => !known.has(id))
+      .map((id) => ({ id, title: drafts[id] ?? 'Nouvelle conversation', cwd: cwdOf[id], last_activity: new Date().toISOString() }))
+    return [...fresh, ...(info?.sessions ?? [])]
+  })
+  const groups = $derived(groupSessions(listed, { by, query, running }))
+  const waitingFor = (id) => running.get(id) === 'waiting' || permissions.pending.some((q) => q.session_id === id)
+  const model = $derived(live?.model_id || meta?.model || '')
+  const ctx = $derived(meta?.context ?? 0)
+  const ctxMax = $derived(contextLimit(live?.model === 'default' ? model : live?.model || model, ctx))
+  const todos = $derived(latestTodos(events))
+  const todosDone = $derived(todos?.filter((t) => t.status === 'completed').length ?? 0)
   const blocks = $derived(groupEvents(events))
   // Message envoyé, affiché tout de suite : le transcript ne le contient qu'une fois écrit par Claude.
   let pending = $state('')
@@ -258,7 +318,8 @@
   )
 </script>
 
-<div class="app">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="app" onkeydown={(e) => { if (e.key === 'Escape' && busy && agentOn) { e.preventDefault(); interrupt() } }}>
   {#if loadError}
     <p class="hint">Le serveur Atoll ne répond pas.</p>
   {:else if info && !info.configured}
@@ -282,8 +343,13 @@
           <h3>{g.label}</h3>
           {#each g.items as s (s.id)}
             <button class="item" class:on={s.id === selected} onclick={() => open(s)} aria-current={s.id === selected ? 'true' : undefined}>
-              <b>{#if s.active}<span class="live" title="Active ces 10 dernières minutes" aria-label="Active"></span>{/if}{s.title}</b>
-              <small>{#if by === 'date'}{baseName(s.cwd)} · {/if}{ago(s.last_activity)}{#if s.branch} · {s.branch}{/if}</small>
+              <b>
+                {#if running.get(s.id) === 'running'}<span class="spin" class:light={s.id === selected} title="Claude travaille" aria-label="Claude travaille"></span>
+                {:else if waitingFor(s.id)}<span class="live warn" title="Attend ton accord" aria-label="Attend ton accord"></span>
+                {:else if running.has(s.id) || s.active}<span class="live" title={running.has(s.id) ? 'Prête' : 'Active ces 10 dernières minutes'} aria-label="Active"></span>{/if}
+                {s.title}
+              </b>
+              <small>{#if by === 'date' || running.has(s.id) || s.active}{baseName(s.cwd)} · {/if}{ago(s.last_activity)}{#if s.model} · {modelName(s.model)}{/if}{#if s.branch} · {s.branch}{/if}</small>
             </button>
           {/each}
         {:else}
@@ -297,7 +363,12 @@
             <button class="tool back" onclick={close} aria-label="Retour aux conversations">
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
             <span class="where"><b>{meta.title}</b><small>{meta.cwd}{meta.branch ? ` · ${meta.branch}` : ''}</small></span>
+            {#if model}<span class="status" title={model}>{modelName(model)}</span>{/if}
             {#if live && agentOn}<span class="status {live.status}"><i></i>{STATUS[live.status] ?? ''}</span>{/if}
+            {#if agentOn && running.has(selected)}
+              <button class="tool" onclick={stopSession} title="Arrêter la session (libère la mémoire, reprend au prochain message)" aria-label="Arrêter la session">
+                <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v6M4.3 4.4a5 5 0 1 0 7.4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+            {/if}
           </div>
 
           <div class="feed view" bind:this={feed} role="log" aria-live="off">
@@ -315,7 +386,10 @@
                     <img src={`/api/claude/sessions/${selected}/images/${b.uuid}/${b.index}`} alt="Envoyée dans la conversation" loading="lazy" />
                   </a>
                 {:else if b.type === 'assistant'}
-                  <div class="msg claude md">{@html renderMarkdown(b.text)}</div>
+                  <div class="msg claude">
+                    <div class="md">{@html renderMarkdown(b.text)}</div>
+                    <button class="copy" onclick={() => copy(b.text, b.id)} aria-label="Copier la réponse">{copied === b.id ? 'Copié' : 'Copier'}</button>
+                  </div>
                 {:else}
                   <details class="tools" class:fail={b.failures.length}>
                     <summary><span>{toolsSummary(b.items)}</span>{#if b.failures.length}<em>{b.failures.length} échec{b.failures.length > 1 ? 's' : ''}</em>{/if}</summary>
@@ -369,6 +443,15 @@
             </div>
           </div>
 
+          {#if todos?.length}
+            <details class="todos" open={todosDone < todos.length}>
+              <summary>Tâches <span>{todosDone}/{todos.length}</span>
+                <i class="bar-p"><i style:width="{(todosDone / todos.length) * 100}%"></i></i></summary>
+              <ul>
+                {#each todos as t, i (i)}<li class={t.status}><span aria-hidden="true">{t.status === 'completed' ? '✓' : t.status === 'in_progress' ? '◐' : '○'}</span>{t.text}</li>{/each}
+              </ul>
+            </details>
+          {/if}
           <form class="composer" onsubmit={(ev) => { ev.preventDefault(); send() }}>
             <textarea bind:value={text} onkeydown={(e) => onKey(e)} rows="1" disabled={!canType} aria-label="Message pour Claude"
                       placeholder={canType ? 'Répondre à Claude…' : whyNot}></textarea>
@@ -376,6 +459,10 @@
               {#if agentOn}
                 <select class="chip" value={live?.mode ?? 'default'} onchange={(e) => setMode(e.currentTarget.value)} aria-label="Mode de permission" title="Mode de permission">
                   {#each MODES.filter(([k]) => k !== 'bypassPermissions' || live?.mode === k) as [k, l]}<option value={k}>{l}</option>{/each}
+                </select>
+                <select class="chip" value={live?.model ?? 'default'} onchange={(e) => setModel(e.currentTarget.value)} aria-label="Modèle" title="Modèle">
+                  <option value="default">{model ? modelName(model) : 'Modèle par défaut'}</option>
+                  {#each MODELS as [k, l]}<option value={k}>{l}</option>{/each}
                 </select>
               {:else}
                 <button type="button" class="chip" onclick={nextMode} disabled={!sendable} title={sendable ? 'Passe au mode suivant (Maj+Tab dans Claude Code)' : whyNot}>
@@ -386,6 +473,13 @@
                 {/if}
               {/if}
               <span class="spacer"></span>
+              {#if ctx}
+                <span class="ctx" title={`Contexte : ${ctx.toLocaleString('fr-FR')} / ${ctxMax.toLocaleString('fr-FR')} tokens`} class:warn={ctx / ctxMax > .8}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="2.2"/>
+                    <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-dasharray="{Math.min(1, ctx / ctxMax) * 37.7} 37.7" transform="rotate(-90 8 8)"/></svg>
+                  {Math.round((ctx / ctxMax) * 100)} %
+                </span>
+              {/if}
               {#if busy}
                 <button type="button" class="send stop" onclick={interrupt} aria-label="Interrompre" title="Interrompre"><i></i></button>
               {:else}
@@ -401,6 +495,12 @@
             <span>{sum.read.length} fichier{sum.read.length > 1 ? 's' : ''} lu{sum.read.length > 1 ? 's' : ''}</span>
             <span title={sum.changed.join('\n')}>{sum.changed.length} modifié{sum.changed.length > 1 ? 's' : ''}</span>
             <span>{sum.commands} commande{sum.commands > 1 ? 's' : ''}</span>
+            {#if usage}
+              <span title={`Entrée ${usage.input_tokens.toLocaleString('fr-FR')} · cache lu ${usage.cache_read_input_tokens.toLocaleString('fr-FR')} · cache écrit ${usage.cache_creation_input_tokens.toLocaleString('fr-FR')} · sortie ${usage.output_tokens.toLocaleString('fr-FR')}`}>
+                {fmtTokens(usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens)} lus · {fmtTokens(usage.output_tokens)} écrits
+              </span>
+            {/if}
+            {#if live?.result?.cost != null}<span title="Dernier échange">{live.result.cost.toFixed(2).replace('.', ',')} $ · {Math.round((live.result.ms ?? 0) / 1000)} s</span>{/if}
             <span class="state" class:bad={sum.tests.last === false} class:ok={sum.tests.last === true}>
               {#if !sum.tests.runs}Aucun test lancé{:else if sum.tests.last === false}Tests en échec{:else if sum.tests.last}Tests réussis{:else}Tests en cours{/if}
             </span>
@@ -433,6 +533,10 @@
                 </label>
                 <select class="chip" bind:value={newMode} aria-label="Mode de permission" title="Mode de permission">
                   {#each MODES as [k, l]}<option value={k}>{l}</option>{/each}
+                </select>
+                <select class="chip" bind:value={newModel} aria-label="Modèle" title="Modèle">
+                  <option value="default">Modèle par défaut</option>
+                  {#each MODELS as [k, l]}<option value={k}>{l}</option>{/each}
                 </select>
                 <span class="spacer">{newCwd}</span>
                 <button class="send" disabled={creating || !newCwd.trim() || !newText.trim()} aria-label="Démarrer la conversation">
@@ -470,6 +574,23 @@
   .item b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .live { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--ok); vertical-align: 1px; }
+  .live.warn { background: var(--warn); }
+  .item .spin { width: 9px; height: 9px; border-width: 1.5px; margin-right: 6px; vertical-align: -1px; }
+  .msg.claude { position: relative; }
+  .copy { position: absolute; right: 0; bottom: -20px; height: 20px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent;
+          color: var(--muted); font-size: 11.5px; opacity: 0; transition: opacity .12s; }
+  .msg.claude:hover .copy, .copy:focus-visible { opacity: 1; } .copy:hover { background: rgba(0,0,0,.06); }
+  .todos { flex: none; width: calc(100% - 48px); max-width: 720px; margin: 0 auto 8px; padding: 8px 14px; border-radius: 16px; background: var(--soft); font-size: 12.5px; }
+  .todos summary { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: var(--cur-arrow); list-style: none; }
+  .todos summary::-webkit-details-marker { display: none; }
+  .todos summary span { font-weight: 400; color: var(--muted); }
+  .bar-p { flex: 1; height: 4px; border-radius: 2px; background: rgba(0,0,0,.08); overflow: hidden; }
+  .bar-p i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+  .todos ul { margin: 6px 0 2px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; max-height: 160px; overflow-y: auto; }
+  .todos li { display: flex; gap: 8px; } .todos li span { flex: none; width: 12px; color: var(--muted); }
+  .todos li.completed { color: var(--muted); text-decoration: line-through; } .todos li.in_progress { font-weight: 500; } .todos li.in_progress span { color: var(--accent); }
+  .ctx { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .ctx.warn { color: var(--warn); }
 
   .conv { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .conv .toolbar { padding-top: 0; gap: 10px; min-height: 44px; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { prependEvents, ago, baseName, mergeEvents, modeTone, summarize, MAX_EVENTS, dayLabel, groupSessions, groupEvents, toolsSummary, renderMarkdown } from './claude.js'
+import { prependEvents, ago, baseName, mergeEvents, modeTone, summarize, MAX_EVENTS, dayLabel, groupSessions, groupEvents, toolsSummary, renderMarkdown, modelName, fmtTokens, contextLimit, latestTodos } from './claude.js'
 
 const tool = (id, category, target, extra = {}) => ({ id, kind: 'tool', tool_use_id: id, category, target, ...extra })
 
@@ -121,5 +121,32 @@ describe('texte de Claude', () => {
   it('supporte un bloc de code non fermé et le texte vide', () => {
     expect(renderMarkdown('```\nx')).toBe('<pre><code>x</code></pre>')
     expect(renderMarkdown('')).toBe('')
+  })
+})
+
+describe('modèle, tokens, tâches', () => {
+  it('nomme le modèle', () => {
+    expect(modelName('claude-opus-5-5')).toBe('Opus 5.5')
+    expect(modelName('claude-haiku-5-5-20261001')).toBe('Haiku 5.5')
+    expect(modelName('sonnet')).toBe('Sonnet')
+    expect(modelName('')).toBe('')
+  })
+  it('abrège les tokens', () => {
+    expect([fmtTokens(950), fmtTokens(4500), fmtTokens(45200), fmtTokens(1250000)]).toEqual(['950', '4,5 k', '45 k', '1,3 M'])
+  })
+  it('choisit la fenêtre de contexte', () => {
+    expect(contextLimit('claude-opus-5-5', 1000)).toBe(200000)
+    expect(contextLimit('sonnet[1m]')).toBe(1e6)
+    expect(contextLimit('x', 300000)).toBe(1e6)
+  })
+  it('prend la dernière liste de tâches', () => {
+    expect(latestTodos([{ todos: [{ text: 'a' }] }, { kind: 'tool' }, { todos: [{ text: 'b' }] }])).toEqual([{ text: 'b' }])
+    expect(latestTodos([])).toBe(null)
+  })
+  it('met les sessions en cours en haut', () => {
+    const now = Date.parse('2026-12-06T12:00:00Z')
+    const list = [{ id: 'a', last_activity: '2026-12-06T11:00:00Z' }, { id: 'b', last_activity: '2026-12-01T11:00:00Z' }, { id: 'c', active: true, last_activity: '2026-12-06T11:59:00Z' }]
+    const g = groupSessions(list, { now, running: new Map([['b', 'running']]) })
+    expect(g.map((x) => [x.label, x.items.map((s) => s.id)])).toEqual([['En cours', ['b', 'c']], ["Aujourd'hui", ['a']]])
   })
 })
