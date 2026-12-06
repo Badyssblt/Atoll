@@ -122,7 +122,7 @@ Administrateur, refusé en lecture seule, audit `perf-mode`. Atoll dépose un se
 
 ## Surfaces encore ouvertes (à savoir)
 
-- Tant qu'aucun compte administrateur n'existe, tout reste ouvert (comportement historique). Ensuite, terminal, Claude Code, actions Docker, Centre d'apps et Traefik sont réservés à l'administrateur (`need_admin` dans `main.py` ; exceptions : `GET /api/store` pour le lanceur, `POST /api/hook/permission` authentifié par jeton). La liste des services Docker, le Moniteur et le dossier partagé restent visibles des invités.
+- Tant qu'aucun compte administrateur n'existe, tout reste ouvert (comportement historique). Ensuite, terminal, Claude Code, actions Docker, Centre d'apps et Traefik sont réservés à l'administrateur (`need_admin` dans `main.py` ; exceptions : `GET /api/store` pour le lanceur — sans les variables d'environnement choisies dans « Gérer », lues par `GET /api/store/{id}/config` réservé à l'administrateur —, `POST /api/hook/permission` authentifié par jeton). La liste des services Docker, le Moniteur et le dossier partagé restent visibles des invités.
 - Cookie `Secure` derrière `tailscale serve` : non vérifié.
 - Les logos officiels restent la propriété de leurs projets (voir `LOGOS.md`).
 

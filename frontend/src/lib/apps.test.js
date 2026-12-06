@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appUrl, menuUrl, categories, embeddable, filterApps, stateOf, validateInstall, parseCustomForm } from './apps.js'
+import { appUrl, menuUrl, categories, embeddable, filterApps, stateOf, validateInstall, parseCustomForm, parseEnv, envText, portsOf, validateEdit } from './apps.js'
 
 const kuma = { id: 'k', name: 'Uptime Kuma', category: 'Surveillance', summary: 'Surveille tes sites', installed: { state: 'running' }, web_port: 3001,
                ports: [{ container: 3001 }] }
@@ -61,4 +61,15 @@ describe('app personnalisée', () => {
       expect(parseCustomForm({ ...ok, ...patch }).error).toBeTruthy()
     }
   })
+})
+
+it('variables et ports du formulaire « Gérer »', () => {
+  expect(parseEnv('TZ=UTC\r\n\n  API_KEY=a=b ')).toEqual({ env: { TZ: 'UTC', API_KEY: 'a=b' } })
+  expect(parseEnv('tz=UTC').error).toBeTruthy()
+  expect(parseEnv(envText({ A: '1', B: 'x y' })).env).toEqual({ A: '1', B: 'x y' })
+  const inst = { ports: [{ container: 3001, suggested: 3002 }], installed: { map: { 3001: 3005 } } }
+  expect(portsOf(inst)).toEqual({ 3001: 3005 })
+  expect(portsOf({ ...inst, installed: null })).toEqual({ 3001: 3002 })
+  expect(validateEdit(inst, { 3001: 80 })[3001]).toBeTruthy()
+  expect(validateEdit(inst, { 3001: 3010 })).toEqual({})
 })

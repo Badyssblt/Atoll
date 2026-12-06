@@ -10,6 +10,9 @@ export function openApp(a) {
   else window.open(href, '_blank', 'noopener')
 }
 
+/** Ouvre la page « Gérer » d'une app installée dans le Centre d'apps ; then = 'uninstall' ouvre directement la confirmation. */
+export const manageApp = (id, then = null) => wm.open('store', { manage: id, then, at: Date.now() })
+
 class StoreState {
   apps = $state([])
   enabled = $state(false)
@@ -46,6 +49,22 @@ class StoreState {
     await this.refresh()
     if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Requête refusée par le serveur.')
     return j
+  }
+
+  /** Réglages modifiables d'une app installée (variables choisies : réservées à l'administrateur). */
+  async config(id) {
+    const r = await fetch(`/api/store/${encodeURIComponent(id)}/config`)
+    if (!r.ok) throw new Error('Réglages illisibles.')
+    return r.json()
+  }
+
+  async saveConfig(id, ports, env) {
+    const r = await fetch(`/api/store/${encodeURIComponent(id)}/config`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ports, env, confirm: true }),
+    })
+    const j = await r.json().catch(() => ({}))
+    await this.refresh()
+    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Requête refusée par le serveur.')
   }
 
   /** Ajoute une app personnalisée (modèle validé par le serveur) ; renvoie son identifiant. */

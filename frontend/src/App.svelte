@@ -84,7 +84,7 @@
   {:else if win.app === 'stockage'}{#await loadStockage() then m}<m.default />{/await}
   {:else if win.app === 'journaux'}{#await loadJournaux() then m}<m.default />{/await}
   {:else if win.app === 'logs'}<Logs name={win.props.name} />
-  {:else if win.app === 'store'}{#await loadStore() then m}<m.default />{/await}
+  {:else if win.app === 'store'}{#await loadStore() then m}<m.default props={win.props} />{/await}
   {:else if win.app === 'sauvegardes'}<Backups />
   {:else if win.app === 'reglages'}{#await loadSettings() then m}<m.default pane={win.props?.pane} />{/await}
   {:else if win.app === 'webapp'}<WebApp url={win.props.url} href={win.props.href} />

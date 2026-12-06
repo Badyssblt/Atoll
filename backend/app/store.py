@@ -30,6 +30,8 @@ PORT_MIN, PORT_MAX = 1024, 65535
 SECRET_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,40}$")
 TOKEN_RE = re.compile(r"\{secret:([A-Z][A-Z0-9_]*)\}")
 ROLE = "homelab.role"  # étiquette des conteneurs d'accompagnement d'une pile
+ENV_LABEL = "homelab-ui.env"  # variables choisies dans « Modifier » (JSON), gardées sur le conteneur pour survivre aux mises à jour
+MAX_ENV, MAX_ENV_VALUE = 40, 2000
 
 
 def slug(name: str) -> str:
@@ -65,6 +67,26 @@ def fill(text: str, domain: str = "", bind_ip: str = "", secrets: dict | None = 
     """Remplace {domain}, {bind_ip} et {secret:NOM} (le domaine est validé par traefik.py ; les secrets viennent d'Atoll)."""
     text = text.replace("{domain}", domain).replace("{bind_ip}", bind_ip)
     return TOKEN_RE.sub(lambda m: (secrets or {})[m.group(1)], text)
+
+
+def read_env_label(raw: str | None) -> dict[str, str]:
+    """Variables choisies par l'utilisateur, relues sur l'étiquette du conteneur (ignorées si l'étiquette est abîmée)."""
+    try:
+        env = json.loads(raw or "{}")
+    except ValueError:
+        return {}
+    return {k: v for k, v in env.items() if isinstance(k, str) and ENV_RE.match(k) and isinstance(v, str)} if isinstance(env, dict) else {}
+
+
+def check_env(env: dict) -> dict[str, str]:
+    if len(env) > MAX_ENV:
+        raise StoreError(400, f"{MAX_ENV} variables au plus")
+    for k, v in env.items():
+        if not ENV_RE.match(k):
+            raise StoreError(400, f"Variable « {k[:30]} » invalide : nom en MAJUSCULES, chiffres et _")
+        if not isinstance(v, str) or len(v) > MAX_ENV_VALUE or "\0" in v:
+            raise StoreError(400, f"Valeur de {k} invalide ({MAX_ENV_VALUE} caractères au plus)")
+    return dict(env)
 
 
 class StoreError(Exception):
@@ -239,15 +261,15 @@ def sidecar_body(app: dict, sc: dict, folder: str, data_root: str, secrets: dict
 
 
 def container_body(app: dict, ports: dict[int, int], folder: str, data_root: str, bind_ip: str, network: str = "",
-                   domain: str = "", secrets: dict | None = None, sso_env: dict | None = None) -> dict:
+                   domain: str = "", secrets: dict | None = None, sso_env: dict | None = None, extra_env: dict | None = None) -> dict:
     root = data_root.rstrip("/")
     # {domain}, {bind_ip} et {secret:NOM} dans « cmd » et « env » : remplacés à l'installation
     cmd = [fill(c, domain, bind_ip, secrets) for c in app.get("cmd", [])]
     body = {
         "Image": app["image"],
-        "Env": [f"{k}={v}" for k, v in {**{k: fill(v, domain, bind_ip, secrets) for k, v in app.get("env", {}).items()}, **(sso_env or {})}.items()],
+        "Env": [f"{k}={v}" for k, v in {**{k: fill(v, domain, bind_ip, secrets) for k, v in app.get("env", {}).items()}, **(sso_env or {}), **(extra_env or {})}.items()],
         "Labels": {LABEL: app["id"], "homelab.group": "Apps", "homelab.description": app["summary"][:120],
-                   "homelab.icon": app.get("icon", "box")},
+                   "homelab.icon": app.get("icon", "box"), **({ENV_LABEL: json.dumps(extra_env)} if extra_env else {})},
         **({"Cmd": cmd} if cmd else {}),
         # « user » : les images qui tournent sans être root (Grafana, n8n…) n'écrivent pas dans un dossier que Docker a créé en root.
         **({"User": str(app["user"])} if app.get("user") is not None else {}),
@@ -299,6 +321,8 @@ class AppStore:
             entry = {"container": c["Id"][:12], "name": c["Names"][0].lstrip("/"), "state": c.get("State"), "image_id": c.get("ImageID", ""),
                      "ports": sorted({p["PublicPort"] for p in c.get("Ports") or [] if p.get("PublicPort")}),
                      "map": {str(p["PrivatePort"]): p["PublicPort"] for p in c.get("Ports") or [] if p.get("PublicPort") and p.get("PrivatePort")}}
+            if not labels.get(ROLE):
+                entry["env"] = read_env_label(labels.get(ENV_LABEL))
             if labels.get(ROLE):  # conteneur d'accompagnement : rattaché à l'app principale
                 side.setdefault(sid, []).append(entry)
             else:
@@ -319,7 +343,9 @@ class AppStore:
             out.append({
                 "id": a["id"], "name": a["name"], "category": a["category"], "summary": a["summary"],
                 "icon": a.get("icon", "box"), "tint": a.get("tint", "#5d656d"), "image": a["image"], "note": a.get("note", ""), "custom": bool(a.get("custom")),
-                "ports": ports, "volumes": [v for v in a.get("volumes", []) if "sub" in v], "installed": inst,
+                "ports": ports, "volumes": [v for v in a.get("volumes", []) if "sub" in v],
+                # les variables choisies peuvent contenir des mots de passe : GET /api/store est ouvert aux invités, elles passent par /config
+                "installed": {k: v for k, v in inst.items() if k != "env"} if inst else None,
                 "stack": [sc["name"] for sc in a.get("sidecars", [])], "menus": a.get("menus", []), "sso": bool(a.get("sso")),
                 "web_port": web_port, "frame_port": frame,
                 "job": self.jobs.get(a["id"]), "update": a["id"] in self.available,
@@ -435,7 +461,8 @@ class AppStore:
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
-    async def _create_all(self, app: dict, ports: dict[int, int], folder: str, domain: str, job: dict, made: list[str], sso: bool = True) -> None:
+    async def _create_all(self, app: dict, ports: dict[int, int], folder: str, domain: str, job: dict, made: list[str], sso: bool = True,
+                          env: dict | None = None) -> None:
         """Crée et démarre la pile : réseau, conteneurs d'accompagnement, puis le conteneur principal (installation et mise à jour)."""
         sid, sidecars = app["id"], app.get("sidecars", [])
         secrets = self.secrets.ensure(sid, app.get("secrets", []))
@@ -450,7 +477,7 @@ class AppStore:
         job["step"] = "Connexion unique avec Authentik"
         sso_env = await self.sso_env(app, domain) if sso else {}
         job["step"] = "Création du conteneur"
-        cid = await self.docker.create(sid, container_body(app, ports, folder, self.data_root, self.bind_ip, self.network, domain, secrets, sso_env))
+        cid = await self.docker.create(sid, container_body(app, ports, folder, self.data_root, self.bind_ip, self.network, domain, secrets, sso_env, env))
         made.append(cid)
         job["step"] = "Démarrage"
         await self.docker.act(cid, "start")
@@ -527,28 +554,57 @@ class AppStore:
         inspected = await self.docker.inspect(inst["container"])
         return app, inst, ports, self.folder_of(inspected, self.data_root, sid)
 
-    def start_update(self, app: dict, inst: dict, ports: dict[int, int], folder: str, on_done, domain: str = "", sso: bool = True) -> None:
-        """Mise à jour : télécharge la nouvelle image, retire les conteneurs (les données restent dans leur dossier), les recrée à l'identique."""
+    async def check_edit(self, sid: str, ports: dict, env: dict) -> tuple[dict, dict, dict[int, int], dict[int, int], str, dict]:
+        """Nouveaux ports et variables d'une app installée : mêmes règles qu'à l'installation ; ses propres ports comptent comme libres."""
+        app, inst, old_ports, folder = await self.check_update(sid)
+        _, taken = await self.installed()
+        taken -= set(inst["ports"])
+        chosen: dict[int, int] = {}
+        for p in app["ports"]:
+            c = int(p["container"])
+            raw = old_ports.get(c, p["default"]) if p.get("fixed") else ports.get(str(c), old_ports.get(c, p["default"]))
+            if not isinstance(raw, int) or isinstance(raw, bool) or not (1 if p.get("fixed") else PORT_MIN) <= raw <= PORT_MAX:
+                raise StoreError(400, f"Port invalide pour « {p.get('label') or c} » : entre {PORT_MIN} et {PORT_MAX}")
+            if raw in taken or raw in chosen.values():
+                raise StoreError(409, f"Le port {raw} est déjà utilisé")
+            chosen[c] = raw
+        return app, inst, chosen, old_ports, folder, check_env(env)
+
+    def start_update(self, app: dict, inst: dict, ports: dict[int, int], folder: str, on_done, domain: str = "", sso: bool = True,
+                     env: dict | None = None, pull: bool = True, old: tuple[dict, dict] | None = None) -> None:
+        """Mise à jour : télécharge la nouvelle image, retire les conteneurs (les données restent dans leur dossier), les recrée.
+        Sert aussi à « Modifier » (pull=False, nouveaux ports et variables) : si la nouvelle configuration échoue, `old` (ports, variables) est rétablie."""
         sid = app["id"]
-        self.jobs[sid] = {"state": "updating", "step": "Téléchargement de l'image", "error": None}
+        env = inst.get("env", {}) if env is None else env
+        self.jobs[sid] = {"state": "updating", "step": "Téléchargement de l'image" if pull else "Application des réglages", "error": None}
 
         async def run():
             job = self.jobs[sid]
             made: list[str] = []
             try:
-                await self._pull_all(app, job)
+                if pull:
+                    await self._pull_all(app, job)
                 job["step"] = "Arrêt de l'ancienne version"
                 for c in [inst, *inst.get("members", [])]:
                     if c["state"] == "running":
                         await self.docker.act(c["container"], "stop")
                     await self.docker.remove(c["container"])
-                await self._create_all(app, ports, folder, domain, job, made, sso)
+                await self._create_all(app, ports, folder, domain, job, made, sso, env)
                 self.jobs.pop(sid, None)
                 self.available.discard(sid)
                 await on_done(sid, "ok", f"dossier {folder}" + (f", {self.sso_notes[sid]}" if sid in self.sso_notes else ""))
             except (DockerUnavailable, KeyError) as e:
                 await self._rollback(made, "")
-                self.jobs[sid] = {"state": "error", "step": None, "error": (str(e)[:300] or "Docker a refusé") + " : les données sont intactes, réinstalle l'app avec le même dossier."}
+                why = str(e)[:300] or "Docker a refusé"
+                if old:  # « Modifier » : on remet l'app comme avant
+                    try:
+                        await self._create_all(app, old[0], folder, domain, job, [], sso, old[1])
+                        self.jobs[sid] = {"state": "error", "step": None, "error": f"{why} : réglages précédents rétablis."}
+                        await on_done(sid, "failed", f"{why[:150]}, réglages précédents rétablis")
+                        return
+                    except (DockerUnavailable, KeyError):
+                        pass
+                self.jobs[sid] = {"state": "error", "step": None, "error": why + " : les données sont intactes, réinstalle l'app avec le même dossier."}
                 await on_done(sid, "failed", str(e)[:200])
 
         t = asyncio.create_task(run())
@@ -616,6 +672,12 @@ class VolumeSpec(BaseModel):
     container: str
     sub: str
     label: str = ""
+
+
+class EditBody(BaseModel):
+    ports: dict[str, int] = {}
+    env: dict[str, str] = {}
+    confirm: bool = False
 
 
 class CustomBody(BaseModel):
@@ -767,6 +829,50 @@ def make_router(store: AppStore, audit, actor_of, read_only: bool, refresh, rout
             await refresh()
 
         store.start_update(app, inst, ports, folder, done, routes.domain if routes else "", True)
+        return {"started": True}
+
+    @r.get("/{sid}/config")
+    async def config(sid: str):
+        try:
+            mine, _ = await store.installed()
+        except DockerUnavailable:
+            raise HTTPException(503, "Docker est injoignable")
+        if sid not in mine or sid not in store.catalog:
+            raise HTTPException(404, "App non installée")
+        inst = mine[sid]
+        return {"ports": inst["map"], "env": inst["env"], "defaults": store.catalog[sid].get("env", {})}
+
+    @r.put("/{sid}/config", status_code=202)
+    async def edit(sid: str, body: EditBody, request: Request):
+        """Modifie une app installée (ports, variables) : recréée avec les mêmes données ; ancienne configuration rétablie si ça échoue."""
+        who = actor_of(request)
+        if read_only:
+            await audit.record(who, "app-edit", sid, "refused", "mode lecture seule")
+            raise HTTPException(403, "Mode lecture seule")
+        if not body.confirm:
+            raise HTTPException(409, "confirmation_required")
+        try:
+            app, inst, ports, old_ports, folder, env = await store.check_edit(sid, body.ports, body.env)
+        except StoreError as e:
+            await audit.record(who, "app-edit", sid, "refused", e.detail[:200])
+            raise HTTPException(e.status, e.detail)
+        except DockerUnavailable:
+            raise HTTPException(503, "Docker est injoignable")
+        web = next((int(p["container"]) for p in app["ports"] if p.get("web")), None)
+
+        async def done(app_id, outcome, detail):
+            # l'adresse Traefik suit le nouveau port web (la clé d'une route est « conteneur:port »)
+            host = routes.routes().get(f"{app_id}:{old_ports.get(web)}") if routes and web else None
+            if outcome == "ok" and host and ports[web] != old_ports.get(web):
+                routes.drop_name(app_id)
+                routes.add(f"{app_id}:{ports[web]}", host)
+            changed = [f"{old_ports.get(c)}→{h}" for c, h in ports.items() if old_ports.get(c) != h]
+            await audit.record(who, "app-edit", app_id, outcome, "; ".join(filter(None, [
+                f"ports {', '.join(changed)}" if changed else "", f"variables {', '.join(sorted(env)) or 'aucune'}", detail]))[:300])
+            await refresh()
+
+        store.start_update(app, inst, ports, folder, done, routes.domain if routes else "", True, env, pull=False,
+                           old=(old_ports, inst.get("env", {})))
         return {"started": True}
 
     @r.post("/{sid}/uninstall")

@@ -69,11 +69,30 @@ export function parseCustomForm(f) {
     used.add(sub)
     volumes.push({ container: path, sub })
   }
+  const { env, error } = parseEnv(f.env)
+  if (error) return { error }
+  return { payload: { name, image, summary: (f.summary ?? '').trim(), ports, volumes, env } }
+}
+
+/** Variables « NOM=valeur », une par ligne → { env } ou { error }. Le serveur revérifie. */
+export function parseEnv(text) {
   const env = {}
-  for (const l of lines(f.env)) {
+  for (const l of (text ?? '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) {
     const m = /^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(l)
     if (!m) return { error: `Variable « ${l.slice(0, 30)} » invalide : écris NOM=valeur, avec un nom en MAJUSCULES.` }
     env[m[1]] = m[2]
   }
-  return { payload: { name, image, summary: (f.summary ?? '').trim(), ports, volumes, env } }
+  return { env }
+}
+
+export const envText = (env) => Object.entries(env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n')
+
+/** Ports d'une app pour un formulaire : ceux qu'elle publie si elle est installée, sinon ceux que propose le serveur. */
+export const portsOf = (app) => Object.fromEntries(app.ports.map((p, i) => [p.container, app.installed?.map?.[p.container] ?? app.installed?.ports?.[i] ?? p.suggested]))
+
+/** Validation du formulaire « Modifier » (ports libres vérifiés par le serveur). */
+export function validateEdit(app, ports) {
+  const errors = validateInstall(app, ports, 'x')
+  delete errors.folder
+  return errors
 }

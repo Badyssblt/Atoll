@@ -7,7 +7,8 @@
   import { shell } from '../lib/ui.svelte.js'
   import { appStore } from '../lib/apps.svelte.js'
   import { appUrl } from '../lib/apps.js'
-  import { openApp } from '../lib/apps.svelte.js'
+  import { openApp, manageApp } from '../lib/apps.svelte.js'
+  import { session } from '../lib/auth.svelte.js'
 
   let query = $state('')
   let input = $state()
@@ -15,28 +16,54 @@
   const list = $derived(filterApps(query))
   const web = $derived(appStore.installed.filter((a) => appUrl(a) && (!query.trim() || a.name.toLowerCase().includes(query.trim().toLowerCase()))))
   const launch = (k) => { shell.launchpad = false; wm.activate(k) }
+  // Clic droit : { x, y, k } pour une app du bureau, { x, y, a } pour une app installée
+  let menu = $state(null)
+  const ctx = (e, item) => { e.preventDefault(); menu = { x: Math.min(e.clientX, innerWidth - 220), y: Math.min(e.clientY, innerHeight - 160), ...item } }
+  const pick = (fn) => { const m = menu; menu = null; shell.launchpad = false; fn(m) }
   function keys(e) {
+    if (e.key === 'Escape' && menu) { e.stopPropagation(); menu = null; return }
     if (e.key === 'Escape') shell.launchpad = false
     else if (e.key === 'Enter' && list.length) launch(list[0])
   }
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-<div class="lp" role="dialog" aria-label="Launchpad" tabindex="-1" onkeydown={keys} onclick={(e) => e.target === e.currentTarget || e.target.classList.contains('grid') ? (shell.launchpad = false) : null}>
+<div class="lp" role="dialog" aria-label="Launchpad" tabindex="-1" onkeydown={keys}
+     onclick={(e) => { if (menu) { menu = null; return } if (e.target === e.currentTarget || e.target.classList.contains('grid')) shell.launchpad = false }}
+     oncontextmenu={(e) => { if (!e.target.closest('.grid button')) { e.preventDefault(); menu = null } }}>
   <label class="search">
     <Icon name="search" size={14} color="#fff" />
     <input bind:this={input} bind:value={query} placeholder="Rechercher" aria-label="Rechercher une application">
   </label>
   <ul class="grid">
     {#each list as k, i (k)}
-      <li style:--i={Math.min(i, 24)}><button onclick={() => launch(k)}><AppIcon app={k} size={84} /><span>{APPS[k].short ?? APPS[k].title}</span></button></li>
+      <li style:--i={Math.min(i, 24)}><button onclick={() => launch(k)} oncontextmenu={(e) => ctx(e, { k })}><AppIcon app={k} size={84} /><span>{APPS[k].short ?? APPS[k].title}</span></button></li>
     {/each}
     {#each web as a (a.id)}
-      <li><button onclick={() => { shell.launchpad = false; openApp(a) }}>
+      <li><button onclick={() => { shell.launchpad = false; openApp(a) }} oncontextmenu={(e) => ctx(e, { a })}>
         <CatalogIcon app={a} size={84} /><span>{a.name}</span></button></li>
     {/each}
   </ul>
   {#if !list.length && !web.length}<p class="none">Aucune application ne correspond à « {query} ».</p>{/if}
+  {#if menu}
+    <div class="cmenu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" aria-label={menu.a?.name ?? APPS[menu.k].title}>
+      <p>{menu.a?.name ?? APPS[menu.k].title}</p>
+      {#if menu.a}
+        <button role="menuitem" onclick={() => pick((m) => openApp(m.a))}>Ouvrir</button>
+        {#if session.admin}
+          <button role="menuitem" onclick={() => pick((m) => manageApp(m.a.id))}>Gérer…</button>
+          <hr>
+          <button role="menuitem" onclick={() => pick((m) => manageApp(m.a.id, 'uninstall'))}>Désinstaller…</button>
+        {/if}
+      {:else}
+        <button role="menuitem" onclick={() => pick((m) => wm.activate(m.k))}>Ouvrir</button>
+        {#if !APPS[menu.k].hidden}
+          <hr>
+          <button role="menuitem" onclick={() => pick((m) => { shell.launchpad = true; wm.togglePin(m.k) })}>{wm.pinned.includes(menu.k) ? 'Retirer du Dock' : 'Garder dans le Dock'}</button>
+        {/if}
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -61,4 +88,11 @@
   .grid button:hover, .grid a:hover { background: rgba(255,255,255,.1); }
   .grid span:last-child { font-size: 13px; text-shadow: 0 1px 3px rgba(0,0,0,.5); text-align: center; }
   .none { color: rgba(255,255,255,.8); }
+  .cmenu { position: fixed; z-index: 960; width: 210px; padding: 6px; display: flex; flex-direction: column; color: var(--text);
+           background: var(--glass-solid); border-radius: var(--radius-pop); box-shadow: var(--glass-rim), var(--glass-lift); }
+  @supports (backdrop-filter: blur(1px)) { .cmenu { background: var(--glass-strong); backdrop-filter: var(--glass-filter); } }
+  .cmenu p { margin: 0; padding: 3px 10px 4px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cmenu button { height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-item); background: transparent; color: inherit; text-align: left; cursor: var(--cur-arrow); }
+  .cmenu button:hover, .cmenu button:focus-visible { background: var(--accent); color: #fff; outline: 0; }
+  .cmenu hr { border: 0; border-top: .5px solid var(--frame); margin: 5px 10px; }
 </style>

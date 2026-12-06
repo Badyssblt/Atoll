@@ -2,7 +2,7 @@
   import { getContext } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import { useMenus } from '../lib/appmenu.svelte.js'
-  import { appStore as apps } from '../lib/apps.svelte.js'
+  import { appStore as apps, manageApp } from '../lib/apps.svelte.js'
   import { store } from '../lib/store.svelte.js'
   import { wm } from '../lib/wm.svelte.js'
   import { menuUrl } from '../lib/apps.js'
@@ -27,7 +27,7 @@
       { label: "Journaux de l'app", run: () => wm.open('logs', { name, title: `Journaux de ${name}` }, `logs:${name}`), disabled: !name },
       { label: 'Mettre à jour', run: () => apps.post(app.id, 'update', { confirm: true }).then(() => store.toast(`Mise à jour de ${app.name} lancée`)).catch((e) => store.toast(e.message, 'err')), disabled: !app?.update || store.readOnly },
       '-',
-      { label: "Ouvrir le Centre d'apps", run: () => wm.open('store') },
+      { label: 'Gérer…', run: () => (app ? manageApp(app.id) : wm.open('store')) },
     ] },
   ])
 </script>

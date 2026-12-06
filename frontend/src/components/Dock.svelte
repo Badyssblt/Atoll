@@ -3,6 +3,7 @@
   import { APPS } from '../lib/wm.js'
   import { wm } from '../lib/wm.svelte.js'
   import { shell } from '../lib/ui.svelte.js'
+  import { manageApp } from '../lib/apps.svelte.js'
   import { flip } from 'svelte/animate'
   import { untrack } from 'svelte'
   import { permissions } from '../lib/permissions.svelte.js'
@@ -128,6 +129,9 @@
       <button role="menuitem" onclick={() => { wm.focus(menu.id); menu = null }}>Afficher</button>
       <button role="menuitem" disabled={w.min} onclick={() => { wm.minimize(menu.id); menu = null }}>Placer dans le Dock</button>
       <button role="menuitem" onclick={() => { wm.toggleMax(menu.id); menu = null }}>{w.max ? 'Restaurer la taille' : 'Agrandir'}</button>
+    {/if}
+    {#if menu.app === 'webapp'}
+      <button role="menuitem" onclick={() => { manageApp(menu.id.replace(/^webapp:/, '')); menu = null }}>Gérer…</button>
     {/if}
     {#if !APPS[menu.app].hidden}
       <hr>

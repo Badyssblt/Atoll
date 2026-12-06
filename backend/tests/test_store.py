@@ -472,6 +472,70 @@ async def test_update_recreates_the_app_with_the_same_ports_and_folder(mock_dock
             assert a["action"] == "app-update" and a["outcome"] == "ok"
 
 
+def edit_mocks(mock, create_status=201):
+    mock.get(url__regex=r".*/containers/b+/json").mock(return_value=httpx.Response(200, json={"HostConfig": {"Binds": ["/srv/apps/kuma/data:/app/data"]}}))
+    kuma = kuma_installed()
+    kuma["Labels"]["homelab-ui.env"] = json.dumps({"OLD": "1"})
+    listing(mock, [kuma, container("x", "other", ports=[{"PrivatePort": 80, "PublicPort": 3100}])])
+    pull = mock.post("/images/create").mock(return_value=httpx.Response(200, content=b"{}\n"))
+    mock.post(f"/containers/{'b' * 12}/stop").mock(return_value=httpx.Response(204))
+    mock.delete(f"/containers/{'b' * 12}").mock(return_value=httpx.Response(204))
+    mock.delete(url__regex=r".*/containers/f+").mock(return_value=httpx.Response(204))
+    mock.post(url__regex=r".*/containers/f+/(start|stop)").mock(return_value=httpx.Response(204))
+    return pull
+
+
+async def test_edit_changes_ports_and_env_without_pulling(mock_docker):
+    pull = edit_mocks(mock_docker)
+    create = mock_docker.post("/containers/create").mock(return_value=httpx.Response(201, json={"Id": "f" * 64}))
+    app = app_for()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            kuma = next(a for a in (await c.get("/api/store")).json()["apps"] if a["id"] == "uptime-kuma")
+            assert "env" not in kuma["installed"]  # liste ouverte aux invités : pas de variables
+            assert (await c.get("/api/store/uptime-kuma/config")).json()["env"] == {"OLD": "1"}
+            body = {"ports": {"3001": 3010}, "env": {"API_KEY": "s3cret"}}
+            assert (await c.put("/api/store/uptime-kuma/config", json=body)).status_code == 409  # confirmation
+            assert (await c.put("/api/store/uptime-kuma/config", json={**body, "ports": {"3001": 3100}, "confirm": True})).status_code == 409  # port pris
+            assert (await c.put("/api/store/uptime-kuma/config", json={**body, "env": {"bad-key": "x"}, "confirm": True})).status_code == 400
+            assert (await c.put("/api/store/uptime-kuma/config", json={**body, "confirm": True})).status_code == 202
+            await _wait_idle(app)
+            sent = json.loads(create.calls[0].request.content)
+            assert not pull.called
+            assert sent["HostConfig"]["PortBindings"] == {"3001/tcp": [{"HostIp": "100.64.0.1", "HostPort": "3010"}]}
+            assert "API_KEY=s3cret" in sent["Env"] and "OLD=1" not in sent["Env"] and "TZ=Europe/Paris" in sent["Env"]
+            assert json.loads(sent["Labels"]["homelab-ui.env"]) == {"API_KEY": "s3cret"}
+            assert sent["HostConfig"]["Binds"] == ["/srv/apps/kuma/data:/app/data"]
+            a = (await c.get("/api/audit")).json()["entries"][0]
+            assert a["action"] == "app-edit" and a["outcome"] == "ok" and "3005→3010" in a["detail"] and "s3cret" not in a["detail"]
+
+
+async def test_failed_edit_restores_previous_settings(mock_docker):
+    edit_mocks(mock_docker)
+    calls = []
+
+    def create(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(500, json={"message": "port is already allocated"}) if len(calls) == 1 else httpx.Response(201, json={"Id": "f" * 64})
+    mock_docker.post("/containers/create").mock(side_effect=create)
+    app = app_for()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            assert (await c.put("/api/store/uptime-kuma/config", json={"ports": {"3001": 3010}, "env": {}, "confirm": True})).status_code == 202
+            for _ in range(200):
+                if app.state.store.jobs.get("uptime-kuma", {}).get("state") == "error":
+                    break
+                await asyncio.sleep(0.01)
+            assert len(calls) == 2
+            assert calls[1]["HostConfig"]["PortBindings"]["3001/tcp"][0]["HostPort"] == "3005" and "OLD=1" in calls[1]["Env"]
+            assert "rétablis" in app.state.store.jobs["uptime-kuma"]["error"]
+
+
+def test_update_keeps_the_user_env(mock_docker):
+    body = container_body(KUMA, {3001: 3005}, "kuma", "/srv/apps", "100.64.0.1", extra_env={"TZ": "UTC", "X": "1"})
+    assert "TZ=UTC" in body["Env"] and "TZ=Europe/Paris" not in body["Env"] and "X=1" in body["Env"]
+
+
 def test_update_only_touches_installed_store_apps_and_respects_read_only(mock_docker):
     listing(mock_docker, [container("c", "jellyfin")])
     rm = mock_docker.delete(url__regex=r".*/containers/.*")
