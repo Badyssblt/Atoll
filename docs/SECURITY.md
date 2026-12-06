@@ -124,3 +124,11 @@ Administrateur, refusé en lecture seule, audit `perf-mode`. Atoll dépose un se
 - Tant qu'aucun compte administrateur n'existe, tout reste ouvert (comportement historique). Ensuite, terminal, Claude Code, actions Docker, Centre d'apps et Traefik sont réservés à l'administrateur (`need_admin` dans `main.py` ; exceptions : `GET /api/store` pour le lanceur, `POST /api/hook/permission` authentifié par jeton). La liste des services Docker, le Moniteur et le dossier partagé restent visibles des invités.
 - Cookie `Secure` derrière `tailscale serve` : non vérifié.
 - Les logos officiels restent la propriété de leurs projets (voir `LOGOS.md`).
+
+## Connexion avec Authentik (OpenID Connect)
+
+- Activée par l'administrateur (Réglages › Sécurité) ; il faut qu'un administrateur local existe. Flux « code » avec PKCE ; l'état est à usage unique (10 min) et lié à un cookie `hl_oidc` (SameSite=Lax, limité à `/api/auth/oidc`).
+- Le code est échangé côté serveur, puis `userinfo` lu directement chez Authentik : aucune signature de jeton à valider côté navigateur.
+- Seuls les comptes du groupe Authentik choisi deviennent administrateurs ; tout autre compte est refusé et inscrit au journal. Sessions « sso:<nom> » : le préfixe est interdit pour les comptes locaux.
+- Le secret du client est gardé en clair en base (comme le secret de la double authentification : il faut pouvoir l'envoyer à Authentik). L'adresse de retour est limitée à l'adresse d'Atoll utilisée au moment de l'activation.
+- Si Authentik tombe, la connexion locale (mot de passe) reste disponible : ne supprime pas le compte administrateur local.

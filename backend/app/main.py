@@ -44,6 +44,8 @@ from .usage import make_router as usage_router
 from .storage import make_router as storage_router
 from .battery import make_router as battery_router
 from .expose import make_router as expose_router
+from .oidc import make_router as oidc_router
+from .sso import Authentik
 
 DESTRUCTIVE = ("stop", "restart")
 OPEN = {("POST", "/api/hook/permission"), ("GET", "/api/store")}  # exceptions à la garde administrateur
@@ -239,6 +241,10 @@ def create_app(settings: Settings | None = None, docker: DockerClient | None = N
         return [u for x in reply.get("ups", []) if (u := parse_upsc(x["name"], x["text"]))]
     if getattr(monitor, "power", None) is None:
         monitor.power = PowerReader(settings.host_sys, nut_read)
+    async def provision_atoll(extra_host: str) -> dict:
+        access = await apps.authentik()
+        return await Authentik(*access).provision("atoll", "Atoll", "/api/auth/oidc/callback", settings.store_bind_ip, routes.domain, extra_host=extra_host) if access else {}
+    app.include_router(oidc_router(auth, audit, provision_atoll, lambda request: admin_scope(request)[1], settings.read_only))
     app.include_router(battery_router(settings.ctl_dir, lambda request: admin_scope(request)[1], audit,
                                       lambda: monitor.power.read(), settings.read_only))
     app.include_router(hostsvc_router(hostsvc, audit, actor_of, settings.read_only, guard=lambda request: admin_scope(request)[1]))

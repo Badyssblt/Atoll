@@ -17,8 +17,21 @@
       return r.ok ? j : { error: typeof j.detail === 'string' ? j.detail : 'Refusé' }
     } catch { return { error: 'Le serveur ne répond pas.' } }
   }
-  const load = async () => { const j = await api('/api/auth/sessions'); if (!j.error) d = j }
+  const load = async () => { const j = await api('/api/auth/sessions'); if (!j.error) d = j; const o = await api('/api/auth/oidc'); if (!o.error) { sso = o; group = o.group } }
   onMount(load)
+  let sso = $state(null)            // état de la connexion Authentik : { configured, group, default_group }
+  let group = $state('')
+  async function connectSso(e) {
+    e.preventDefault(); busy = true
+    const j = await api('/api/auth/oidc/connect', 'POST', { group: group.trim(), confirm: true })
+    busy = false
+    if (j.error) return store.toast(j.error, 'err')
+    store.toast('Connexion avec Authentik activée'); session.refresh(); load()
+  }
+  async function disconnectSso() {
+    const j = await api('/api/auth/oidc', 'DELETE')
+    store.toast(j.error ?? 'Connexion avec Authentik retirée', j.error ? 'err' : undefined); session.refresh(); load()
+  }
 
   async function start() { const j = await api('/api/auth/2fa/start', 'POST'); if (j.error) store.toast(j.error, 'err'); else { setup = j; form = { password: '', code: '' } } }
   async function enable(e) {
@@ -50,6 +63,18 @@
 </script>
 
 {#if d}
+  {#if sso}
+    <h3>Connexion avec Authentik</h3>
+    <p class="hint">Se connecter à Atoll avec son compte Authentik. Seuls les membres du groupe ci-dessous deviennent administrateurs ; les autres comptes sont refusés. Atoll crée lui-même l'application dans Authentik. Il faut avoir ouvert Atoll par l'adresse que tu utilises d'habitude (la même que dans la barre d'adresse maintenant).</p>
+    <form onsubmit={connectSso}>
+      <label>Groupe Authentik des administrateurs<input class="field" bind:value={group} placeholder={sso.default_group} required></label>
+      <div class="row">
+        <button class="btn primary" disabled={busy || !group.trim()}>{sso.configured ? 'Mettre à jour' : 'Activer'}</button>
+        {#if sso.configured}<button type="button" class="btn" onclick={disconnectSso}>Retirer</button>{/if}
+      </div>
+    </form>
+    {#if sso.configured}<p class="hint">Activée : la fenêtre de connexion propose « Se connecter avec Authentik ».</p>{/if}
+  {/if}
   <h3>Double authentification</h3>
   {#if d.totp}
     <p class="hint">Activée : la connexion demande un code à 6 chiffres.</p>

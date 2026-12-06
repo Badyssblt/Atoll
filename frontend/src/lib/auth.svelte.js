@@ -4,6 +4,7 @@ class Session {
   user = $state(null)
   role = $state('guest')
   loaded = $state(false)
+  oidc = $state(false)    // la connexion avec Authentik est-elle activée ?
 
   get admin() { return this.role === 'admin' }
 

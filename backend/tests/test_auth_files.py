@@ -60,7 +60,7 @@ def test_password_hash_roundtrip():
 
 
 def test_me_guest_by_default(guest):
-    assert guest.get("/api/auth/me").json() == {"enabled": True, "setup": False, "user": None, "role": "guest"}
+    assert guest.get("/api/auth/me").json() == {"enabled": True, "setup": False, "user": None, "role": "guest", "oidc": False}
 
 
 def test_login_disabled_without_password(tmp_path):
@@ -92,7 +92,7 @@ def test_login_sets_strict_httponly_cookie_and_logout_ends_session(guest):
     r = guest.post("/api/auth/login", json={"username": "admin", "password": "pw"})
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie
-    assert guest.get("/api/auth/me").json() == {"enabled": True, "setup": False, "user": "admin", "role": "admin"}
+    assert guest.get("/api/auth/me").json() == {"enabled": True, "setup": False, "user": "admin", "role": "admin", "oidc": False}
     guest.post("/api/auth/logout")
     assert guest.get("/api/auth/me").json()["role"] == "guest"
 

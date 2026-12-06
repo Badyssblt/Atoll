@@ -31,6 +31,7 @@ MAX_FAILS, FAIL_WINDOW = 5, 300
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (username TEXT PRIMARY KEY, pw TEXT NOT NULL, role TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS oidc (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, username TEXT NOT NULL, role TEXT NOT NULL, expires REAL NOT NULL);
 """
 
@@ -136,7 +137,7 @@ class Auth:
                              (admin_user, hash_password(admin_password)))
             # Un identifiant retiré de la configuration ne peut plus se connecter.
             self._db.execute("DELETE FROM users WHERE username != ?", (admin_user,))
-        self._db.execute("DELETE FROM sessions WHERE expires < ? OR username NOT IN (SELECT username FROM users)", (time.time(),))
+        self._db.execute("DELETE FROM sessions WHERE expires < ? OR (username NOT IN (SELECT username FROM users) AND username NOT LIKE 'sso:%')", (time.time(),))
         self._db.commit()
         self.enabled = self._db.execute("SELECT 1 FROM users WHERE role = 'admin'").fetchone() is not None
         # Code d'installation : seulement tant qu'il n'y a aucun administrateur.
@@ -244,6 +245,20 @@ class Auth:
         self._db.commit()
         return n
 
+    def oidc_load(self) -> dict:
+        """Réglages de la connexion Authentik (issuer, client_id, client_secret, group, base), {} si non configurée."""
+        return dict(self._db.execute("SELECT key, value FROM oidc").fetchall())
+
+    def oidc_save(self, cfg: dict) -> None:
+        self._db.execute("DELETE FROM oidc")
+        for k, v in cfg.items():
+            self._db.execute("INSERT INTO oidc (key, value) VALUES (?,?)", (k, str(v)))
+        self._db.commit()
+
+    def oidc_login(self, name: str, ip: str = "", ua: str = "") -> str:
+        """Session administrateur pour un compte Authentik. Le préfixe « sso: » (interdit pour un compte local) évite toute confusion avec un compte local."""
+        return self._open(f"sso:{name}", "admin", ip, ua)
+
     def _verify(self, username: str, password: str) -> None:
         row = self._db.execute("SELECT pw FROM users WHERE username = ?", (username,)).fetchone()
         if not row or not check_password(password, row[0]):
@@ -316,7 +331,8 @@ def make_router(auth: Auth, audit, actor_of) -> APIRouter:
     @r.get("/me")
     def me(request: Request):
         s = auth.who(request.cookies.get(COOKIE))
-        return {"enabled": auth.enabled, "setup": auth.setup_pending, "user": s[0] if s else None, "role": s[1] if s else "guest"}
+        return {"enabled": auth.enabled, "setup": auth.setup_pending, "user": s[0] if s else None, "role": s[1] if s else "guest",
+                "oidc": bool(auth.enabled and auth.oidc_load())}
 
     @r.post("/login")
     async def login(body: LoginBody, request: Request, response: Response):

@@ -45,6 +45,7 @@
     <label>Mot de passe<input class="field" type="password" bind:value={password} autocomplete="current-password" required></label>
     {#if needCode}<label>Code à 6 chiffres<input class="field" bind:value={code} inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>{/if}
     {#if error}<p class="err" role="alert">{error}</p>{/if}
+    {#if session.oidc}<a class="btn sso" href="/api/auth/oidc/login">Se connecter avec Authentik</a>{/if}
     <div class="row">
       <button type="button" class="btn" onclick={close}>Annuler</button>
       <button class="btn primary" disabled={busy || !password || (needCode && !code.trim())}>{busy ? 'Connexion…' : 'Se connecter'}</button>
@@ -58,6 +59,7 @@
   dialog::backdrop { background: rgba(0,0,0,.18); }
   form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 24px 24px 20px; }
   svg { align-self: center; }
+  .sso { text-align: center; text-decoration: none; }
   h2 { margin: 0; text-align: center; font-size: 15px; }
   .sub { margin: -4px 0 4px; text-align: center; font-size: 12px; color: var(--muted); line-height: 1.4; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }

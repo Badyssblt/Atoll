@@ -22,9 +22,9 @@ class SsoError(Exception):
     pass
 
 
-def redirect_regex(callback: str, bind_ip: str, domain: str = "") -> str:
+def redirect_regex(callback: str, bind_ip: str, domain: str = "", extra: str = "") -> str:
     """Adresses de retour acceptées : l'IP Tailscale du serveur ou un nom de ton domaine, avec ou sans port, et ce chemin seulement."""
-    hosts = [re.escape(bind_ip)] + ([r"[a-z0-9-]+\." + re.escape(domain)] if domain else [])
+    hosts = [re.escape(bind_ip)] + ([r"[a-z0-9-]+\." + re.escape(domain)] if domain else []) + ([re.escape(extra)] if extra else [])
     return rf"^https?://({'|'.join(hosts)})(:[0-9]+)?{re.escape(callback)}$"
 
 
@@ -64,7 +64,7 @@ class Authentik:
             raise SsoError(f"Authentik : {what} introuvable (Authentik est-il terminé de démarrer ?)")
         return res[0]
 
-    async def provision(self, app_id: str, name: str, callback: str, bind_ip: str, domain: str, launch_url: str = "") -> dict:
+    async def provision(self, app_id: str, name: str, callback: str, bind_ip: str, domain: str, launch_url: str = "", extra_host: str = "") -> dict:
         """Crée (ou met à jour) fournisseur + application, et renvoie {sso_issuer, sso_client_id, sso_client_secret}. Le secret change à
         chaque appel : on recrée toujours le conteneur de l'app juste après."""
         if not SLUG_RE.match(app_id):
@@ -76,7 +76,7 @@ class Authentik:
         client_id, client_secret = f"atoll-{app_id}", secrets.token_urlsafe(48)
         body = {"name": f"Atoll : {name}", "authorization_flow": authorize, "invalidation_flow": invalidate, "client_type": "confidential",
                 "client_id": client_id, "client_secret": client_secret, "property_mappings": scopes,
-                "redirect_uris": [{"matching_mode": "regex", "url": redirect_regex(callback, bind_ip, domain)}],
+                "redirect_uris": [{"matching_mode": "regex", "url": redirect_regex(callback, bind_ip, domain, extra_host)}],
                 **({"signing_key": keys[0]["pk"]} if keys else {})}
         found = (await self._call("GET", "/providers/oauth2/", params={"name": body["name"]})).get("results") or []
         found = [p for p in found if p["name"] == body["name"]]

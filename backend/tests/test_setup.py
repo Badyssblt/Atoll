@@ -43,7 +43,7 @@ def test_setup_creates_admin_and_logs_in(new):
     r = new.post("/api/auth/setup", json=SETUP)
     assert r.status_code == 200 and r.json() == {"user": "badyss", "role": "admin"}
     me = new.get("/api/auth/me").json()
-    assert me == {"enabled": True, "setup": False, "user": "badyss", "role": "admin"}
+    assert me == {"enabled": True, "setup": False, "user": "badyss", "role": "admin", "oidc": False}
     assert new.get("/api/files").json()["scope"] == "host"  # session administrateur : disque de l'hôte
     assert new.post("/api/auth/setup", json=SETUP).status_code == 404  # une seule fois
 

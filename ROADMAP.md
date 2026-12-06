@@ -123,6 +123,7 @@ Non vérifié sur une vraie installation (testé avec un faux Docker) : le tél�
 - D'autres apps à raccorder : Grafana, Open WebUI, Paperless, etc. (clé `sso` du catalogue) ; les apps sans connexion propre demanderaient un proxy d'authentification (Traefik + Authentik).
 
 ## Apps perso, Internet, batterie : points non vérifiés
+- Connexion Authentik d'Atoll : flux complet jamais joué contre un vrai Authentik (création du fournisseur « atoll », découverte `.well-known`, claim `groups` dans `userinfo`, adresse de retour via `tailscale serve`).
 - Limite de charge : portable réel (BAT1) dont le noyau expose `charge_control_end_threshold` (sinon les boutons n'apparaissent pas) ; seuil réappliqué au démarrage par `atoll-battery.service` ; unité créée par `atoll update` (`--units-only`).
 - Funnel : syntaxe de `tailscale funnel` avec cible `http://<ip-tailscale>:port`, forme de `tailscale serve status --json`, ports 8443/10000 seulement (443 pris par Atoll), prérequis (HTTPS activé, attribut Funnel dans les ACL). `atoll-expose` jamais lancé : relancer l'installation pour créer l'unité.
 - Batterie : sysfs et NUT (`upsc`) jamais lus sur du vrai matériel.
