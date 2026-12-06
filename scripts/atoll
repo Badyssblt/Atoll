@@ -30,6 +30,21 @@ ensure_nvidia_runtime() {
   fi
   nvidia-ctk runtime configure --runtime=docker >/dev/null && systemctl restart docker && docker info 2>/dev/null | grep -qi nvidia
 }
+# Services de l'hôte qui tournent en permanence : leur script vit dans $DIR, donc une mise à jour ne les change qu'au prochain démarrage.
+# (Les autres, lancés à la demande par une unité .path, relisent leur script à chaque appel.)
+hostsvc_sums() { for f in claude-runner.py host-services.py hostops.py hosttasks.py hostunity.py; do [ -f "$DIR/$f" ] && sha256sum "$DIR/$f"; done; return 0; }
+restart_changed() {
+  local old="$1" unit files
+  for unit in "atoll-claude:claude-runner.py" "atoll-services:host-services.py hostops.py hosttasks.py hostunity.py"; do
+    files="${unit#*:}"; unit="${unit%%:*}"
+    systemctl is-active --quiet "$unit" || continue
+    for f in $files; do
+      if [ "$(grep -F "$DIR/$f" <<<"$old")" != "$(hostsvc_sums | grep -F "$DIR/$f")" ]; then
+        echo "Redémarrage de $unit (nouveau $f)…"; systemctl restart "$unit" || echo "  échec : systemctl restart $unit"; break
+      fi
+    done
+  done
+}
 sudo_if_needed() { if [ "$(id -u)" -ne 0 ]; then exec sudo -E "$0" "$@"; fi; }
 base_url() { printf 'http://%s:%s' "$(get BIND_IP)" "$(get ATOLL_PORT)"; }
 
@@ -86,9 +101,11 @@ case "$cmd" in
       echo "Téléchargement de $image…"
       docker pull "$image"
       # Les fichiers d'installation (compose, commande atoll) viennent de l'image : on les met à jour, sans toucher au .env.
+      before="$(hostsvc_sums)"
       docker run --rm --entrypoint tar "$image" -C /dist -cf - . | tar -C "$DIR" -xf -
       sed "s|^DIR=.*|DIR=\"\${ATOLL_DIR:-$DIR}\"|" "$DIR/atoll" > /usr/local/bin/atoll.new && chmod 755 /usr/local/bin/atoll.new && mv /usr/local/bin/atoll.new /usr/local/bin/atoll
       compose up -d
+      restart_changed "$before"
     fi
     docker image prune -f >/dev/null 2>&1 || true
     echo "Atoll est à jour." ;;
