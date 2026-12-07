@@ -78,9 +78,9 @@ class Session:
 
     def emit(self, ev: dict) -> None:
         self.log.append(ev)
-        if len(self.log) > KEEP:
-            del self.log[: len(self.log) - KEEP]
-            self.first = self.seq - len(self.log)
+        if (drop := len(self.log) - KEEP) > 0:
+            del self.log[:drop]
+            self.first += drop  # `seq` doit continuer de croître, sinon les abonnés ne reçoivent plus rien
         self.last = time.monotonic()
         for w in self.waiters:
             w.set()
@@ -268,6 +268,7 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
         try:
             while True:
                 while since < s.seq:
+                    since = max(since, s.first)  # abonné en retard : ce qui est sorti du tampon est perdu
                     e = s.log[since - s.first]
                     if not (e.get("type") == "control_request" and e.get("request_id") in s.answered):
                         w.write((json.dumps({"seq": since, "ev": e}) + "\n").encode())

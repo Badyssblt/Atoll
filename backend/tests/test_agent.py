@@ -270,3 +270,16 @@ def test_runner_builds_the_message_with_images_before_the_text():
     assert runner.user_message("x", [{**img, "media_type": "image/svg+xml"}]) is None
     assert runner.user_message("x", [{**img, "data": "a b; rm"}]) is None
     assert runner.user_message("x", [img] * 7) is None
+
+
+def test_runner_sequence_keeps_growing_once_the_buffer_is_full():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("claude_runner", Path(__file__).parents[2] / "scripts" / "claude-runner.py")
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    s = runner.Session(SID, "/p")
+    for i in range(runner.KEEP + 5):
+        s.emit({"i": i})
+    assert (s.seq, s.first, len(s.log)) == (runner.KEEP + 5, 5, runner.KEEP)
+    assert s.log[s.seq - 1 - s.first] == {"i": runner.KEEP + 4}
