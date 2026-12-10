@@ -11,6 +11,9 @@ l'utilisateur seulement) et ne comprend que quelques ordres JSON, une ligne chac
   {"op":"respond","sid":UUID,"request_id":"…","behavior":"allow"|"deny","message":"…"}   répond à une demande de permission
   {"op":"mode","sid":UUID,"mode":"…"}   {"op":"model","sid":UUID,"model":"opus"}   change le mode / le modèle en cours de route
   {"op":"interrupt","sid":UUID}   {"op":"stop","sid":UUID}   {"op":"list"}
+  {"op":"cancel_resume","sid":UUID}                            annule la reprise prévue après une limite d'utilisation
+
+Quand un tour s'arrête sur la limite d'utilisation du compte, le service envoie « continue » une fois la limite levée.
 
 Les arguments de `claude` sont fixes (jamais ceux d'Atoll) : mode de permission et modèle pris dans une liste fermée,
 dossier existant et absolu, identifiant au format UUID. Les sessions inactives sont arrêtées pour libérer la mémoire ;
@@ -23,6 +26,8 @@ import re
 import shutil
 import sys
 import time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 SOCK = os.environ.get("ATOLL_CLAUDE_SOCK", "/run/atoll/claude.sock")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -57,6 +62,28 @@ def user_message(text, images) -> dict | None:
     return {"type": "user", "message": {"role": "user", "content": blocks if images else text[:100_000]}}
 
 
+RESET_RE = re.compile(r"resets (?:([A-Z][a-z]{2}) (\d{1,2})(?:,| at) )?(\d{1,2})(?::(\d\d))?(am|pm) \(([^)]+)\)")
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def reset_time(text: str, now: float) -> float | None:
+    """Heure de levée lue dans « You've hit your 5-hour limit · resets 11:40am (UTC) »."""
+    if not (m := RESET_RE.search(text or "")):
+        return None
+    month, day, hour, minute, half, zone = m.groups()
+    try:
+        here = datetime.fromtimestamp(now, ZoneInfo(zone))
+        at = here.replace(hour=int(hour) % 12 + (12 if half == "pm" else 0), minute=int(minute or 0), second=0, microsecond=0)
+        if month:
+            at = at.replace(month=MONTHS.index(month) + 1, day=int(day))
+            at = at.replace(year=at.year + 1) if at < here - timedelta(days=1) else at
+        elif at <= here:
+            at += timedelta(days=1)
+    except (ValueError, KeyError, OSError):
+        return None
+    return at.timestamp()
+
+
 def find_claude() -> str | None:
     home = os.path.expanduser("~")
     path = os.pathsep.join([os.path.join(home, ".local", "bin"), "/usr/local/bin", os.environ.get("PATH", "")])
@@ -74,6 +101,9 @@ class Session:
         self.mode = "default"
         self.turn = 0                    # numéro du dernier message envoyé (pour savoir si un arrêt vise toujours le même tour)
         self.running = False             # un tour est en cours (entre un message et son « result »)
+        self.limited = False             # le tour en cours a buté sur la limite d'utilisation
+        self.reset = 0.0                 # heure de levée annoncée par claude (0 : inconnue)
+        self.resume_at = 0.0             # reprise prévue (0 : aucune). shortcut: en mémoire, perdue si le service redémarre
         self.answered: set[str] = set()  # permissions déjà tranchées : on ne les rejoue pas à un client qui se reconnecte
 
     def emit(self, ev: dict) -> None:
@@ -164,6 +194,43 @@ async def login_code(account, code) -> dict:
     return {"error": "code refusé : " + " ".join(s["lines"][-3:])[:200]}
 
 
+def watch_limit(s: Session, ev: dict) -> float:
+    """Suit les signes de limite dans le flux ; à la fin d'un tour limité, renvoie l'heure de reprise (sinon 0)."""
+    t = ev.get("type")
+    if t == "rate_limit_event":
+        info = ev.get("rate_limit_info") or {}
+        if info.get("status") == "rejected" and isinstance(info.get("resetsAt"), (int, float)):
+            s.reset = float(info["resetsAt"])
+    elif t == "assistant" and ev.get("error") == "rate_limit" and not ev.get("parent_tool_use_id"):
+        s.limited = True
+        content = (ev.get("message") or {}).get("content")
+        text = " ".join(b.get("text", "") for b in content if isinstance(b, dict)) if isinstance(content, list) else ""
+        s.reset = s.reset or reset_time(text, time.time()) or 0.0
+    elif t == "result":
+        limited, reset, s.limited, s.reset = s.limited, s.reset, False, 0.0
+        if limited and reset:
+            return max(reset + 60, time.time() + 300)  # marge, et jamais de boucle serrée si l'heure est déjà passée
+    return 0.0
+
+
+def set_resume(s: Session, at: float) -> None:
+    if at or s.resume_at:
+        s.resume_at = at
+        s.emit({"type": "atoll_limit", "resume_at": at})
+
+
+async def resume_later(s: Session, at: float) -> None:
+    while time.time() < at:  # heure réelle : une mise en veille du serveur ne décale pas la reprise
+        await asyncio.sleep(min(30, at - time.time()))
+        if s.resume_at != at:
+            return
+    if s.alive and s.resume_at == at:
+        s.resume_at, s.running = 0.0, True
+        s.turn += 1
+        s.emit({"type": "atoll_resumed", "at": time.time()})
+        await s.write(user_message("continue", None))
+
+
 async def pump(s: Session) -> None:
     """Relaie chaque ligne JSON de `claude` ; une ligne illisible est ignorée, jamais fatale."""
     async def err() -> None:
@@ -182,11 +249,16 @@ async def pump(s: Session) -> None:
             if isinstance(ev, dict):
                 if ev.get("type") == "result":
                     s.running = False
+                at = watch_limit(s, ev)
+                if at:
+                    s.resume_at = at  # avant l'envoi du « result » : Atoll sait déjà qu'il s'agit d'une limite
+                    s.emit({"type": "atoll_limit", "resume_at": at})
+                    asyncio.ensure_future(resume_later(s, at))
                 s.emit(ev)
     except (asyncio.LimitOverrunError, ValueError):
         s.emit({"type": "stderr", "text": "ligne trop longue ignorée"})
     code = await s.proc.wait()
-    s.running = False
+    s.running, s.resume_at = False, 0.0
     s.emit({"type": "exit", "code": code})
 
 
@@ -290,6 +362,7 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
         msg = user_message(req.get("text"), req.get("images"))
         if not msg:
             return {"error": "message vide ou images refusées"}
+        set_resume(s, 0.0)  # tu reprends la main : plus de « continue » automatique
         s.running = True
         s.turn += 1
         return {"ok": await s.write(msg)}
@@ -314,7 +387,11 @@ async def handle(req: dict, w: asyncio.StreamWriter) -> dict | None:
             return {"error": "modèle inconnu"}
         return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}",
                                      "request": {"subtype": "set_model", "model": model}})}
+    if op == "cancel_resume":
+        set_resume(s, 0.0)
+        return {"ok": True}
     if op == "interrupt":
+        set_resume(s, 0.0)
         asyncio.ensure_future(hard_stop(s, s.turn))
         return {"ok": await s.write({"type": "control_request", "request_id": f"atoll-{int(time.time() * 1000)}", "request": {"subtype": "interrupt"}})}
     if op == "stop":
@@ -342,7 +419,7 @@ async def reaper() -> None:
     while True:
         await asyncio.sleep(60)
         for s in list(sessions.values()):
-            if s.alive and not s.running and time.monotonic() - s.last > IDLE_SECONDS:
+            if s.alive and not s.running and not s.resume_at and time.monotonic() - s.last > IDLE_SECONDS:
                 s.proc.terminate()
             if not s.alive and time.monotonic() - s.last > 3600:
                 sessions.pop(s.sid, None)

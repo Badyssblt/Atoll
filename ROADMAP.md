@@ -59,7 +59,8 @@ Sans GPU ou sans capteurs, la page l'indique au lieu d'échouer.
 Non vérifié sur une vraie installation (testé seulement avec des fausses données) :
 - ce que fait Claude Code quand le hook échoue ou dépasse son délai (la doc ne le précise pas ; on suppose qu'il affiche sa demande habituelle) ;
 - « Changer de mode » envoie Maj+Tab ; le raccourci et l'ordre des modes dépendent de la version ;
-- le format des transcripts n'est pas une interface documentée : il peut changer.
+- le format des transcripts n'est pas une interface documentée : il peut changer ;
+- reprise après limite d'utilisation : jamais observée en vrai dans le flux de `claude -p` (déduite des transcripts) ; elle est perdue si `atoll-claude` redémarre.
 
 ## Mise à jour depuis l'interface
 

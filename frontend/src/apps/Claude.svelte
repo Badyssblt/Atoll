@@ -277,6 +277,8 @@
   }
 
   const interrupt = () => agentPost(`${selected}/interrupt`).catch((e) => (note = e.message))
+  const cancelResume = () => agentPost(`${selected}/resume/cancel`).catch((e) => (note = e.message))
+  const hour = (t) => new Date(t * 1000).toLocaleString('fr-FR', { ...(t * 1000 - Date.now() > 86400000 && { weekday: 'long' }), hour: '2-digit', minute: '2-digit' })
 
   // Nouvelle conversation : le service de l'hôte lance claude ; le transcript n'existe qu'après le premier échange, on attend qu'il apparaisse.
   async function createConv() {
@@ -515,6 +517,7 @@
                   <p class="working" aria-label="Claude travaille"><i></i><i></i><i></i></p>
                 {/if}
                 {#if live.error}<p class="note bad" role="alert">{live.error}</p>{/if}
+                {#if live.resume_at}<p class="note" role="status">Limite atteinte, reprise à {hour(live.resume_at)} <button class="chip" onclick={cancelResume}>Annuler</button></p>{/if}
               {/if}
             </div>
           </div>

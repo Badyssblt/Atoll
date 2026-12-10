@@ -283,3 +283,37 @@ def test_runner_sequence_keeps_growing_once_the_buffer_is_full():
         s.emit({"i": i})
     assert (s.seq, s.first, len(s.log)) == (runner.KEEP + 5, 5, runner.KEEP)
     assert s.log[s.seq - 1 - s.first] == {"i": runner.KEEP + 4}
+
+
+def test_runner_schedules_resume_after_usage_limit():
+    import importlib.util
+    from datetime import datetime, timezone
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("claude_runner", Path(__file__).parents[2] / "scripts" / "claude-runner.py")
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    utc = lambda *a: datetime(*a, tzinfo=timezone.utc).timestamp()
+    now = utc(2026, 12, 2, 10, 40)
+    assert runner.reset_time("You've hit your 5-hour limit · resets 11:40am (UTC)", now) == utc(2026, 12, 2, 11, 40)
+    assert runner.reset_time("resets 1am (Europe/Paris)", now) == utc(2026, 12, 3, 0, 0)  # heure passée : demain
+    assert runner.reset_time("weekly limit · resets Dec 9, 6am (UTC)", now) == utc(2026, 12, 9, 6, 0)
+    assert runner.reset_time("autre erreur", now) is None
+
+    s = runner.Session(SID, "/p")
+    assert runner.watch_limit(s, {"type": "result"}) == 0
+    later = runner.time.time() + 3600
+    runner.watch_limit(s, {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": later}})
+    runner.watch_limit(s, {"type": "assistant", "error": "rate_limit", "message": {"content": []}})
+    assert runner.watch_limit(s, {"type": "result"}) == later + 60
+    assert runner.watch_limit(s, {"type": "result"}) == 0
+
+    import asyncio
+    sent = []
+
+    async def write(msg):
+        sent.append(msg["message"]["content"])
+    s.write, s.proc = write, type("P", (), {"returncode": None})()
+    s.resume_at = past = runner.time.time() - 1
+    asyncio.run(runner.resume_later(s, past))
+    asyncio.run(runner.resume_later(s, past))  # reprise annulée ou déjà faite : rien de plus
+    assert sent == ["continue"] and s.running and s.resume_at == 0

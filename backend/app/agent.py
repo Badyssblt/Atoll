@@ -99,6 +99,7 @@ class Live:
         self.waiting = 0
         self.error = ""
         self.result: dict | None = None
+        self.resume_at = 0.0  # limite d'utilisation : heure de la reprise automatique (epoch)
         self.turn_start: float | None = None  # heure d'envoi du dernier message d'Atoll (monotonic)
 
     def feed(self, ev: dict) -> None:
@@ -125,13 +126,17 @@ class Live:
             for b in blocks_of(ev):
                 if b.get("type") == "tool_result" and b.get("tool_use_id") in self.agents:
                     self.agents[b["tool_use_id"]]["status"] = "error" if b.get("is_error") else "done"
+        elif t == "atoll_limit":
+            self.resume_at = ev.get("resume_at") or 0.0
+        elif t == "atoll_resumed":
+            self.running, self.resume_at, self.result = True, 0.0, None
         elif t == "result":
             self.running, self.blocks = False, {}
             self.result = {"cost": ev.get("total_cost_usd"), "ms": ev.get("duration_ms"), "turns": ev.get("num_turns"), "error": bool(ev.get("is_error"))}
         elif t == "system" and ev.get("subtype") == "init":
             self.model_id = ev.get("model") or ""
         elif t == "exit":
-            self.running, self.stopped = False, True
+            self.running, self.stopped, self.resume_at = False, True, 0.0
         elif t == "stderr":
             self.error = clip(ev.get("text", ""), 300)
 
@@ -153,7 +158,7 @@ class Live:
                   for _, b in sorted(self.blocks.items())]
         status = "stopped" if self.stopped else "waiting" if self.waiting else "running" if self.running else "idle"
         return {"id": self.sid, "status": status, "blocks": blocks, "agents": list(self.agents.values()), "error": self.error, "result": self.result, "mode": self.mode,
-                "model": self.model, "model_id": self.model_id}
+                "model": self.model, "model_id": self.model_id, "resume_at": self.resume_at}
 
 
 class Agents:
@@ -167,7 +172,7 @@ class Agents:
     def view(self, sid: str) -> dict:
         live = self.live.get(sid)
         return live.view() if live else {"id": sid, "status": "idle", "blocks": [], "agents": [], "error": "", "result": None, "mode": "default",
-                                                       "model": "default", "model_id": ""}
+                                                       "model": "default", "model_id": "", "resume_at": 0}
 
     def _publish(self, sid: str) -> None:
         snap = self.view(sid)
@@ -191,6 +196,10 @@ class Agents:
                 if ev.get("type") == "result" and self.notify and live.turn_start and time.monotonic() - live.turn_start >= NOTIFY_AFTER:
                     live.turn_start = None  # seuls les tours lancés d'ici comptent : le rejeu de l'historique (durée ≈ 0) ne notifie pas
                     asyncio.ensure_future(self._done(live, bool(ev.get("is_error"))))
+                if ev.get("type") == "atoll_resumed" and time.time() - ev.get("at", 0) < 60:  # pas au rejeu de l'historique
+                    live.turn_start = time.monotonic()
+                    if self.notify:
+                        asyncio.ensure_future(self._tell("Claude a repris", live))
                 req = ev.get("request") or {}
                 if ev.get("type") == "control_request" and req.get("subtype") == "can_use_tool":
                     asyncio.ensure_future(self._ask(live, ev))
@@ -201,8 +210,11 @@ class Agents:
         self._publish(live.sid)
 
     async def _done(self, live: Live, failed: bool) -> None:
+        await self._tell("Limite Claude atteinte" if live.resume_at else "Claude a rencontré une erreur" if failed else "Claude a terminé", live)
+
+    async def _tell(self, title: str, live: Live) -> None:
         try:
-            await self.notify("Claude a rencontré une erreur" if failed else "Claude a terminé", live.cwd.rstrip("/").rsplit("/", 1)[-1], live.sid)
+            await self.notify(title, live.cwd.rstrip("/").rsplit("/", 1)[-1], live.sid)
         except Exception:  # une notification ratée ne doit jamais gêner la conversation
             pass
 
@@ -447,6 +459,12 @@ def make_router(agents: Agents, sessions: ClaudeSessions, audit, actor_of, read_
         who = writable(request)
         agents.cancel(need_id(sid))
         await run(who, "agent-interrupt", sid, agents.runner.call({"op": "interrupt", "sid": sid}))
+        return {"ok": True}
+
+    @r.post("/sessions/{sid}/resume/cancel")
+    async def cancel_resume(sid: str, request: Request):
+        who = writable(request)
+        await run(who, "agent-resume-cancel", need_id(sid), agents.runner.call({"op": "cancel_resume", "sid": sid}))
         return {"ok": True}
 
     @r.post("/sessions/{sid}/stop")
